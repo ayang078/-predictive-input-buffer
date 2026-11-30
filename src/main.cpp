@@ -3140,6 +3140,9 @@ namespace {
         if ((died || buf.ghostHitPortal) && tick < delay) {
             *end = SimEnd::StopSearch;
         }
+        if (buf.simAborted) {
+            *end = SimEnd::StopSearch;  // v3.6.x: out of time counts as a failed trial and ends the search
+        }
         restoreObjects();
         buf.ghost1->stopAllActions();
         if (buf.ghost2) {
