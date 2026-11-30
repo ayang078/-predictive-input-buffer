@@ -1,50 +1,32 @@
 [0/2] Re-checking globbed directories...
-[1/4] Building CXX object CMakeFiles/BasuInputBuffer.dir/src/main.cpp.obj
-FAILED: [code=1] CMakeFiles/BasuInputBuffer.dir/src/main.cpp.obj 
-C:\Users\runneradmin\.cargo\bin\sccache "C:\Program Files\LLVM\bin\clang++.exe" -DARC_FEATURE_TIME=1 -DBasuInputBuffer_EXPORTS -DGEODE_COMP_GD_VERSION=22091 -DGEODE_GD_VERSION=2.2091 -DGEODE_GD_VERSION_STRING=\"2.2091\" -DGEODE_MOD_ID=\"basu.input-buffer\" -DMAT_JSON_DYNAMIC=1 -DNOMINMAX -DPROJECT_NAME=BasuInputBuffer -D_HAS_ITERATOR_DEBUGGING=0 -ID:/a/-predictive-input-buffer/-predictive-input-buffer/geode-sdk-clone/loader/include -ID:/a/-predictive-input-buffer/-predictive-input-buffer/geode-sdk-clone/loader/include/Geode/cocos/include -ID:/a/-predictive-input-buffer/-predictive-input-buffer/geode-sdk-clone/loader/include/Geode/cocos/extensions -ID:/a/-predictive-input-buffer/-predictive-input-buffer/geode-sdk-clone/loader/include/Geode/fmod -isystem D:/a/-predictive-input-buffer/-predictive-input-buffer/build/bindings/bindings -isystem D:/a/-predictive-input-buffer/-predictive-input-buffer/build/_deps/bindings-src/bindings/include -isystem D:/a/-predictive-input-buffer/-predictive-input-buffer/cpm-cache/fmt/73a7/include -isystem D:/a/-predictive-input-buffer/-predictive-input-buffer/cpm-cache/tuliphook/c46b/include -isystem D:/a/-predictive-input-buffer/-predictive-input-buffer/cpm-cache/result/9983/include -isystem D:/a/-predictive-input-buffer/-predictive-input-buffer/cpm-cache/json/f358/include -isystem D:/a/-predictive-input-buffer/-predictive-input-buffer/cpm-cache/nontype_functional/aaa0/include -isystem D:/a/-predictive-input-buffer/-predictive-input-buffer/cpm-cache/asp2/9972/include -isystem D:/a/-predictive-input-buffer/-predictive-input-buffer/cpm-cache/arc/e5fc/include -O3 -DNDEBUG -std=gnu++23 -D_DLL -D_MT -Xclang --dependent-lib=msvcrt -flto=thin -ferror-limit=0 --target=x86_64-pc-windows-msvc -Werror=return-type -Xclang -include-pch -Xclang D:/a/-predictive-input-buffer/-predictive-input-buffer/build/CMakeFiles/BasuInputBuffer.dir/cmake_pch.hxx.pch -Xclang -include -Xclang D:/a/-predictive-input-buffer/-predictive-input-buffer/build/CMakeFiles/BasuInputBuffer.dir/cmake_pch.hxx -MD -MT CMakeFiles/BasuInputBuffer.dir/src/main.cpp.obj -MF CMakeFiles\BasuInputBuffer.dir\src\main.cpp.obj.d -o CMakeFiles/BasuInputBuffer.dir/src/main.cpp.obj -c D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp
-D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:67:55: error: no member named 'saveDir' in namespace 'geode'; did you mean simply 'saveDir'?
-   67 | static std::filesystem::path saveDir() { return toStd(geode::saveDir()); }
-      |                                                       ^~~~~~~~~~~~~~
-      |                                                       saveDir
-D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:67:30: note: 'saveDir' declared here
-   67 | static std::filesystem::path saveDir() { return toStd(geode::saveDir()); }
-      |                              ^
-D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:67:49: error: no matching function for call to 'toStd'
-   67 | static std::filesystem::path saveDir() { return toStd(geode::saveDir()); }
-      |                                                 ^~~~~
-D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:65:30: note: candidate function not viable: no known conversion from 'std::filesystem::path' to 'const asp::fs::Path' for 1st argument
-   65 | static std::filesystem::path toStd(asp::fs::Path const& p) { return std::filesystem::path(p.native()); }
-      |                              ^     ~~~~~~~~~~~~~~~~~~~~~~
-D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:68:57: error: no member named 'configDir' in namespace 'geode'; did you mean simply 'configDir'?
-   68 | static std::filesystem::path configDir() { return toStd(geode::configDir()); }
-      |                                                         ^~~~~~~~~~~~~~~~
-      |                                                         configDir
-D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:68:30: note: 'configDir' declared here
-   68 | static std::filesystem::path configDir() { return toStd(geode::configDir()); }
-      |                              ^
-D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:68:51: error: no matching function for call to 'toStd'
-   68 | static std::filesystem::path configDir() { return toStd(geode::configDir()); }
-      |                                                   ^~~~~
-D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:65:30: note: candidate function not viable: no known conversion from 'std::filesystem::path' to 'const asp::fs::Path' for 1st argument
-   65 | static std::filesystem::path toStd(asp::fs::Path const& p) { return std::filesystem::path(p.native()); }
-      |                              ^     ~~~~~~~~~~~~~~~~~~~~~~
-D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:10597:10: warning: 'init' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
- 10597 |     bool init() {
-       |          ^
-D:\a\-predictive-input-buffer\-predictive-input-buffer\geode-sdk-clone\loader\include\Geode\cocos\include\..\layers_scenes_transitions_nodes\CCLayer.h:317:18: note: overridden virtual function is here
-  317 |     virtual bool init();
-      |                  ^
-D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:12463:10: warning: 'init' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
- 12463 |     bool init() {
-       |          ^
-D:\a\-predictive-input-buffer\-predictive-input-buffer\geode-sdk-clone\loader\include\Geode\cocos\include\..\layers_scenes_transitions_nodes\CCLayer.h:317:18: note: overridden virtual function is here
-  317 |     virtual bool init();
-      |                  ^
-D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:12742:48: error: too many arguments to function call, expected 2, have 3
- 12742 |         if (!PlayLayer::init(level, useReplay, dontCreateObjects)) {
-       |              ~~~~~~~~~~~~~~~                   ^~~~~~~~~~~~~~~~~
-D:\a\-predictive-input-buffer\-predictive-input-buffer\build\bindings\bindings\Geode\binding\PlayLayer.hpp:722:10: note: 'init' declared here
-  722 |     bool init(GJGameLevel* level, bool dontCreateObjects);
-      |          ^    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-2 warnings and 5 errors generated.
-ninja: build stopped: cannot make progress due to previous errors.
+[0/2] C:\Windows\system32\cmd.exe /C "cd /D D:\a\-predictive-input-buffer\-predictive-input-buffer\build && D:\a\-predictive-input-buffer\-predictive-input-buffer\my-epic-geode-cli\geode.exe package new D:/a/-predictive-input-buffer/-predictive-input-buffer --binary D:/a/-predictive-input-buffer/-predictive-input-buffer/build/basu.input-buffer.dll --output D:/a/-predictive-input-buffer/-predictive-input-buffer/build/basu.input-buffer.geode"
+| Info | Fetching font vt323
+| Info | Extracting 'resources\basu.input-buffer\vt323.png' from cache
+| Info | Extracting 'resources\basu.input-buffer\vt323.fnt' from cache
+| Info | Extracting 'resources\basu.input-buffer\vt323-hd.png' from cache
+| Info | Extracting 'resources\basu.input-buffer\vt323-hd.fnt' from cache
+| Info | Extracting 'resources\basu.input-buffer\vt323-uhd.png' from cache
+| Info | Extracting 'resources\basu.input-buffer\vt323-uhd.fnt' from cache
+| Info | Using cached files
+| Done | Fetched vt323 from cache
+| Info | Fetching font exo2
+| Info | Extracting 'resources\basu.input-buffer\exo2.png' from cache
+| Info | Extracting 'resources\basu.input-buffer\exo2.fnt' from cache
+| Info | Extracting 'resources\basu.input-buffer\exo2-hd.png' from cache
+| Info | Extracting 'resources\basu.input-buffer\exo2-hd.fnt' from cache
+| Info | Extracting 'resources\basu.input-buffer\exo2-uhd.png' from cache
+| Info | Extracting 'resources\basu.input-buffer\exo2-uhd.fnt' from cache
+| Info | Using cached files
+| Done | Fetched exo2 from cache
+| Info | Fetching font orbitron
+| Info | Extracting 'resources\basu.input-buffer\orbitron.png' from cache
+| Info | Extracting 'resources\basu.input-buffer\orbitron.fnt' from cache
+| Info | Extracting 'resources\basu.input-buffer\orbitron-hd.png' from cache
+| Info | Extracting 'resources\basu.input-buffer\orbitron-hd.fnt' from cache
+| Info | Extracting 'resources\basu.input-buffer\orbitron-uhd.png' from cache
+| Info | Extracting 'resources\basu.input-buffer\orbitron-uhd.fnt' from cache
+| Info | Using cached files
+| Done | Fetched orbitron from cache
+| Info | Copying sprites
+| Info | Zipping
+| Done | Successfully packaged basu.input-buffer.geode
