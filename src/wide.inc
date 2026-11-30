@@ -470,7 +470,6 @@ namespace wide {
         auto* p = layer ? layer->m_player1 : nullptr;
         if (!p || !buf.ghost1 || buf.simulating || !p->m_isShip || p->m_isDead) return -1;
         deadline = Clock::now() + std::chrono::microseconds(1000);
-        Ctx ctx{ layer, p, 1.f, 48 };
         auto shipTrial = [&](bool keepHolding, int delay, int forecast, int& death) {
             if (Clock::now() > deadline) return Out::Unknown;
             auto savedSkip = buf.skipPress;
@@ -519,16 +518,20 @@ namespace wide {
         if (!layer || buf.simulating || buf.injecting) return 0;
         if (!isPlayer1) return 0;
         bool was = st.physical;
-        st.physical = down;
         if (st.shipBlocked) {
+            st.physical = down;
             if (!down) st.shipBlocked = false;
             return 2;
         }
         if (!eligible(layer)) {
+            st.physical = down;
             if (st.engaged) cancel(true);
             return 0;
         }
+        // enter before recording this edge: syncing the game to the new press here would
+        // deliver it at once instead of matching it
         enter(layer);
+        st.physical = down;
         if (st.rescueState & 2) {
             if (!down) {
                 st.rescueState &= ~6;
