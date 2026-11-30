@@ -56,6 +56,6 @@ jobs:
           mkdir -p "runs/$SHA" latest
           cp -r "$OUT"/. "runs/$SHA/"
           rm -rf latest && mkdir latest && cp -r "$OUT"/. latest/
-          git add -A runs latest
+          git add -A -f runs latest
           git commit -qm "results for $SHA (${{ steps.build.outcome }})"
           git push origin ci-results
