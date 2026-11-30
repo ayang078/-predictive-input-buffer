@@ -34,6 +34,7 @@ jobs:
             echo "no build directory: configure or SDK setup failed" > "$OUT/build.log"
           fi
           find build -name '*.geode' -exec cp {} "$OUT/" \; 2>/dev/null || true
+          cp "$GITHUB_WORKSPACE"/output/*.geode "$OUT/" 2>/dev/null || true
           ls -la "$OUT"
       - name: Publish results to ci-results branch
         if: always()
