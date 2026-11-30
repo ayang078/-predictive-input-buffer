@@ -115,7 +115,7 @@ template <class T>
 T cbfSetting(std::string_view key) {
     auto* mod = geode::Mod::get();
     if (mod->hasSetting(key)) {
-        return cbfSetting<T>(key);
+        return mod->getSettingValue<T>(key);  // a real setting: its live value
     }
     if constexpr (std::is_same_v<T, bool>) {
         return cbfprofile::flag(key);

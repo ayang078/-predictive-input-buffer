@@ -1,3 +1,7 @@
+# v3.7.1
+
+- Fixes the startup crash in v3.7.0 (reading the Wide and Straight-fly settings looped until the game ran out of stack).
+
 # v3.7.0 (Geode v6 / GD 2.2091)
 
 The v3.6.8 mod rebuilt as source for Geode v6.0.0 and Geometry Dash 2.2091.
