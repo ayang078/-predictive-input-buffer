@@ -67,6 +67,68 @@ static asp::fs::Path toAsp(std::filesystem::path const& p) { return asp::fs::Pat
 static std::filesystem::path saveDir() { return toStd(geode::Mod::get()->getSaveDir()); }
 static std::filesystem::path configDir() { return toStd(geode::Mod::get()->getConfigDir()); }
 
+// ---- v3.6.x stable profile -------------------------------------------------
+// v3.6.x keeps 14 settings (see mod.json). Every other v3.2.0 setting is fixed to
+// the value the v3.6.x stable profile forced (from its native field map), plus
+// v3.6.8's move-trigger prediction. cbfSetting<T>() returns the live value for
+// the kept settings and the profile value for everything else.
+namespace cbfprofile {
+    inline int64_t delayTicks() {
+        return std::clamp<int64_t>(geode::Mod::get()->getSettingValue<int64_t>("delay-ticks"), 0, 32);
+    }
+    inline int64_t lookahead() {
+        return std::clamp<int64_t>(geode::Mod::get()->getSettingValue<int64_t>("lookahead-ticks"), 30, 180);
+    }
+    inline bool rescue() { return geode::Mod::get()->getSettingValue<bool>("rescue-inputs"); }
+    inline double number(std::string_view k) {
+        if (k == "sim-budget-ms") return 0.65;
+        if (k == "ground-horizon") return static_cast<double>(lookahead());
+        if (k == "wave-horizon") return static_cast<double>(std::min<int64_t>(lookahead(), 65));
+        if (k == "auto-release-window") return 2;
+        if (k == "wave-spam-gap") return 4;
+        if (k == "wave-spam-streak") return 12;
+        if (k == "cube-late-crash") return 90;
+        if (k == "ship-max-delay") return 0;
+        if (k == "ship-spam-gap") return 6;
+        if (k == "custom-ticks") return static_cast<double>(delayTicks());
+        if (k == "custom-wave-ticks" || k == "orb-align-ticks") return static_cast<double>(std::min<int64_t>(delayTicks(), 16));
+        if (k == "tps") return 240;
+        return 0;
+    }
+    inline bool flag(std::string_view k) {
+        static constexpr std::string_view on[] = {
+            "smart-prediction", "predict-through-portals", "orb-assume-hit", "orb-try-both", "orb-align",
+            "full-ghost-state", "robot-smart", "spider-smart", "ufo-smart", "ball-smart", "swing-smart",
+            "predict-move-triggers", "cbf-sync", "performance-mode",
+        };
+        if (k == "auto-release-normal-runs") return rescue();
+        for (auto o : on) {
+            if (o == k) return true;
+        }
+        return false;
+    }
+}
+
+template <class T>
+T cbfSetting(std::string_view key) {
+    auto* mod = geode::Mod::get();
+    if (mod->hasSetting(key)) {
+        return cbfSetting<T>(key);
+    }
+    if constexpr (std::is_same_v<T, bool>) {
+        return cbfprofile::flag(key);
+    }
+    else if constexpr (std::is_arithmetic_v<T>) {
+        return static_cast<T>(cbfprofile::number(key));
+    }
+    else if constexpr (std::is_same_v<T, std::string>) {
+        return key == "menu-theme" ? std::string("Purple") : std::string("Small");
+    }
+    else {
+        return T{};
+    }
+}
+
 using namespace geode::prelude;
 
 namespace {
@@ -714,66 +776,68 @@ namespace {
 
     void readModeTicks();
 
+    void applyStage();
+
     void readSettings() {
         auto* mod = Mod::get();
-        buf.smart = mod->getSettingValue<bool>("smart-prediction");
-        buf.portalPredict = mod->getSettingValue<bool>("predict-through-portals");
-        buf.budgetMs = mod->getSettingValue<double>("sim-budget-ms");
-        buf.autoBudget = mod->getSettingValue<bool>("auto-budget");
-        buf.practiceOnly = mod->getSettingValue<bool>("practice-only");
-        buf.groundHorizon = static_cast<int>(mod->getSettingValue<int64_t>("ground-horizon"));
-        buf.waveHorizon = static_cast<int>(mod->getSettingValue<int64_t>("wave-horizon"));
-        buf.assumeOrbs = mod->getSettingValue<bool>("orb-assume-hit");
+        buf.smart = cbfSetting<bool>("smart-prediction");
+        buf.portalPredict = cbfSetting<bool>("predict-through-portals");
+        buf.budgetMs = cbfSetting<double>("sim-budget-ms");
+        buf.autoBudget = cbfSetting<bool>("auto-budget");
+        buf.practiceOnly = cbfSetting<bool>("practice-only");
+        buf.groundHorizon = static_cast<int>(cbfSetting<int64_t>("ground-horizon"));
+        buf.waveHorizon = static_cast<int>(cbfSetting<int64_t>("wave-horizon"));
+        buf.assumeOrbs = cbfSetting<bool>("orb-assume-hit");
         buf.orbClick = buf.assumeOrbs;
-        buf.tryBothOrbs = mod->getSettingValue<bool>("orb-try-both");
-        buf.avoidMovers = mod->getSettingValue<bool>("avoid-moving-objects");
-        buf.autoRelease = mod->getSettingValue<bool>("wave-auto-release");
-        buf.autoClick = mod->getSettingValue<bool>("auto-click");
-        buf.autoWindow = static_cast<int>(mod->getSettingValue<int64_t>("auto-release-window"));
-        buf.driftCheck = mod->getSettingValue<bool>("drift-check");
-        buf.spamGap = static_cast<int>(mod->getSettingValue<int64_t>("wave-spam-gap"));
-        buf.spamStreak = static_cast<int>(mod->getSettingValue<int64_t>("wave-spam-streak"));
-        buf.orbAlign = mod->getSettingValue<bool>("orb-align");
-        buf.orbTiming = mod->getSettingValue<bool>("orb-timing");
-        buf.orbAlignGround = mod->getSettingValue<bool>("orb-align-ground");
-        buf.fullState = mod->getSettingValue<bool>("full-ghost-state");
-        buf.learn = mod->getSettingValue<bool>("level-memory");
-        buf.robotSmart = mod->getSettingValue<bool>("robot-smart");
-        buf.spiderSmart = mod->getSettingValue<bool>("spider-smart");
-        buf.ufoSmart = mod->getSettingValue<bool>("ufo-smart");
-        buf.ballSmart = mod->getSettingValue<bool>("ball-smart");
-        buf.swingSmart = mod->getSettingValue<bool>("swing-smart");
-        buf.train = mod->getSettingValue<bool>("training-mode");
-        buf.perLevel = mod->getSettingValue<bool>("per-level-settings");
-        buf.heatmap = mod->getSettingValue<bool>("death-heatmap");
-        buf.saveDing = mod->getSettingValue<bool>("save-ding");
-        buf.moreTime = mod->getSettingValue<bool>("more-time-death-spots");
-        buf.dashAutoRelease = mod->getSettingValue<bool>("dash-auto-release");
-        buf.perfLog = mod->getSettingValue<bool>("perf-log");
-        buf.shipBuffer = mod->getSettingValue<bool>("ship-buffer");
-        buf.lateCrash = static_cast<int>(mod->getSettingValue<int64_t>("cube-late-crash"));
-        buf.robustSaves = mod->getSettingValue<bool>("robust-saves");
-        buf.ignoreTouching = mod->getSettingValue<bool>("ignore-touching-hazards");
-        buf.deathLog = mod->getSettingValue<bool>("death-log");
-        buf.explain = mod->getSettingValue<bool>("explain-inputs");
+        buf.tryBothOrbs = cbfSetting<bool>("orb-try-both");
+        buf.avoidMovers = cbfSetting<bool>("avoid-moving-objects");
+        buf.autoRelease = cbfSetting<bool>("wave-auto-release");
+        buf.autoClick = cbfSetting<bool>("auto-click");
+        buf.autoWindow = static_cast<int>(cbfSetting<int64_t>("auto-release-window"));
+        buf.driftCheck = cbfSetting<bool>("drift-check");
+        buf.spamGap = static_cast<int>(cbfSetting<int64_t>("wave-spam-gap"));
+        buf.spamStreak = static_cast<int>(cbfSetting<int64_t>("wave-spam-streak"));
+        buf.orbAlign = cbfSetting<bool>("orb-align");
+        buf.orbTiming = cbfSetting<bool>("orb-timing");
+        buf.orbAlignGround = cbfSetting<bool>("orb-align-ground");
+        buf.fullState = cbfSetting<bool>("full-ghost-state");
+        buf.learn = cbfSetting<bool>("level-memory");
+        buf.robotSmart = cbfSetting<bool>("robot-smart");
+        buf.spiderSmart = cbfSetting<bool>("spider-smart");
+        buf.ufoSmart = cbfSetting<bool>("ufo-smart");
+        buf.ballSmart = cbfSetting<bool>("ball-smart");
+        buf.swingSmart = cbfSetting<bool>("swing-smart");
+        buf.train = cbfSetting<bool>("training-mode");
+        buf.perLevel = cbfSetting<bool>("per-level-settings");
+        buf.heatmap = cbfSetting<bool>("death-heatmap");
+        buf.saveDing = cbfSetting<bool>("save-ding");
+        buf.moreTime = cbfSetting<bool>("more-time-death-spots");
+        buf.dashAutoRelease = cbfSetting<bool>("dash-auto-release");
+        buf.perfLog = cbfSetting<bool>("perf-log");
+        buf.shipBuffer = cbfSetting<bool>("ship-buffer");
+        buf.lateCrash = static_cast<int>(cbfSetting<int64_t>("cube-late-crash"));
+        buf.robustSaves = cbfSetting<bool>("robust-saves");
+        buf.ignoreTouching = cbfSetting<bool>("ignore-touching-hazards");
+        buf.deathLog = cbfSetting<bool>("death-log");
+        buf.explain = cbfSetting<bool>("explain-inputs");
         // v2.35 low latency mode: for players who feel the buffer as input lag. Short searches
         // (no frame hitches), at most 1 frame of delay, no extra "margin" ticks, and clicks
         // made while a delay is waiting aren't shifted (see intercept).
-        buf.predictMovers = mod->getSettingValue<bool>("predict-moving-objects");
-        buf.predictTriggers = mod->getSettingValue<bool>("predict-move-triggers");
-        buf.noHitch = mod->getSettingValue<bool>("no-hitch-searches");
-        buf.nextClick = mod->getSettingValue<bool>("plan-next-click");
-        buf.shipMaxDelay = static_cast<int>(mod->getSettingValue<int64_t>("ship-max-delay"));
+        buf.predictMovers = cbfSetting<bool>("predict-moving-objects");
+        buf.predictTriggers = cbfSetting<bool>("predict-move-triggers");
+        buf.noHitch = cbfSetting<bool>("no-hitch-searches");
+        buf.nextClick = cbfSetting<bool>("plan-next-click");
+        buf.shipMaxDelay = static_cast<int>(cbfSetting<int64_t>("ship-max-delay"));
         readModeTicks();
-        buf.shipSpamGap = static_cast<int>(mod->getSettingValue<int64_t>("ship-spam-gap"));
-        buf.cbfSync = mod->getSettingValue<bool>("cbf-sync");
-        buf.robotAutoRelease = mod->getSettingValue<bool>("robot-auto-release");
-        buf.autoNormalRuns = mod->getSettingValue<bool>("auto-release-normal-runs");
-        buf.waveV46 = mod->getSettingValue<bool>("wave-v46");
-        buf.waveMargin = mod->getSettingValue<bool>("wave-safety-margin");
-        buf.orbWindow = static_cast<int>(mod->getSettingValue<int64_t>("orb-align-ticks"));
+        buf.shipSpamGap = static_cast<int>(cbfSetting<int64_t>("ship-spam-gap"));
+        buf.cbfSync = cbfSetting<bool>("cbf-sync");
+        buf.robotAutoRelease = cbfSetting<bool>("robot-auto-release");
+        buf.autoNormalRuns = cbfSetting<bool>("auto-release-normal-runs");
+        buf.waveV46 = cbfSetting<bool>("wave-v46");
+        buf.waveMargin = cbfSetting<bool>("wave-safety-margin");
+        buf.orbWindow = static_cast<int>(cbfSetting<int64_t>("orb-align-ticks"));
         // v2.58: last, so its overrides stick (wave margin used to be read again after it)
-        buf.lowLatency = mod->getSettingValue<bool>("low-latency");
+        buf.lowLatency = cbfSetting<bool>("low-latency");
         if (buf.lowLatency) {
             buf.budgetMs = std::min(buf.budgetMs, 3.0);
             buf.robustSaves = false;
@@ -782,7 +846,7 @@ namespace {
         // v2.71 performance mode: for PCs that drop frames on clicks. Shorter searches, no
         // extra robustness runs, orbs clicked only the normal way (no late-click retries), and
         // the debug runs (drift check, live path view) off.
-        buf.perfMode = mod->getSettingValue<bool>("performance-mode");
+        buf.perfMode = cbfSetting<bool>("performance-mode");
         if (buf.perfMode) {
             buf.budgetMs = std::min(buf.budgetMs, 4.0);
             buf.robustSaves = false;
@@ -790,6 +854,12 @@ namespace {
             buf.driftCheck = false;
         }
         buf.userBudget = buf.budgetMs;
+
+        // v3.6.x profile: one Maximum input delay for every mode, or off at 0
+        buf.stage = cbfprofile::delayTicks() > 0 ? 6 : 7;
+        buf.perMode = false;
+        buf.modeOff = 0;
+        applyStage();
     }
 
     // v2.76 auto budget: the budget setting is used as it is, and only cut (to 4 ms) while
@@ -821,9 +891,9 @@ namespace {
     void readModeTicks() {
         auto* mod = Mod::get();
         buf.perMode = mod->getSavedValue<bool>("per-mode-frames", false);
-        int all = static_cast<int>(mod->getSettingValue<int64_t>("custom-ticks"));
-        int wave = static_cast<int>(mod->getSettingValue<int64_t>("custom-wave-ticks"));
-        int ship = static_cast<int>(mod->getSettingValue<int64_t>("ship-max-delay"));
+        int all = static_cast<int>(cbfSetting<int64_t>("custom-ticks"));
+        int wave = static_cast<int>(cbfSetting<int64_t>("custom-wave-ticks"));
+        int ship = static_cast<int>(cbfSetting<int64_t>("ship-max-delay"));
         for (int i = 0; i < 8; ++i) {
             int fallback = i == 4 ? wave : i == 1 ? ship : all;
             buf.modeTicks[i] = std::clamp(mod->getSavedValue<int>(fmt::format("mode-ticks-{}", i), fallback), 0, MODE_TICKS_MAX);
@@ -857,8 +927,8 @@ namespace {
         auto const& s = STAGES[buf.stage];
         buf.enabled = s.enabled;
         if (s.custom) {
-            buf.ticksAll = static_cast<int>(Mod::get()->getSettingValue<int64_t>("custom-ticks"));
-            buf.ticksWave = static_cast<int>(Mod::get()->getSettingValue<int64_t>("custom-wave-ticks"));
+            buf.ticksAll = static_cast<int>(cbfSetting<int64_t>("custom-ticks"));
+            buf.ticksWave = static_cast<int>(cbfSetting<int64_t>("custom-wave-ticks"));
         }
         else {
             buf.ticksAll = s.ticksAll;
@@ -3979,7 +4049,7 @@ namespace {
         }
         auto v = matjson::Value::object();
         for (auto* key : PROFILE_KEYS) {
-            v[key] = Mod::get()->getSettingValue<bool>(key);
+            v[key] = cbfSetting<bool>(key);
         }
         Mod::get()->setSavedValue(profileKey(), v);
     }
@@ -3990,7 +4060,7 @@ namespace {
         }
         auto* mod = Mod::get();
         for (size_t i = 0; i < std::size(PROFILE_KEYS); ++i) {
-            mod->setSettingValue<bool>(PROFILE_KEYS[i], globals.values[i]);
+            if (mod->hasSetting(PROFILE_KEYS[i])) mod->setSettingValue<bool>(PROFILE_KEYS[i], globals.values[i]);
         }
         globals = {};
         mod->setSavedValue("profile-globals", matjson::Value(nullptr));
@@ -4007,7 +4077,7 @@ namespace {
         globals.values.clear();
         auto backup = matjson::Value::object();
         for (auto* key : PROFILE_KEYS) {
-            bool value = mod->getSettingValue<bool>(key);
+            bool value = cbfSetting<bool>(key);
             globals.values.push_back(value);
             backup[key] = value;
         }
@@ -4022,7 +4092,7 @@ namespace {
         }
         for (auto* key : PROFILE_KEYS) {
             if (v.contains(key)) {
-                mod->setSettingValue<bool>(key, v[key].asBool().unwrapOr(mod->getSettingValue<bool>(key)));
+                if (mod->hasSetting(key)) mod->setSettingValue<bool>(key, v[key].asBool().unwrapOr(cbfSetting<bool>(key)));
             }
         }
         readSettings();
@@ -4042,7 +4112,7 @@ namespace {
         }
         for (auto* key : PROFILE_KEYS) {
             if (v.contains(key)) {
-                mod->setSettingValue<bool>(key, v[key].asBool().unwrapOr(mod->getSettingValue<bool>(key)));
+                if (mod->hasSetting(key)) mod->setSettingValue<bool>(key, v[key].asBool().unwrapOr(cbfSetting<bool>(key)));
             }
         }
         mod->setSavedValue("profile-globals", matjson::Value(nullptr));
@@ -4986,7 +5056,7 @@ namespace online {
             Mod::get()->getVersion().toVString());
         std::thread([body] {
             while (true) {
-                if (Mod::get()->getSettingValue<bool>("online-players")) {
+                if (cbfSetting<bool>("online-players")) {
                     auto res = web::WebRequest()
                         .timeout(asp::Duration::fromSecs(10))
                         .userAgent("ClickBeforeFrames")
@@ -5685,12 +5755,12 @@ namespace online {
         // v3.2: a level the global brain has a run of always plays that run, even over a macro you
         // picked (Choose Macro); your pick is played when the brain has none, or its run fails here
         auto pick = Mod::get()->getSavedValue<std::string>(fmt::format("macro-pick-{}", id), "");
-        if (!pick.empty() && pick != "brain" && (std::string_view(online::URL).empty() || !Mod::get()->getSettingValue<bool>("global-brain"))) {
+        if (!pick.empty() && pick != "brain" && (std::string_view(online::URL).empty() || !cbfSetting<bool>("global-brain"))) {
             loadLocalMacro(layer);
             return;
         }
         if (id > 0 && !layer->m_level->m_twoPlayerMode && !std::string_view(online::URL).empty() &&
-            Mod::get()->getSettingValue<bool>("global-brain")) {
+            cbfSetting<bool>("global-brain")) {
             brainFetch(id, levelFingerprint(layer->m_level));  // without a run there: loadLocalMacro
             return;
         }
@@ -5755,7 +5825,7 @@ namespace online {
         if (tpsOverride > 0) {
             return tpsOverride;
         }
-        return static_cast<double>(std::max<int64_t>(240, Mod::get()->getSettingValue<int64_t>("tps")));
+        return static_cast<double>(std::max<int64_t>(240, cbfSetting<int64_t>("tps")));
     }
 
     // v3.1.1: the steps a second the game really runs (the TPS setting doesn't change it on 2.2081:
@@ -5785,8 +5855,8 @@ namespace online {
         // the bot's position records is played by x instead (each input where the bot pressed it)
         // alpha.18: made at another TPS (240 to 1000): autoplay plays at that TPS while it plays the macro
         tpsOverride = 0;
-        bool autoTps = Mod::get()->getSettingValue<bool>("macro-auto-tps") && m.fps >= 239.5 && m.fps <= 1000.5;
-        double baseTps = static_cast<double>(std::max<int64_t>(240, Mod::get()->getSettingValue<int64_t>("tps")));
+        bool autoTps = cbfSetting<bool>("macro-auto-tps") && m.fps >= 239.5 && m.fps <= 1000.5;
+        double baseTps = static_cast<double>(std::max<int64_t>(240, cbfSetting<int64_t>("tps")));
         if (autoTps && std::abs(m.fps - baseTps) > 0.5) {
             tpsOverride = static_cast<int>(std::lround(m.fps));
             autoplay.needRestart = true;  // the attempt starts again at that TPS
@@ -5804,7 +5874,7 @@ namespace online {
         {
             std::string b = m.bot;
             std::transform(b.begin(), b.end(), b.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-            autoplay.macroXd = !otherTps && b.find("xdbot") != std::string::npos && Mod::get()->getSettingValue<bool>("macro-xdbot-mode");
+            autoplay.macroXd = !otherTps && b.find("xdbot") != std::string::npos && cbfSetting<bool>("macro-xdbot-mode");
         }
         autoplay.xdFixIdx = 0;
         autoplay.xdLastFrame = -1;
@@ -6084,7 +6154,7 @@ namespace online {
     }
 
     void fetchOnlineMacro(int levelId) {
-        if (levelId <= 0 || !Mod::get()->getSettingValue<bool>("online-macros") || onlineMacroTried.contains(levelId)) {
+        if (levelId <= 0 || !cbfSetting<bool>("online-macros") || onlineMacroTried.contains(levelId)) {
             return;
         }
         onlineMacroTried.insert(levelId);
@@ -6095,8 +6165,8 @@ namespace online {
             levelName = pl->m_level->m_levelName;
         }
         // alpha.18: your TPS (the setting); a macro at another one is played at its own (Macro Plays At Its TPS)
-        double tps = static_cast<double>(std::max<int64_t>(240, Mod::get()->getSettingValue<int64_t>("tps")));
-        bool autoTps = Mod::get()->getSettingValue<bool>("macro-auto-tps");
+        double tps = static_cast<double>(std::max<int64_t>(240, cbfSetting<int64_t>("tps")));
+        bool autoTps = cbfSetting<bool>("macro-auto-tps");
         std::string bad = "|" + Mod::get()->getSavedValue<std::string>(fmt::format("macro-bad2-{}", levelId), "") + "|";  // alpha.6: a new list (macros dropped before for another TPS are tried again)
         std::thread([levelId, dir, tps, bad, autoTps, levelName] {
             auto tell = [](std::string msg) { queueInMainThread([msg] { say("{}", msg); }); };
@@ -6567,7 +6637,7 @@ namespace online {
         for (auto const& k : autoplay.brainSkip) {
             skip += (skip.empty() ? "" : ",") + k;
         }
-        bool autoTps = Mod::get()->getSettingValue<bool>("macro-auto-tps");
+        bool autoTps = cbfSetting<bool>("macro-auto-tps");
         std::thread([levelId, print, tps, skip, forceTps, autoTps] {
             auto res = web::WebRequest().timeout(asp::Duration::fromSecs(15)).userAgent("ClickBeforeFrames")
                 .getSync(fmt::format("{}/api/runs?level={}&hash={}&tps={}{}", online::URL, levelId, print, tps, skip.empty() ? "" : "&skip=" + skip));
@@ -6933,7 +7003,7 @@ namespace online {
         autoplay.tag = CCLabelBMFont::create(autoplay.takeOver ? "AUTOPLAY - TAKE OVER" : "AUTOPLAY", "bigFont.fnt");
         // v3.0.1: the label always shows (viewers have to be able to tell it isn't a real run), but
         // it can be small, in the bottom corner, for showcases
-        if (Mod::get()->getSettingValue<std::string>("autoplay-label") == "Small") {
+        if (cbfSetting<std::string>("autoplay-label") == "Small") {
             autoplay.tag->setScale(0.32f);
             autoplay.tag->setColor({ 255, 255, 255 });
             autoplay.tag->setOpacity(150);
@@ -6951,7 +7021,7 @@ namespace online {
         say("autoplay on: the level is in test mode, nothing is saved as progress");
         autoplay.trailNode = CCDrawNode::create();
         autoplay.trailNode->setID("autoplay-trail"_spr);
-        autoplay.trailNode->setVisible(Mod::get()->getSettingValue<bool>("autoplay-trail"));  // v3.0.1: hidden for showcases
+        autoplay.trailNode->setVisible(cbfSetting<bool>("autoplay-trail"));  // v3.0.1: hidden for showcases
         (layer->m_aboveShaderObjectLayer ? layer->m_aboveShaderObjectLayer : layer->m_objectLayer)->addChild(autoplay.trailNode, 9998);
         loadAutoplay(layer);
         drawTrail();
@@ -7306,7 +7376,7 @@ namespace online {
     }
 
     void brainUpload(PlayLayer* layer) {
-        if (std::string_view(online::URL).empty() || !Mod::get()->getSettingValue<bool>("global-brain") || !layer->m_level ||
+        if (std::string_view(online::URL).empty() || !cbfSetting<bool>("global-brain") || !layer->m_level ||
             layer->m_level->m_levelID.value() <= 0 || layer->m_level->m_twoPlayerMode || autoplay.runFlips.size() < 1 ||
             autoplay.macroIsBrain) {
             return;
@@ -7400,8 +7470,8 @@ namespace online {
         ++autoplay.attemptNo;
         autoplay.runFlips.clear();  // test 90
         autoplay.runFixes.clear();
-        macroOffsetSetting = static_cast<int>(Mod::get()->getSettingValue<int64_t>("macro-offset"));  // test 93
-        macroFixesSetting = Mod::get()->getSettingValue<bool>("macro-fixes");
+        macroOffsetSetting = static_cast<int>(cbfSetting<int64_t>("macro-offset"));  // test 93
+        macroFixesSetting = cbfSetting<bool>("macro-fixes");
         autoplay.userTouched = false;
         autoplay.diedThisAttempt = false;
         autoplay.reports = 0;
@@ -11052,7 +11122,7 @@ private:
     }
 
     static bool optionValue(Option const& o) {
-        return o.key ? Mod::get()->getSettingValue<bool>(o.key) : buf.showPath;
+        return o.key ? cbfSetting<bool>(o.key) : buf.showPath;
     }
 
     // a setting row: name (and a grey line under it) on the left, switch on the right
@@ -11972,7 +12042,7 @@ private:
 
     void refresh() {
         if (m_tpsLabel) {
-            m_tpsLabel->setString(fmt::format("{}", Mod::get()->getSettingValue<int64_t>("tps")).c_str());
+            m_tpsLabel->setString(fmt::format("{}", cbfSetting<int64_t>("tps")).c_str());
         }
         if (m_scaleLabel) {
             m_scaleLabel->setString(fmt::format("{:.1f}x", Mod::get()->getSavedValue<float>("ui-scale", 1.f)).c_str());
@@ -12215,7 +12285,7 @@ private:
         auto const& o = *m_options[sender->getTag()];
         bool value = !optionValue(o);
         if (o.key) {
-            Mod::get()->setSettingValue<bool>(o.key, value);
+            if (Mod::get()->hasSetting(o.key)) Mod::get()->setSettingValue<bool>(o.key, value);
             readSettings();
             saveProfile();
             refreshHeatmap();
@@ -12291,9 +12361,9 @@ private:
     }
 
     void onTps(CCObject* sender) {
-        int tps = static_cast<int>(Mod::get()->getSettingValue<int64_t>("tps"));
+        int tps = static_cast<int>(cbfSetting<int64_t>("tps"));
         tps = std::clamp(tps + (sender->getTag() > 0 ? 20 : -20), TPS_MIN, TPS_MAX);
-        Mod::get()->setSettingValue<int64_t>("tps", tps);
+        if (Mod::get()->hasSetting("tps")) Mod::get()->setSettingValue<int64_t>("tps", tps);
         refresh();
     }
 
@@ -12577,19 +12647,19 @@ class $modify(BufPauseLayer, PauseLayer) {
 
 $on_mod(Loaded) {
     CBF_STEP("loaded: reading settings");
-    buf.console = Mod::get()->getSettingValue<bool>("debug-console");
-    buf.showPath = Mod::get()->getSettingValue<bool>("show-path");
+    buf.console = cbfSetting<bool>("debug-console");
+    buf.showPath = cbfSetting<bool>("show-path");
     recoverGlobals();
     // v2.58: low latency is switched on for everyone once (it can still be turned off), and
     // the stage you picked last comes back, the same in every level.
     if (!Mod::get()->getSavedValue<bool>("low-latency-v258", false)) {
-        Mod::get()->setSettingValue<bool>("low-latency", true);
+        if (Mod::get()->hasSetting("low-latency")) Mod::get()->setSettingValue<bool>("low-latency", true);
         Mod::get()->setSavedValue("low-latency-v258", true);
     }
     buf.stage = std::clamp(Mod::get()->getSavedValue<int>("stage", buf.stage), 0, STAGE_COUNT - 1);
     // v2.62: per-level settings off (switched off once): every level uses the same switches
     if (!Mod::get()->getSavedValue<bool>("per-level-v262", false)) {
-        Mod::get()->setSettingValue<bool>("per-level-settings", false);
+        if (Mod::get()->hasSetting("per-level-settings")) Mod::get()->setSettingValue<bool>("per-level-settings", false);
         Mod::get()->setSavedValue("per-level-v262", true);
     }
     CBF_STEP("loaded: settings read, applying stage");
@@ -13610,7 +13680,7 @@ namespace {
 
     void checkForUpdate() {
         return;  // self-update is off in the v6 port (see installUpdate)
-        if (updateChecked || (!updateAnywhere && !Mod::get()->getSettingValue<bool>("check-updates"))) {
+        if (updateChecked || (!updateAnywhere && !cbfSetting<bool>("check-updates"))) {
             return;
         }
         if (!account::isLinked()) {
@@ -13772,7 +13842,7 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
         static int tpsAge = 1000;
         if (++tpsAge > 30) {
             tpsAge = 0;
-            tpsSetting = static_cast<int>(Mod::get()->getSettingValue<int64_t>("tps"));
+            tpsSetting = static_cast<int>(cbfSetting<int64_t>("tps"));
         }
         // v3.0 test 14: while autoplay plays, physics steps are exactly 1/240 s even at the normal
         // 240 TPS. The game's own steps are frame time / step count, so the same inputs moved
