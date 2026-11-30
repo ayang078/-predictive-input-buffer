@@ -1,0 +1,257 @@
+[0/2] Re-checking globbed directories...
+[1/5] Linking CXX static library bindings\GeodeBindings.lib
+[2/5] Building CXX object CMakeFiles/BasuInputBuffer.dir/src/main.cpp.obj
+FAILED: [code=1] CMakeFiles/BasuInputBuffer.dir/src/main.cpp.obj 
+C:\Users\runneradmin\.cargo\bin\sccache "C:\Program Files\LLVM\bin\clang++.exe" -DARC_FEATURE_TIME=1 -DBasuInputBuffer_EXPORTS -DGEODE_COMP_GD_VERSION=22091 -DGEODE_GD_VERSION=2.2091 -DGEODE_GD_VERSION_STRING=\"2.2091\" -DGEODE_MOD_ID=\"basu.input-buffer\" -DMAT_JSON_DYNAMIC=1 -DNOMINMAX -DPROJECT_NAME=BasuInputBuffer -D_HAS_ITERATOR_DEBUGGING=0 -ID:/a/-predictive-input-buffer/-predictive-input-buffer/geode-sdk-clone/loader/include -ID:/a/-predictive-input-buffer/-predictive-input-buffer/geode-sdk-clone/loader/include/Geode/cocos/include -ID:/a/-predictive-input-buffer/-predictive-input-buffer/geode-sdk-clone/loader/include/Geode/cocos/extensions -ID:/a/-predictive-input-buffer/-predictive-input-buffer/geode-sdk-clone/loader/include/Geode/fmod -isystem D:/a/-predictive-input-buffer/-predictive-input-buffer/build/bindings/bindings -isystem D:/a/-predictive-input-buffer/-predictive-input-buffer/build/_deps/bindings-src/bindings/include -isystem D:/a/-predictive-input-buffer/-predictive-input-buffer/cpm-cache/fmt/73a7/include -isystem D:/a/-predictive-input-buffer/-predictive-input-buffer/cpm-cache/tuliphook/c46b/include -isystem D:/a/-predictive-input-buffer/-predictive-input-buffer/cpm-cache/result/9983/include -isystem D:/a/-predictive-input-buffer/-predictive-input-buffer/cpm-cache/json/f358/include -isystem D:/a/-predictive-input-buffer/-predictive-input-buffer/cpm-cache/nontype_functional/aaa0/include -isystem D:/a/-predictive-input-buffer/-predictive-input-buffer/cpm-cache/asp2/9972/include -isystem D:/a/-predictive-input-buffer/-predictive-input-buffer/cpm-cache/arc/e5fc/include -O3 -DNDEBUG -std=gnu++23 -D_DLL -D_MT -Xclang --dependent-lib=msvcrt -flto=thin --target=x86_64-pc-windows-msvc -Werror=return-type -Xclang -include-pch -Xclang D:/a/-predictive-input-buffer/-predictive-input-buffer/build/CMakeFiles/BasuInputBuffer.dir/cmake_pch.hxx.pch -Xclang -include -Xclang D:/a/-predictive-input-buffer/-predictive-input-buffer/build/CMakeFiles/BasuInputBuffer.dir/cmake_pch.hxx -MD -MT CMakeFiles/BasuInputBuffer.dir/src/main.cpp.obj -MF CMakeFiles\BasuInputBuffer.dir\src\main.cpp.obj.d -o CMakeFiles/BasuInputBuffer.dir/src/main.cpp.obj -c D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:936:9: error: no matching function for call to 'create_directories'
+  936 |         std::filesystem::create_directories(mod->getSaveDir(), ec);
+      |         ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\filesystem:3790:29: note: candidate function not viable: no known conversion from 'asp::fs::Path' to 'const path' for 1st argument
+ 3790 |     _EXPORT_STD inline bool create_directories(const path& _Path, error_code& _Ec) {
+      |                             ^                  ~~~~~~~~~~~~~~~~~
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\filesystem:3849:29: note: candidate function not viable: requires single argument '_Path', but 2 arguments were provided
+ 3849 |     _EXPORT_STD inline bool create_directories(const path& _Path) {
+      |                             ^                  ~~~~~~~~~~~~~~~~~
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:937:9: error: no matching constructor for initialization of 'std::ofstream' (aka 'basic_ofstream<char, char_traits<char>>')
+  937 |         std::ofstream(mod->getSaveDir() / "console-export.txt", std::ios::trunc) << text;
+      |         ^             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\fstream:179:14: note: candidate constructor not viable: no known conversion from 'Path' to 'const char *' for 1st argument
+  179 |     explicit basic_ofstream(const char* _Filename, ios_base::openmode _Mode = ios_base::out,
+      |              ^              ~~~~~~~~~~~~~~~~~~~~~
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\fstream:187:14: note: candidate constructor not viable: no known conversion from 'Path' to 'const string' (aka 'const basic_string<char, char_traits<char>, allocator<char>>') for 1st argument
+  187 |     explicit basic_ofstream(
+      |              ^
+  188 |         const string& _Str, ios_base::openmode _Mode = ios_base::out, int _Prot = ios_base::_Default_open_prot)
+      |         ~~~~~~~~~~~~~~~~~~
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\fstream:191:14: note: candidate constructor not viable: no known conversion from 'Path' to 'const wchar_t *' for 1st argument
+  191 |     explicit basic_ofstream(
+      |              ^
+  192 |         const wchar_t* _Filename, ios_base::openmode _Mode = ios_base::out, int _Prot = ios_base::_Default_open_prot)
+      |         ~~~~~~~~~~~~~~~~~~~~~~~~
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\fstream:200:14: note: candidate constructor not viable: no known conversion from 'Path' to 'const wstring' (aka 'const basic_string<wchar_t, char_traits<wchar_t>, allocator<wchar_t>>') for 1st argument
+  200 |     explicit basic_ofstream(
+      |              ^
+  201 |         const wstring& _Str, ios_base::openmode _Mode = ios_base::out, int _Prot = ios_base::_Default_open_prot)
+      |         ~~~~~~~~~~~~~~~~~~~
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\fstream:206:14: note: candidate template ignored: requirement 'is_same_v<asp::fs::Path, std::filesystem::path>' was not satisfied [with _Ty = Path]
+  206 |     explicit basic_ofstream(
+      |              ^
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\fstream:211:14: note: candidate constructor not viable: requires single argument '_File', but 2 arguments were provided
+  211 |     explicit basic_ofstream(FILE* _File)
+      |              ^              ~~~~~~~~~~~
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\fstream:214:5: note: candidate constructor not viable: requires single argument '_Right', but 2 arguments were provided
+  214 |     basic_ofstream(basic_ofstream&& _Right) : _Mybase(_STD addressof(_Filebuffer)) {
+      |     ^              ~~~~~~~~~~~~~~~~~~~~~~~
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\fstream:237:5: note: candidate constructor not viable: requires 1 argument, but 2 were provided
+  237 |     basic_ofstream(const basic_ofstream&)            = delete;
+      |     ^              ~~~~~~~~~~~~~~~~~~~~~
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\fstream:177:5: note: candidate constructor not viable: requires 0 arguments, but 2 were provided
+  177 |     basic_ofstream() : _Mybase(_STD addressof(_Filebuffer)) {}
+      |     ^
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:1208:16: error: no member named 'm_stateNoStickX' in 'PlayerObject'
+ 1208 |         ghost->m_stateNoStickX = real->m_stateNoStickX;
+      |         ~~~~~  ^
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:1208:40: error: no member named 'm_stateNoStickX' in 'PlayerObject'
+ 1208 |         ghost->m_stateNoStickX = real->m_stateNoStickX;
+      |                                  ~~~~  ^
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:1209:16: error: no member named 'm_stateNoStickY' in 'PlayerObject'
+ 1209 |         ghost->m_stateNoStickY = real->m_stateNoStickY;
+      |         ~~~~~  ^
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:1209:40: error: no member named 'm_stateNoStickY' in 'PlayerObject'
+ 1209 |         ghost->m_stateNoStickY = real->m_stateNoStickY;
+      |                                  ~~~~  ^
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:2377:16: error: no viable conversion from returned value of type 'Path' to function return type 'std::filesystem::path'
+ 2377 |         return Mod::get()->getSaveDir() / "memory" / (memoryKey + "_v3.txt");
+      |                ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\filesystem:635:9: note: candidate constructor not viable: no known conversion from 'Path' to 'const path &' for 1st argument
+  635 |         path(const path&)                = default;
+      |         ^    ~~~~~~~~~~~
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\filesystem:636:9: note: candidate constructor not viable: no known conversion from 'Path' to 'path &&' for 1st argument
+  636 |         path(path&&)                     = default;
+      |         ^    ~~~~~~
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\filesystem:641:9: note: candidate constructor not viable: no known conversion from 'Path' to 'string_type &&' (aka 'basic_string<wchar_t, char_traits<wchar_t>, allocator<wchar_t>> &&') for 1st argument
+  641 |         path(string_type&& _Source) : _Text(_STD move(_Source)) {}
+      |         ^    ~~~~~~~~~~~~~~~~~~~~~
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\filesystem:648:9: note: candidate template ignored: requirement '_Is_Source<asp::fs::Path>' was not satisfied [with _Src = Path]
+  648 |         path(const _Src& _Source, format = auto_format) : _Text(_Convert_Source_to_wide(_Source)) {
+      |         ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\cpm-cache\asp2\9972\include\asp\fs\Path.hpp:419:5: note: candidate function
+  419 |     operator PathView() const noexcept;
+      |     ^
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:2651:16: error: use of undeclared identifier 'gd'
+ 2651 |         static gd::vector<GameObject*> extra;
+      |                ^
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:4080:16: error: no viable conversion from returned value of type 'Path' to function return type 'std::filesystem::path'
+ 4080 |         return Mod::get()->getSaveDir() / "bench" / (memoryKey + ".txt");
+      |                ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\filesystem:635:9: note: candidate constructor not viable: no known conversion from 'Path' to 'const path &' for 1st argument
+  635 |         path(const path&)                = default;
+      |         ^    ~~~~~~~~~~~
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\filesystem:636:9: note: candidate constructor not viable: no known conversion from 'Path' to 'path &&' for 1st argument
+  636 |         path(path&&)                     = default;
+      |         ^    ~~~~~~
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\filesystem:641:9: note: candidate constructor not viable: no known conversion from 'Path' to 'string_type &&' (aka 'basic_string<wchar_t, char_traits<wchar_t>, allocator<wchar_t>> &&') for 1st argument
+  641 |         path(string_type&& _Source) : _Text(_STD move(_Source)) {}
+      |         ^    ~~~~~~~~~~~~~~~~~~~~~
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\filesystem:648:9: note: candidate template ignored: requirement '_Is_Source<asp::fs::Path>' was not satisfied [with _Src = Path]
+  648 |         path(const _Src& _Source, format = auto_format) : _Text(_Convert_Source_to_wide(_Source)) {
+      |         ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\cpm-cache\asp2\9972\include\asp\fs\Path.hpp:419:5: note: candidate function
+  419 |     operator PathView() const noexcept;
+      |     ^
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:4247:9: error: no matching function for call to 'create_directories'
+ 4247 |         std::filesystem::create_directories(Mod::get()->getSaveDir(), ec);
+      |         ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\filesystem:3790:29: note: candidate function not viable: no known conversion from 'asp::fs::Path' to 'const path' for 1st argument
+ 3790 |     _EXPORT_STD inline bool create_directories(const path& _Path, error_code& _Ec) {
+      |                             ^                  ~~~~~~~~~~~~~~~~~
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\filesystem:3849:29: note: candidate function not viable: requires single argument '_Path', but 2 arguments were provided
+ 3849 |     _EXPORT_STD inline bool create_directories(const path& _Path) {
+      |                             ^                  ~~~~~~~~~~~~~~~~~
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:4248:9: error: no matching constructor for initialization of 'std::ofstream' (aka 'basic_ofstream<char, char_traits<char>>')
+ 4248 |         std::ofstream(Mod::get()->getSaveDir() / "run-check-results.txt", std::ios::app)
+      |         ^             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\fstream:179:14: note: candidate constructor not viable: no known conversion from 'Path' to 'const char *' for 1st argument
+  179 |     explicit basic_ofstream(const char* _Filename, ios_base::openmode _Mode = ios_base::out,
+      |              ^              ~~~~~~~~~~~~~~~~~~~~~
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\fstream:187:14: note: candidate constructor not viable: no known conversion from 'Path' to 'const string' (aka 'const basic_string<char, char_traits<char>, allocator<char>>') for 1st argument
+  187 |     explicit basic_ofstream(
+      |              ^
+  188 |         const string& _Str, ios_base::openmode _Mode = ios_base::out, int _Prot = ios_base::_Default_open_prot)
+      |         ~~~~~~~~~~~~~~~~~~
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\fstream:191:14: note: candidate constructor not viable: no known conversion from 'Path' to 'const wchar_t *' for 1st argument
+  191 |     explicit basic_ofstream(
+      |              ^
+  192 |         const wchar_t* _Filename, ios_base::openmode _Mode = ios_base::out, int _Prot = ios_base::_Default_open_prot)
+      |         ~~~~~~~~~~~~~~~~~~~~~~~~
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\fstream:200:14: note: candidate constructor not viable: no known conversion from 'Path' to 'const wstring' (aka 'const basic_string<wchar_t, char_traits<wchar_t>, allocator<wchar_t>>') for 1st argument
+  200 |     explicit basic_ofstream(
+      |              ^
+  201 |         const wstring& _Str, ios_base::openmode _Mode = ios_base::out, int _Prot = ios_base::_Default_open_prot)
+      |         ~~~~~~~~~~~~~~~~~~~
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\fstream:206:14: note: candidate template ignored: requirement 'is_same_v<asp::fs::Path, std::filesystem::path>' was not satisfied [with _Ty = Path]
+  206 |     explicit basic_ofstream(
+      |              ^
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\fstream:211:14: note: candidate constructor not viable: requires single argument '_File', but 2 arguments were provided
+  211 |     explicit basic_ofstream(FILE* _File)
+      |              ^              ~~~~~~~~~~~
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\fstream:214:5: note: candidate constructor not viable: requires single argument '_Right', but 2 arguments were provided
+  214 |     basic_ofstream(basic_ofstream&& _Right) : _Mybase(_STD addressof(_Filebuffer)) {
+      |     ^              ~~~~~~~~~~~~~~~~~~~~~~~
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\fstream:237:5: note: candidate constructor not viable: requires 1 argument, but 2 were provided
+  237 |     basic_ofstream(const basic_ofstream&)            = delete;
+      |     ^              ~~~~~~~~~~~~~~~~~~~~~
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\fstream:177:5: note: candidate constructor not viable: requires 0 arguments, but 2 were provided
+  177 |     basic_ofstream() : _Mybase(_STD addressof(_Filebuffer)) {}
+      |     ^
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:4970:34: error: no viable conversion from 'std::chrono::seconds' (aka 'duration<long long>') to 'asp::Duration'
+ 4970 |                         .timeout(std::chrono::seconds(10))
+      |                                  ^~~~~~~~~~~~~~~~~~~~~~~~
+D:\a\-predictive-input-buffer\-predictive-input-buffer\cpm-cache\asp2\9972\include\asp\time\Duration.hpp:19:15: note: candidate constructor not viable: no known conversion from 'std::chrono::seconds' (aka 'duration<long long>') to 'const Duration &' for 1st argument
+   19 |     constexpr Duration(const Duration& other) noexcept = default;
+      |               ^        ~~~~~~~~~~~~~~~~~~~~~
+D:\a\-predictive-input-buffer\-predictive-input-buffer\cpm-cache\asp2\9972\include\asp\time\Duration.hpp:21:15: note: candidate constructor not viable: no known conversion from 'std::chrono::seconds' (aka 'duration<long long>') to 'Duration &&' for 1st argument
+   21 |     constexpr Duration(Duration&& other) noexcept = default;
+      |               ^        ~~~~~~~~~~~~~~~~
+D:\a\-predictive-input-buffer\-predictive-input-buffer\geode-sdk-clone\loader\include\Geode\utils\web.hpp:334:43: note: passing argument to parameter 'time' here
+  334 |         WebRequest& timeout(asp::Duration time);
+      |                                           ^
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:5029:54: error: no viable conversion from 'std::chrono::seconds' (aka 'duration<long long>') to 'asp::Duration'
+ 5029 |                 auto res = web::WebRequest().timeout(std::chrono::seconds(15)).userAgent("ClickBeforeFrames").getSync(url);
+      |                                                      ^~~~~~~~~~~~~~~~~~~~~~~~
+D:\a\-predictive-input-buffer\-predictive-input-buffer\cpm-cache\asp2\9972\include\asp\time\Duration.hpp:19:15: note: candidate constructor not viable: no known conversion from 'std::chrono::seconds' (aka 'duration<long long>') to 'const Duration &' for 1st argument
+   19 |     constexpr Duration(const Duration& other) noexcept = default;
+      |               ^        ~~~~~~~~~~~~~~~~~~~~~
+D:\a\-predictive-input-buffer\-predictive-input-buffer\cpm-cache\asp2\9972\include\asp\time\Duration.hpp:21:15: note: candidate constructor not viable: no known conversion from 'std::chrono::seconds' (aka 'duration<long long>') to 'Duration &&' for 1st argument
+   21 |     constexpr Duration(Duration&& other) noexcept = default;
+      |               ^        ~~~~~~~~~~~~~~~~
+D:\a\-predictive-input-buffer\-predictive-input-buffer\geode-sdk-clone\loader\include\Geode\utils\web.hpp:334:43: note: passing argument to parameter 'time' here
+  334 |         WebRequest& timeout(asp::Duration time);
+      |                                           ^
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:5073:54: error: no viable conversion from 'std::chrono::seconds' (aka 'duration<long long>') to 'asp::Duration'
+ 5073 |                 auto res = web::WebRequest().timeout(std::chrono::seconds(15)).userAgent("ClickBeforeFrames").header("Content-Type", "application/json")
+      |                                                      ^~~~~~~~~~~~~~~~~~~~~~~~
+D:\a\-predictive-input-buffer\-predictive-input-buffer\cpm-cache\asp2\9972\include\asp\time\Duration.hpp:19:15: note: candidate constructor not viable: no known conversion from 'std::chrono::seconds' (aka 'duration<long long>') to 'const Duration &' for 1st argument
+   19 |     constexpr Duration(const Duration& other) noexcept = default;
+      |               ^        ~~~~~~~~~~~~~~~~~~~~~
+D:\a\-predictive-input-buffer\-predictive-input-buffer\cpm-cache\asp2\9972\include\asp\time\Duration.hpp:21:15: note: candidate constructor not viable: no known conversion from 'std::chrono::seconds' (aka 'duration<long long>') to 'Duration &&' for 1st argument
+   21 |     constexpr Duration(Duration&& other) noexcept = default;
+      |               ^        ~~~~~~~~~~~~~~~~
+D:\a\-predictive-input-buffer\-predictive-input-buffer\geode-sdk-clone\loader\include\Geode\utils\web.hpp:334:43: note: passing argument to parameter 'time' here
+  334 |         WebRequest& timeout(asp::Duration time);
+      |                                           ^
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:5098:56: error: no viable conversion from 'std::chrono::seconds' (aka 'duration<long long>') to 'asp::Duration'
+ 5098 |                     auto p = web::WebRequest().timeout(std::chrono::seconds(10)).userAgent("ClickBeforeFrames")
+      |                                                        ^~~~~~~~~~~~~~~~~~~~~~~~
+D:\a\-predictive-input-buffer\-predictive-input-buffer\cpm-cache\asp2\9972\include\asp\time\Duration.hpp:19:15: note: candidate constructor not viable: no known conversion from 'std::chrono::seconds' (aka 'duration<long long>') to 'const Duration &' for 1st argument
+   19 |     constexpr Duration(const Duration& other) noexcept = default;
+      |               ^        ~~~~~~~~~~~~~~~~~~~~~
+D:\a\-predictive-input-buffer\-predictive-input-buffer\cpm-cache\asp2\9972\include\asp\time\Duration.hpp:21:15: note: candidate constructor not viable: no known conversion from 'std::chrono::seconds' (aka 'duration<long long>') to 'Duration &&' for 1st argument
+   21 |     constexpr Duration(Duration&& other) noexcept = default;
+      |               ^        ~~~~~~~~~~~~~~~~
+D:\a\-predictive-input-buffer\-predictive-input-buffer\geode-sdk-clone\loader\include\Geode\utils\web.hpp:334:43: note: passing argument to parameter 'time' here
+  334 |         WebRequest& timeout(asp::Duration time);
+      |                                           ^
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:5312:16: error: no viable conversion from returned value of type 'Path' to function return type 'std::filesystem::path'
+ 5312 |         return Mod::get()->getSaveDir() / "autoplay" / (autoplay.saveKey + ".txt");
+      |                ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\filesystem:635:9: note: candidate constructor not viable: no known conversion from 'Path' to 'const path &' for 1st argument
+  635 |         path(const path&)                = default;
+      |         ^    ~~~~~~~~~~~
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\filesystem:636:9: note: candidate constructor not viable: no known conversion from 'Path' to 'path &&' for 1st argument
+  636 |         path(path&&)                     = default;
+      |         ^    ~~~~~~
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\filesystem:641:9: note: candidate constructor not viable: no known conversion from 'Path' to 'string_type &&' (aka 'basic_string<wchar_t, char_traits<wchar_t>, allocator<wchar_t>> &&') for 1st argument
+  641 |         path(string_type&& _Source) : _Text(_STD move(_Source)) {}
+      |         ^    ~~~~~~~~~~~~~~~~~~~~~
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\filesystem:648:9: note: candidate template ignored: requirement '_Is_Source<asp::fs::Path>' was not satisfied [with _Src = Path]
+  648 |         path(const _Src& _Source, format = auto_format) : _Text(_Convert_Source_to_wide(_Source)) {
+      |         ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\cpm-cache\asp2\9972\include\asp\fs\Path.hpp:419:5: note: candidate function
+  419 |     operator PathView() const noexcept;
+      |     ^
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:5488:16: error: no viable conversion from returned value of type 'Path' to function return type 'std::filesystem::path'
+ 5488 |         return Mod::get()->getConfigDir() / "macros";
+      |                ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\filesystem:635:9: note: candidate constructor not viable: no known conversion from 'Path' to 'const path &' for 1st argument
+  635 |         path(const path&)                = default;
+      |         ^    ~~~~~~~~~~~
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\filesystem:636:9: note: candidate constructor not viable: no known conversion from 'Path' to 'path &&' for 1st argument
+  636 |         path(path&&)                     = default;
+      |         ^    ~~~~~~
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\filesystem:641:9: note: candidate constructor not viable: no known conversion from 'Path' to 'string_type &&' (aka 'basic_string<wchar_t, char_traits<wchar_t>, allocator<wchar_t>> &&') for 1st argument
+  641 |         path(string_type&& _Source) : _Text(_STD move(_Source)) {}
+      |         ^    ~~~~~~~~~~~~~~~~~~~~~
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\filesystem:648:9: note: candidate template ignored: requirement '_Is_Source<asp::fs::Path>' was not satisfied [with _Src = Path]
+  648 |         path(const _Src& _Source, format = auto_format) : _Text(_Convert_Source_to_wide(_Source)) {
+      |         ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\cpm-cache\asp2\9972\include\asp\fs\Path.hpp:419:5: note: candidate function
+  419 |     operator PathView() const noexcept;
+      |     ^
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:6043:46: error: no viable conversion from 'std::chrono::seconds' (aka 'duration<long long>') to 'asp::Duration'
+ 6043 |         auto res = web::WebRequest().timeout(std::chrono::seconds(20)).userAgent("ClickBeforeFrames").getSync(url);
+      |                                              ^~~~~~~~~~~~~~~~~~~~~~~~
+D:\a\-predictive-input-buffer\-predictive-input-buffer\cpm-cache\asp2\9972\include\asp\time\Duration.hpp:19:15: note: candidate constructor not viable: no known conversion from 'std::chrono::seconds' (aka 'duration<long long>') to 'const Duration &' for 1st argument
+   19 |     constexpr Duration(const Duration& other) noexcept = default;
+      |               ^        ~~~~~~~~~~~~~~~~~~~~~
+D:\a\-predictive-input-buffer\-predictive-input-buffer\cpm-cache\asp2\9972\include\asp\time\Duration.hpp:21:15: note: candidate constructor not viable: no known conversion from 'std::chrono::seconds' (aka 'duration<long long>') to 'Duration &&' for 1st argument
+   21 |     constexpr Duration(Duration&& other) noexcept = default;
+      |               ^        ~~~~~~~~~~~~~~~~
+D:\a\-predictive-input-buffer\-predictive-input-buffer\geode-sdk-clone\loader\include\Geode\utils\web.hpp:334:43: note: passing argument to parameter 'time' here
+  334 |         WebRequest& timeout(asp::Duration time);
+      |                                           ^
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:6087:54: error: no viable conversion from 'std::chrono::seconds' (aka 'duration<long long>') to 'asp::Duration'
+ 6087 |                 auto api = web::WebRequest().timeout(std::chrono::seconds(20)).userAgent("ClickBeforeFrames")
+      |                                                      ^~~~~~~~~~~~~~~~~~~~~~~~
+D:\a\-predictive-input-buffer\-predictive-input-buffer\cpm-cache\asp2\9972\include\asp\time\Duration.hpp:19:15: note: candidate constructor not viable: no known conversion from 'std::chrono::seconds' (aka 'duration<long long>') to 'const Duration &' for 1st argument
+   19 |     constexpr Duration(const Duration& other) noexcept = default;
+      |               ^        ~~~~~~~~~~~~~~~~~~~~~
+D:\a\-predictive-input-buffer\-predictive-input-buffer\cpm-cache\asp2\9972\include\asp\time\Duration.hpp:21:15: note: candidate constructor not viable: no known conversion from 'std::chrono::seconds' (aka 'duration<long long>') to 'Duration &&' for 1st argument
+   21 |     constexpr Duration(Duration&& other) noexcept = default;
+      |               ^        ~~~~~~~~~~~~~~~~
+D:\a\-predictive-input-buffer\-predictive-input-buffer\geode-sdk-clone\loader\include\Geode\utils\web.hpp:334:43: note: passing argument to parameter 'time' here
+  334 |         WebRequest& timeout(asp::Duration time);
+      |                                           ^
+fatal error: too many errors emitted, stopping now [-ferror-limit=]
+20 errors generated.
+ninja: build stopped: cannot make progress due to previous errors.
