@@ -32,4 +32,7 @@ if ("${CMAKE_SYSTEM_NAME}" STREQUAL "iOS" OR IOS)
         COMMENT "Signing the iOS dylib (ad-hoc)")
 endif()
 
+# show every compile error in CI logs
+target_compile_options(${PROJECT_NAME} PRIVATE -ferror-limit=0)
+
 setup_geode_mod(${PROJECT_NAME})
