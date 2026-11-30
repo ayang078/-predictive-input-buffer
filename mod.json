@@ -6,7 +6,7 @@
 		"mac": "2.2091",
 		"ios": "2.2091"
 	},
-	"version": "v3.7.0-beta.1",
+	"version": "v3.7.0-beta.2",
 	"id": "basu.input-buffer",
 	"name": "Click Before Frames",
 	"developer": "BASU",
@@ -45,6 +45,32 @@
 			"name": "Rescue inputs",
 			"default": true,
 			"description": "Allows automatic rescue after a fresh eligible P1 press in this attempt. With Wide ON, a grounded cube or mini-cube can receive a verified one-tick jump before your next click: danger is checked up to Maximum input delay, capped at 32 ticks. No jump is generated from proven-safe idle, an unverified candidate or a timeout. A physical press arriving within the short grace window can be matched to that auto jump; that press and its paired release are consumed to prevent a duplicate. Later presses remain normal. This cannot rescue an already-missed first click before arming. Existing wave release behavior remains; ship and dual stay manual. Reset, pause and checkpoints clear stale actions. Prediction adds CPU work and is approximate."
+		},
+		"wide-window": {
+			"type": "bool",
+			"name": "Wide early-click window",
+			"default": false,
+			"description": "Optional P1 early-click matching for cube, ball, UFO, spider and swing. A press is deferred only when a completed forecast finds a successful future press timing; merely surviving while idle is not enough. Cube and mini-cube checks focus on clearing the next predicted hazard and landing safely. Safe, uncertain or timed-out physical inputs pass immediately. A deferred tap keeps its order and cannot fire before its verified target. If holding would crash there but the verified tap is safe, it fires as that one-tick tap and your later key-up is absorbed. Unknown or deadline fallback preserves the tap. With Rescue ON, grounded cubes also get bounded missed-click checks after a fresh manual press in the attempt. Wave, ship, robot, dual, 2-player, dash and platformer retain prior handling. Requires Maximum input delay above 0. Turning OFF cancels old intents and restores physical control."
+		},
+		"wide-window-ms": {
+			"type": "int",
+			"name": "Wide window (milliseconds)",
+			"default": 500,
+			"min": 100,
+			"max": 1000,
+			"description": "Lifetime of a buffered early click. 500 ms is half a second, or 120 physics ticks at 240 TPS; 1000 ms is one second. This is not a guaranteed correction range or permission to pause the game for a long search. Acceptance still needs a verified future timing inside the bounded search. The scheduled target is respected, with the observed hold duration applied after the shifted press. A click is never held more than Maximum input delay past its verified timing; then it is delivered. This cannot move an already-late physical click into the past.",
+			"control": {
+				"arrows": true,
+				"arrow-step": 50,
+				"slider": false,
+				"input": true
+			}
+		},
+		"ship-release-help": {
+			"type": "bool",
+			"name": "Straight-fly guard (ship)",
+			"default": true,
+			"description": "Single-player ship only. While you hold, the mod checks whether holding crashes within the next 12 physics ticks (50 ms at 240 TPS). It lets go for you only when letting go one tick later is already too late and letting go now survives the next 48 ticks (0.2 s). If letting go would also crash, even later, it does nothing. Your key stays held, so it cannot re-press: lift it and click again as normal. Nothing changes while holding is safe or the check is unsure. Dual, 2-player and dead or paused states are untouched. Requires Maximum input delay above 0."
 		},
 		"shortcuts-title": {
 			"type": "title",

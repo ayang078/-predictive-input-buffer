@@ -17,6 +17,8 @@
 
 #include <set>
 #include <Geode/Geode.hpp>
+#include <array>
+#include <chrono>
 #include <asp/fs/std.hpp>
 #include <Geode/utils/web.hpp>
 #include <Geode/modify/EffectGameObject.hpp>
@@ -288,6 +290,14 @@ namespace {
         bool orbClick = true;        // v2.4: orb choice of the current run
         bool touchedOrb = false;     // v2.4: the current run touched an orb
         bool fullHorizon = false;
+        // v6 port (v3.6.x): Wide forecasts
+        int landingGoal = -1;        // a cube landing only ends a forecast early from this tick on
+        bool simDeadlineOn = false;  // stop a forecast mid-run at simDeadline
+        bool simAborted = false;
+        std::chrono::steady_clock::time_point simDeadline{};
+        bool wideEnabled = false;
+        int wideWindowMs = 500;
+        bool shipGuard = true;
         std::vector<int> const* plan = nullptr;  // v3.0 autoplay: ticks (from now) at which the ghost flips its button
         std::vector<std::pair<void*, int>> orbTouches;
         std::vector<int> orbTouchLast;  // v3.0 test 35: the last tick each of those orbs was still touched  // v3.0 test 8: orbs the planning ghost touched, and when    // v3.0 autoplay: only surviving the whole look-ahead counts (no "landed = safe")
@@ -768,6 +778,8 @@ namespace {
         return true;
     }
 
+    void wideForget();
+
     void resetPending() {
         buf.queue.clear();
         buf.shift = 0;
@@ -833,6 +845,9 @@ namespace {
         buf.cbfSync = cbfSetting<bool>("cbf-sync");
         buf.robotAutoRelease = cbfSetting<bool>("robot-auto-release");
         buf.autoNormalRuns = cbfSetting<bool>("auto-release-normal-runs");
+        buf.wideEnabled = cbfSetting<bool>("wide-window");
+        buf.wideWindowMs = static_cast<int>(std::clamp<int64_t>(cbfSetting<int64_t>("wide-window-ms"), 100, 1000));
+        buf.shipGuard = cbfSetting<bool>("ship-release-help");
         buf.waveV46 = cbfSetting<bool>("wave-v46");
         buf.waveMargin = cbfSetting<bool>("wave-safety-margin");
         buf.orbWindow = static_cast<int>(cbfSetting<int64_t>("orb-align-ticks"));
@@ -2954,6 +2969,11 @@ namespace {
             }
         }
         for (; tick < total; ++tick) {
+            // v6 port (v3.6.x): Wide checks stop at their deadline, at any simulated step
+            if (buf.simDeadlineOn && (tick & 3) == 0 && std::chrono::steady_clock::now() > buf.simDeadline) {
+                buf.simAborted = true;
+                break;
+            }
             second = buf.simSecond;  // v2.84: after a solo portal only P1 goes on (v2.85: after a dual portal both)
             if (!movers.empty()) {
                 placeMovers(off + tick + 1);  // where they'll be after this step
@@ -3095,7 +3115,7 @@ namespace {
             if (airTicks < st(ballRun ? 2 : 6)) {
                 continue;
             }
-            if (groundTicks > st(ballRun ? 8 : 2)) {
+            if (groundTicks > st(ballRun ? 8 : 2) && (buf.landingGoal < 0 || tick >= buf.landingGoal)) {
                 safe = true;
                 break;
             }
@@ -12588,6 +12608,10 @@ public:
 
 // v2.75.1: the level complete screen no longer shows "Click Before Frames was on" or the
 // saves count in the top right corner; the attempt is still finished here.
+namespace {
+#include "wide.inc"
+}
+
 class $modify(BufEndLevelLayer, EndLevelLayer) {
     void customSetup() {
         EndLevelLayer::customSetup();
@@ -12995,6 +13019,7 @@ class $modify(BufPlayLayer, PlayLayer) {
     }
 
     void onQuit() {
+        wideForget();
         benchFinish();
         benchFlush();
         benchRecording = false;
@@ -13032,6 +13057,7 @@ class $modify(BufPlayLayer, PlayLayer) {
     }
 
     void resetLevel() {
+        wideForget();
         // v3.0 test 9: an attempt that ended in a real death (the game restarts with you dead)
         // test 81: or player 2 died in a dual part (player 1 isn't dead then)
         bool p2Died = m_gameState.m_isDualMode && m_player2 && m_player2->m_isDead;
@@ -13077,6 +13103,7 @@ class $modify(BufPlayLayer, PlayLayer) {
 
     // v2.99.4: see addPauseButton (iOS never ran the PauseLayer::customSetup hook)
     void pauseGame(bool unfocused) {
+        wideForget();
         PlayLayer::pauseGame(unfocused);
         if (auto* scene = CCDirector::get()->getRunningScene()) {
             for (auto* child : CCArrayExt<CCNode*>(scene->getChildren())) {
@@ -13288,7 +13315,9 @@ class $modify(BufPlayerObject, PlayerObject) {
                 autoplayTick(layer, this);
             }
             else if (buf.enabled) {
-                deliverPending(layer, this);
+                if (!wide::step(layer)) {
+                    deliverPending(layer, this);
+                }
                 livePath(layer, this);
             }
         }
@@ -14130,6 +14159,18 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
                 finishDrift("");
             }
             recordRealInput(down, p1);
+        }
+        if (!buf.simulating && button == 1 && !buf.injecting) {
+            // v6 port (v3.6.x): Wide early-click matching and Straight-fly guard see the input first
+            int wideRoute = wide::input(GameManager::get()->m_playLayer, down, isPlayer1);
+            if (wideRoute == 2) {
+                return;
+            }
+            if (wideRoute == 1) {
+                benchInput(down);
+                GJBaseGameLayer::handleButton(down, button, isPlayer1);
+                return;
+            }
         }
         if (!buf.simulating && button == 1 && !buf.injecting) {
             // v2.21 performance log: what this click cost, measured around the whole decision.

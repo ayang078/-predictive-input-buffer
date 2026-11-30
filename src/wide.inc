@@ -1,0 +1,609 @@
+// ---- v3.6.x Wide window, Wide rescue and Straight-fly guard (v6 port) ---------------------
+// Rebuilt as source from the v3.6.3 patch kit (intent.cpp / probe.cpp / policy.cpp), the
+// reverse-engineered v3.6.5 binary and the v3.6.6 / v3.6.8 fixes:
+//   * a queued click needs only 1 tick after the previous game release (not the old gap)
+//   * if holding crashes at a verified timing but the verified one-tick tap is safe, the
+//     tap fires and the later physical key-up is absorbed
+//   * a click is never held more than Maximum input delay past its verified timing
+//   * Straight-fly guard: crash within 12 ticks, letting go must survive 48
+// Included from main.cpp inside an anonymous namespace, after simulate()/simulateOrbs().
+
+namespace wide {
+    using Clock = std::chrono::steady_clock;
+
+    enum class Out { Stop = -2, Unknown = -1, Harmful = 0, Safe = 1 };
+    enum Reason { CandidateSafe = 1, Early, CompleteFailure, InvalidContext, Budget, Portal, Incomplete, NoVerified, LocalSafe };
+
+    struct Tap {
+        int press = 0, deadline = 0, physRelease = 0, commit = 0, releaseDue = 0;
+        int wait = 0;
+        bool released = false, active = false;
+    };
+
+    struct State {
+        std::array<Tap, 8> taps{};
+        int head = 0, count = 0;
+        int lastTick = 0;
+        bool tickValid = false, processing = false;
+        int lastGameRelease = 0;
+        bool havePrevious = false;
+
+        bool engaged = false;
+        PlayLayer* owner = nullptr;
+        bool physical = false;  // P1 key physically down
+        bool armed = false;     // Rescue: a fresh manual press happened this attempt
+        int rescueState = 0;    // 1 auto press out, 2 absorbing a matched press, 4 grace window open
+        int rescueTick = 0, lastRescuePoll = -1000;
+
+        int tapState = 0;       // shortened tap: 1 proved, 2 pressed, 3 game released early
+        int tapPress = 0;
+
+        bool shipBlocked = false;  // Straight-fly guard let go; absorb until the key is lifted
+
+        Reason lastReason = InvalidContext;
+        int lastDelay = 0;
+    };
+    State st{};
+
+    bool reached(int now, int at) { return now - at >= 0; }
+    bool expired(int now, int at) { return now - at > 0; }
+    Tap& tapAt(int offset) { return st.taps[(st.head + offset) & 7]; }
+    Tap& front() { return tapAt(0); }
+    void popFront() {
+        front() = Tap{};
+        st.head = (st.head + 1) & 7;
+        --st.count;
+    }
+    int observedHold(Tap const& t) { return t.released ? std::max(1, t.physRelease - t.press) : -1; }
+
+    void clearQueue() {
+        st.taps.fill(Tap{});
+        st.head = st.count = 0;
+        st.lastTick = 0;
+        st.tickValid = st.processing = st.havePrevious = false;
+        st.lastGameRelease = 0;
+        st.tapState = 0;
+    }
+
+    int delayTicks() { return buf.enabled ? static_cast<int>(cbfprofile::delayTicks()) : 0; }
+    int windowTicks() { return std::min(240, (buf.wideWindowMs * 240 + 999) / 1000); }
+
+    bool protectedMode(PlayLayer* layer) {
+        if (!layer) return true;
+        if (layer->m_isPlatformer || layer->m_gameState.m_isDualMode) return true;
+        if (layer->m_level && layer->m_level->m_twoPlayerMode) return true;
+        auto* p = layer->m_player1;
+        return !p || p->m_isShip;
+    }
+
+    bool eligible(PlayLayer* layer) {
+        if (!buf.wideEnabled || !buf.enabled || delayTicks() <= 0 || autoplay.active || !layer) return false;
+        if (layer->m_levelEndAnimationStarted || protectedMode(layer)) return false;
+        auto* p = layer->m_player1;
+        return p && !p->m_isDead && !p->m_isDart && !p->m_isRobot && !p->m_isDashing;
+    }
+
+    bool cube(PlayerObject* p) {
+        return !p->m_isShip && !p->m_isBird && !p->m_isBall && !p->m_isDart && !p->m_isRobot && !p->m_isSpider && !p->m_isSwing;
+    }
+
+    void send(PlayLayer* layer, bool down) {
+        if (!layer) return;
+        buf.isPlayer1 = true;
+        sendButton(layer, down);
+        buf.realInput = buf.appliedInput = down;
+    }
+
+    void forget() {
+        clearQueue();
+        st.rescueState = st.rescueTick = 0;
+        st.engaged = false;
+        st.owner = nullptr;
+    }
+
+    // Leave Wide: hand the game the physical key state again.
+    void cancel(bool sync) {
+        if (sync && st.engaged && st.owner) {
+            bool want = st.physical && !st.shipBlocked;
+            if (buf.appliedInput != want) send(st.owner, want);
+        }
+        forget();
+    }
+
+    void enter(PlayLayer* layer) {
+        if (st.engaged && st.owner == layer) return;
+        cancel(false);
+        resetPending();
+        if (buf.appliedInput != st.physical) send(layer, st.physical);
+        st.armed = false;
+        st.owner = layer;
+        st.engaged = true;
+    }
+
+    // ---- forecasts ---------------------------------------------------------------------------
+    Clock::time_point deadline;
+
+    struct Ctx {
+        PlayLayer* layer;
+        PlayerObject* player;
+        float phase;
+        int h;
+        bool local = false;
+        int goal = 0;
+        Reason reason = InvalidContext;
+
+        Out trial(bool idle, int delay, int hold, int forecast) {
+            if (Clock::now() > deadline) {
+                reason = Budget;
+                return Out::Unknown;
+            }
+            auto savedSkip = buf.skipPress;
+            auto savedOrb = buf.orbClick;
+            auto savedFull = buf.fullHorizon;
+            auto savedStep = buf.firstStep;
+            auto savedGoal = buf.landingGoal;
+            buf.skipPress = idle;
+            buf.orbClick = idle ? false : buf.assumeOrbs;
+            buf.fullHorizon = !(!idle && local);
+            buf.landingGoal = (!idle && local) ? goal : -1;
+            buf.firstStep = phase;
+            buf.simDeadlineOn = true;
+            buf.simDeadline = deadline;
+            buf.simAborted = false;
+            SimEnd end = SimEnd::Ok;
+            int lived = idle ? simulate(layer, player, nullptr, false, 0, true, forecast, -1, forecast, &end)
+                             : simulateOrbs(layer, player, nullptr, false, delay, true, forecast, hold, forecast, &end);
+            bool aborted = buf.simAborted;
+            int tick = buf.simTick;
+            bool died = buf.ghostDied;
+            bool portal = buf.ghostHitPortal || buf.ghostSwitched || buf.ghostSolo;
+            bool grounded = buf.ghost1 && buf.ghost1->m_isOnGround;
+            buf.simDeadlineOn = false;
+            buf.simAborted = false;
+            buf.skipPress = savedSkip;
+            buf.orbClick = savedOrb;
+            buf.fullHorizon = savedFull;
+            buf.firstStep = savedStep;
+            buf.landingGoal = savedGoal;
+
+            if (aborted) {
+                reason = Budget;
+                return Out::Unknown;
+            }
+            if (portal) {
+                reason = Portal;
+                return Out::Unknown;
+            }
+            if (end != SimEnd::Ok) {
+                // died before the delayed press: waiting longer can't help
+                if (delay > 0 && died && tick >= 0 && tick < delay) return Out::Stop;
+                reason = Incomplete;
+                return Out::Unknown;
+            }
+            if (lived < 0 || tick < 0 || tick > delay + forecast - 1) {
+                reason = Incomplete;
+                return Out::Unknown;
+            }
+            if (lived >= forecast) {
+                if (died || tick < delay) {
+                    reason = Incomplete;
+                    return Out::Unknown;
+                }
+                if (tick >= delay + forecast - 1) {
+                    reason = CandidateSafe;
+                    return Out::Safe;
+                }
+                // only a collision-checked cube landing after the idle crash point ends early
+                if (!idle && local && tick >= goal && grounded) {
+                    reason = LocalSafe;
+                    return Out::Safe;
+                }
+                reason = Incomplete;
+                return Out::Unknown;
+            }
+            if (died && tick >= delay && lived == tick - delay) {
+                reason = CompleteFailure;
+                return Out::Harmful;
+            }
+            reason = Incomplete;
+            return Out::Unknown;
+        }
+
+        // Unknown holds try a one-tick tap first, then holding, when alternatives are allowed.
+        Out candidate(int delay, int hold, bool alternatives) {
+            bool unknown = alternatives && hold == -1;
+            Out out = trial(false, delay, unknown ? 1 : hold, h);
+            if (out == Out::Harmful && unknown) out = trial(false, delay, -1, h);
+            return out;
+        }
+
+        Out baseline(int forecast) {
+            local = false;
+            goal = 0;
+            Out idle = trial(true, 0, -1, forecast);
+            if (idle == Out::Harmful) {
+                goal = buf.simTick + 3;
+                local = true;
+            }
+            return idle;
+        }
+    };
+
+    int horizon(PlayerObject* p) {
+        int n = std::clamp(buf.groundHorizon, 48, 180);
+        return (p->m_isBird || p->m_isSwing) ? 48 : n;  // v3.6.5: UFO / swing look 48 ticks ahead
+    }
+
+    float inputPhase(PlayerObject* p) {
+        if (buf.cbfSync && buf.inRealUpdate && std::abs(buf.tickDx) > 0.01f) {
+            return 1.f - std::clamp((p->getPosition().x - buf.tickStartX) / buf.tickDx, 0.f, 0.999f);
+        }
+        return 1.f;
+    }
+
+    bool ready(PlayLayer* layer) {
+        return layer && buf.ghost1 && !buf.simulating && eligible(layer) && layer->m_player1;
+    }
+
+    // 1 press now; 0 verified future timing (lastDelay); negative: no adjustment possible.
+    // resume: the search ran out of time after "press now" crashed (v3.6.5 budget resume).
+    int admit(PlayLayer* layer, bool& resume) {
+        resume = false;
+        st.lastReason = InvalidContext;
+        st.lastDelay = 0;
+        if (!ready(layer)) return -1;
+        auto* p = layer->m_player1;
+        deadline = Clock::now() + std::chrono::microseconds(4000);
+        int offset = buf.inRealUpdate ? 0 : 1;
+        Ctx ctx{ layer, p, inputPhase(p), horizon(p) };
+        Out base = cube(p) ? ctx.baseline(ctx.h) : Out::Safe;
+        int result = -1;
+        if (base != Out::Unknown && base != Out::Stop) {
+            Out now = ctx.candidate(0, -1, true);
+            if (now == Out::Safe) {
+                result = 1;
+            }
+            else if (now == Out::Harmful) {
+                int max = windowTicks();
+                if (offset && max) --max;
+                result = -2;
+                ctx.reason = NoVerified;
+                for (int d = 1; d <= max; ++d) {
+                    Out future = ctx.candidate(d, -1, true);
+                    if (future == Out::Safe) {
+                        st.lastDelay = d + offset;
+                        result = 0;
+                        ctx.reason = Early;
+                        break;
+                    }
+                    if (future == Out::Unknown) {
+                        if (ctx.reason == Budget) {
+                            // keep the click and re-check it every tick from here
+                            st.lastDelay = d + offset;
+                            resume = true;
+                            result = 0;
+                        }
+                        else {
+                            result = -1;
+                        }
+                        break;
+                    }
+                    if (future == Out::Stop) break;
+                }
+            }
+        }
+        st.lastReason = ctx.reason;
+        return result;
+    }
+
+    // Pending check for the oldest waiting click, once per tick. 1 fire, 0 wait, -1 fire (fallback).
+    int pending(PlayLayer* layer, Tap const& tap) {
+        if (!ready(layer)) return -1;
+        auto* p = layer->m_player1;
+        deadline = Clock::now() + std::chrono::microseconds(1000);
+        Ctx ctx{ layer, p, 1.f, horizon(p) };
+        int hold = observedHold(tap);
+        if (hold > ctx.h) hold = -1;
+        Out base = cube(p) ? ctx.baseline(ctx.h) : Out::Safe;
+        if (base == Out::Unknown || base == Out::Stop) return -1;
+        Out now = ctx.candidate(0, hold, false);
+        if (now == Out::Safe) return 1;
+        if (now != Out::Harmful) return -1;
+        // v3.6.6: holding crashes here, but the verified one-tick tap may not
+        if (hold == -1 && ctx.candidate(0, 1, false) == Out::Safe) {
+            st.tapState = 1;
+            st.tapPress = tap.press;
+            return 1;
+        }
+        // v3.6.6: never more than Maximum input delay past the verified timing
+        int limit = std::min(32, delayTicks());
+        if (reached(st.lastTick, tap.press + tap.wait + limit + 1)) return -1;
+        return 0;
+    }
+
+    // Rescue: a grounded cube whose idle run crashes within the delay window and whose jump now
+    // is safe gets a one-tick jump.
+    int rescueProbe(PlayLayer* layer) {
+        if (!ready(layer)) return -1;
+        auto* p = layer->m_player1;
+        if (!cube(p)) return -1;
+        deadline = Clock::now() + std::chrono::microseconds(1000);
+        Ctx ctx{ layer, p, 1.f, horizon(p) };
+        int forecast = std::min(ctx.h, 48);
+        Out idle = ctx.baseline(forecast);
+        if (idle == Out::Unknown || idle == Out::Stop) return -1;
+        if (idle != Out::Harmful) return 0;
+        int limit = std::min(32, delayTicks());
+        int death = buf.simTick;
+        if (death > limit) return 0;
+        Out jump = ctx.candidate(0, 1, false);
+        return jump == Out::Safe ? 1 : (jump == Out::Harmful ? 0 : -1);
+    }
+
+    // ---- queue ----------------------------------------------------------------------------
+    bool schedule(int now, int ttl, int delay) {
+        if (st.count >= 8 || ttl < 0 || delay > ttl) return false;
+        Tap& t = tapAt(st.count++);
+        t = Tap{};
+        t.press = now;
+        t.deadline = now + ttl;
+        t.wait = delay;
+        return true;
+    }
+
+    void shorten(Tap& t) {
+        t.released = true;
+        t.physRelease = t.press + 1;
+        t.releaseDue = t.commit + 1;
+    }
+
+    bool anyUnreleased() {
+        for (int i = 0; i < st.count; ++i) {
+            if (!tapAt(i).released) return true;
+        }
+        return false;
+    }
+
+    // physical key-up: pair with the newest click still missing one
+    bool release(int now) {
+        if (st.tapState == 2 && st.count && front().active && front().press == st.tapPress && !front().released) {
+            shorten(front());
+            st.tapState = 0;
+            return true;
+        }
+        if (st.tapState == 3) {
+            st.tapState = 0;
+            if (!anyUnreleased() && !buf.appliedInput) return true;
+        }
+        if (st.tapState == 2) st.tapState = 0;
+        for (int i = st.count; i > 0; --i) {
+            Tap& t = tapAt(i - 1);
+            if (t.released) continue;
+            t.released = true;
+            t.physRelease = now;
+            if (t.active) t.releaseDue = t.commit + std::max(1, now - t.press);
+            return true;
+        }
+        return false;
+    }
+
+    void tick(int now, PlayLayer* layer) {
+        if (st.processing || (st.tickValid && st.lastTick == now)) return;
+        // shortened tap: release the game one tick after the press
+        if (st.tapState == 2) {
+            if (st.count && front().active && front().press == st.tapPress) {
+                if (!front().released && reached(now, front().commit + 1)) {
+                    shorten(front());
+                    st.tapState = 3;
+                }
+            }
+            else {
+                st.tapState = 0;
+            }
+        }
+        if (st.tapState == 3 && !st.physical) st.tapState = 0;
+
+        st.processing = true;
+        st.tickValid = true;
+        st.lastTick = now;
+        while (st.count) {
+            Tap& t = front();
+            if (t.active) {
+                if (t.released && reached(now, t.releaseDue)) {
+                    st.havePrevious = true;
+                    st.lastGameRelease = now;
+                    popFront();
+                    send(layer, false);
+                }
+                break;  // never release and press another click in the same tick
+            }
+            // v3.6.6: one tick after the previous game release is enough
+            if (st.havePrevious && !reached(now, st.lastGameRelease + 1)) break;
+            if (!reached(now, t.press + t.wait)) break;
+            bool commit = expired(now, t.deadline);
+            if (!commit) {
+                int head = st.head, press = t.press;
+                int proof = pending(layer, t);
+                if (!st.processing || !st.count || st.head != head || t.press != press || t.active) break;
+                commit = proof != 0;
+                if (proof != 1) st.tapState = 0;
+            }
+            if (commit) {
+                t.active = true;
+                t.commit = now;
+                if (t.released) t.releaseDue = now + observedHold(t);
+                send(layer, true);
+                if (st.tapState == 1) st.tapState = (st.tapPress == t.press && !t.released) ? 2 : 0;
+            }
+            else if (st.tapState == 1) {
+                st.tapState = 0;
+            }
+            break;
+        }
+        st.processing = false;
+    }
+
+    void rescueStep(PlayLayer* layer, int now) {
+        if ((st.rescueState & 1) && now != st.rescueTick) {
+            st.rescueState &= ~1;
+            send(layer, false);
+        }
+        int age = now - st.rescueTick;
+        int window = std::min(32, delayTicks());
+        if ((st.rescueState & 4) && age > window) st.rescueState &= ~4;
+        auto* p = layer->m_player1;
+        if (!buf.autoNormalRuns || !st.armed || st.count || st.physical || buf.appliedInput || (st.rescueState & 2) || !window ||
+            !p || !p->m_isOnGround || !cube(p))
+            return;
+        if (st.lastRescuePoll == now || ((st.rescueState & 4) && age < 4)) return;
+        st.lastRescuePoll = now;
+        if (rescueProbe(layer) != 1) return;
+        st.rescueState = 5;
+        st.rescueTick = now;
+        say("rescue: jumped for you (idle crash within {} ticks)", window);
+        send(layer, true);
+    }
+
+    // ---- Straight-fly guard (single-player ship, while holding) ---------------------------------
+    // 1 = let go now.
+    int shipProbe(PlayLayer* layer) {
+        auto* p = layer ? layer->m_player1 : nullptr;
+        if (!p || !buf.ghost1 || buf.simulating || !p->m_isShip || p->m_isDead) return -1;
+        deadline = Clock::now() + std::chrono::microseconds(1000);
+        Ctx ctx{ layer, p, 1.f, 48 };
+        auto shipTrial = [&](bool keepHolding, int delay, int forecast, int& death) {
+            if (Clock::now() > deadline) return Out::Unknown;
+            auto savedSkip = buf.skipPress;
+            auto savedOrb = buf.orbClick;
+            auto savedFull = buf.fullHorizon;
+            auto savedStep = buf.firstStep;
+            buf.skipPress = keepHolding;
+            buf.orbClick = false;
+            buf.fullHorizon = true;
+            buf.firstStep = 1.f;
+            buf.simDeadlineOn = true;
+            buf.simDeadline = deadline;
+            buf.simAborted = false;
+            SimEnd end = SimEnd::Ok;
+            // keepHolding: no change (the ghost starts holding, like you); otherwise let go at `delay`
+            int lived = simulate(layer, p, nullptr, false, delay, keepHolding, forecast, -1, forecast, &end);
+            bool aborted = buf.simAborted;
+            bool portal = buf.ghostHitPortal || buf.ghostSwitched || buf.ghostSolo;
+            bool died = buf.ghostDied;
+            death = buf.simTick;
+            buf.simDeadlineOn = false;
+            buf.simAborted = false;
+            buf.skipPress = savedSkip;
+            buf.orbClick = savedOrb;
+            buf.fullHorizon = savedFull;
+            buf.firstStep = savedStep;
+            if (aborted || portal || end != SimEnd::Ok) return Out::Unknown;
+            if (died) return Out::Harmful;
+            return lived >= forecast ? Out::Safe : Out::Unknown;
+        };
+        int holdDeath = 0, lateDeath = 0, nowDeath = 0;
+        Out hold = shipTrial(true, 0, 12, holdDeath);  // v3.6.6: only a crash within 12 ticks counts
+        if (hold != Out::Harmful) return 0;
+        Out late = shipTrial(false, 1, 48, lateDeath);
+        if (late == Out::Safe) return 0;              // letting go next tick still works: not yet
+        if (late != Out::Harmful) return -1;
+        if (holdDeath + 2 < lateDeath) return 0;      // letting go later still buys time: not yet
+        Out now = shipTrial(false, 0, 48, nowDeath);
+        return now == Out::Safe ? 1 : (now == Out::Harmful ? 0 : -1);  // v3.6.6: must fully survive
+    }
+
+    // ---- entry points ----------------------------------------------------------------------
+    // Called for every physical P1/P2 input before the legacy buffer.
+    // 0 = legacy path (intercept), 1 = straight to the game, 2 = consumed.
+    int input(PlayLayer* layer, bool down, bool isPlayer1) {
+        if (!layer || buf.simulating || buf.injecting) return 0;
+        if (!isPlayer1) return 0;
+        bool was = st.physical;
+        st.physical = down;
+        if (st.shipBlocked) {
+            if (!down) st.shipBlocked = false;
+            return 2;
+        }
+        if (!eligible(layer)) {
+            if (st.engaged) cancel(true);
+            return 0;
+        }
+        enter(layer);
+        if (st.rescueState & 2) {
+            if (!down) {
+                st.rescueState &= ~6;
+            }
+            return 2;
+        }
+        if (down && !was && (st.rescueState & 4) && tickCount - st.rescueTick <= std::min(32, delayTicks())) {
+            st.rescueState |= 2;  // this press matches the auto jump: absorb it and its release
+            return 2;
+        }
+        if (down && was) {
+            cancel(false);  // repeated device edge: hand it back to the game
+            buf.realInput = buf.appliedInput = true;
+            return 1;
+        }
+        if (down) {
+            if (buf.autoNormalRuns) {
+                st.armed = true;
+                st.lastRescuePoll = tickCount;
+            }
+            int delay = 0;
+            int ttl = windowTicks();
+            if (!st.count) {
+                bool resume = false;
+                int decision = admit(layer, resume);
+                if (decision != 0) {
+                    buf.realInput = buf.appliedInput = true;
+                    return 1;  // safe now, unsafe either way, or no completed proof: never withhold
+                }
+                delay = st.lastDelay;
+                if (resume) ttl = std::min(ttl, std::min(32, delayTicks()) + delay);
+                if (buf.explain) say("wide: press held back {} ticks{}", delay, resume ? " (re-check)" : "");
+            }
+            if (!schedule(tickCount, std::max(ttl, delay), delay)) {
+                cancel(true);
+                buf.realInput = buf.appliedInput = true;
+                return 1;
+            }
+            buf.realInput = buf.appliedInput;
+            return 2;
+        }
+        if (!release(tickCount)) {
+            buf.realInput = buf.appliedInput = false;
+            return 1;
+        }
+        buf.realInput = buf.appliedInput;
+        return 2;
+    }
+
+    // Called once per real physics tick, before P1 moves. Returns true when Wide owns this tick.
+    bool step(PlayLayer* layer) {
+        if (!layer || buf.simulating) return false;
+        // Straight-fly guard
+        auto* p = layer->m_player1;
+        if (buf.shipGuard && buf.enabled && delayTicks() > 0 && !autoplay.active && p && p->m_isShip && !p->m_isDead &&
+            !layer->m_isPlatformer && !layer->m_gameState.m_isDualMode && !(layer->m_level && layer->m_level->m_twoPlayerMode) &&
+            st.physical && buf.appliedInput && !st.shipBlocked && buf.queue.empty()) {
+            if (shipProbe(layer) == 1) {
+                send(layer, false);
+                st.shipBlocked = true;
+                say("ship: let go for you (lift your key and click again)");
+            }
+        }
+        if (!eligible(layer)) {
+            if (st.engaged) cancel(true);
+            return false;
+        }
+        enter(layer);
+        tick(tickCount, layer);
+        rescueStep(layer, tickCount);
+        return true;
+    }
+}
+
+void wideForget() {
+    wide::forget();
+    wide::st.shipBlocked = false;
+}
