@@ -64,8 +64,8 @@
 // Geode v6 returns asp::fs paths; the mod's file code uses std::filesystem.
 static std::filesystem::path toStd(asp::fs::Path const& p) { return std::filesystem::path(p.native()); }
 static asp::fs::Path toAsp(std::filesystem::path const& p) { return asp::fs::Path::fromStdPath(p); }
-static std::filesystem::path saveDir() { return toStd(geode::saveDir()); }
-static std::filesystem::path configDir() { return toStd(geode::configDir()); }
+static std::filesystem::path saveDir() { return toStd(geode::Mod::get()->getSaveDir()); }
+static std::filesystem::path configDir() { return toStd(geode::Mod::get()->getConfigDir()); }
 
 using namespace geode::prelude;
 
@@ -12730,7 +12730,7 @@ class $modify(BufPlayLayer, PlayLayer) {
         finishDrift(" (died)");
     }
 
-    bool init(GJGameLevel* level, bool useReplay, bool dontCreateObjects) {
+    bool init(GJGameLevel* level, bool dontCreateObjects) {  // 2.2091 dropped useReplay
         // v2.99.6: the last level was replaced without being quit (seen with Versus, which
         // opens levels on its own). Its nodes are already freed, and the new level can even
         // be created at the same address, so `buf.owner == this` matched during loading and
@@ -12739,7 +12739,7 @@ class $modify(BufPlayLayer, PlayLayer) {
         if (buf.owner) {
             forgetLeftLevel();
         }
-        if (!PlayLayer::init(level, useReplay, dontCreateObjects)) {
+        if (!PlayLayer::init(level, dontCreateObjects)) {
             return false;
         }
         dropGhosts();
