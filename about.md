@@ -1,0 +1,15 @@
+# v3.7.0 (Geode v6 / GD 2.2091)
+
+The v3.6.8 mod rebuilt as source for Geode v6.0.0 and Geometry Dash 2.2091.
+
+- Engine: the v3.2.0 prediction engine with the v3.6.x stable profile (4 ms per click, 1 ms background checks, orb try-both, full ghost state, one Maximum input delay for every mode) and v3.6.8's move-trigger prediction.
+- 2.2091: predictions start from the new player state (rings used during the current press, force-trigger IDs, slope snapping, platform momentum).
+- Wide: early-click matching for cube, ball, UFO, spider and swing, with the v3.6.6 fixes (no spacing carry-over, verified one-tick tap, never more than Maximum input delay late) and v3.6.5's re-check after a timeout and 48-tick UFO/swing checks.
+- Rescue: grounded-cube jump rescue in Wide; wave auto-release and missed-click help elsewhere, after your first press each attempt.
+- Straight-fly guard: lets go only for a crash within 12 ticks when letting go survives 48.
+- Time limits: every forecast stops at its deadline; when time runs out your input goes through untouched.
+- Respawn: a click held through a respawn counts, as in normal GD.
+- Self-update is off (it would install the original author's build for older versions).
+
+Not yet in this build: the v3.6.3 detailed diagnostic capture (F8 still exports the console).
+

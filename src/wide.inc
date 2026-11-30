@@ -609,4 +609,5 @@ namespace wide {
 void wideForget() {
     wide::forget();
     wide::st.shipBlocked = false;
+    wide::st.armed = false;  // Rescue re-arms on your next fresh press (v3.6.x disarm)
 }

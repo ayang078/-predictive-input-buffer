@@ -83,7 +83,7 @@ namespace cbfprofile {
     }
     inline bool rescue() { return geode::Mod::get()->getSettingValue<bool>("rescue-inputs"); }
     inline double number(std::string_view k) {
-        if (k == "sim-budget-ms") return 0.65;
+        if (k == "sim-budget-ms") return 4.0;  // v3.6.4+: 4 ms per click (v3.6.3 used 0.65)
         if (k == "ground-horizon") return static_cast<double>(lookahead());
         if (k == "wave-horizon") return static_cast<double>(std::min<int64_t>(lookahead(), 65));
         if (k == "auto-release-window") return 2;
@@ -294,6 +294,9 @@ namespace {
         int landingGoal = -1;        // a cube landing only ends a forecast early from this tick on
         bool simDeadlineOn = false;  // stop a forecast mid-run at simDeadline
         bool simAborted = false;
+        bool clickExpired = false;   // a forecast of this click ran out of time
+        bool rescueArmed = false;    // Rescue: a fresh P1 press happened this attempt
+        int lastAutoPoll = -1000;
         std::chrono::steady_clock::time_point simDeadline{};
         bool wideEnabled = false;
         int wideWindowMs = 500;
@@ -2860,7 +2863,8 @@ namespace {
         int stopAt, SimEnd* end) {
         *end = SimEnd::Ok;
         if (!buf.ghost1) {
-            return horizon;
+            *end = SimEnd::StopSearch;  // v3.6.x: a missing ghost is not a safe prediction
+            return 0;
         }
         buf.simulating = true;
         markLevelNodes(layer);
@@ -2972,6 +2976,7 @@ namespace {
             // v6 port (v3.6.x): Wide checks stop at their deadline, at any simulated step
             if (buf.simDeadlineOn && (tick & 3) == 0 && std::chrono::steady_clock::now() > buf.simDeadline) {
                 buf.simAborted = true;
+                buf.clickExpired = true;
                 break;
             }
             second = buf.simSecond;  // v2.84: after a solo portal only P1 goes on (v2.85: after a dual portal both)
@@ -3180,7 +3185,7 @@ namespace {
     // could use all of it, and the normal search then stopped after one delay ("prediction
     // budget hit at +1 ticks" on almost every click near an orb, Heliopolis).
     double searchBudget() {
-        return clickTimed ? std::max(buf.budgetMs - clickMs(), buf.budgetMs * 0.5) : buf.budgetMs;
+        return clickTimed ? std::max(buf.budgetMs - clickMs(), 0.0) : buf.budgetMs;  // v3.6.x: share what is left
     }
 
     struct ClickTimer {
@@ -4457,7 +4462,7 @@ namespace {
                 return true;
             }
         }
-        if (!buf.enabled) {
+        if (!buf.enabled || layer->m_levelEndAnimationStarted) {
             buf.appliedInput = down;
             return false;
         }
@@ -4663,6 +4668,9 @@ namespace {
         if (down && !anyWave && !anyShip && buf.orbAlign && buf.smart && (!grounded || buf.orbAlignGround) && !resuming) {
             int orbLanded = 0;
             int k = memorySaysSkip(sliceOf(p1)) ? 0 : alignOrb(layer, p1, p2, dual, horizon, releaseAfter, memoryDelay(sliceOf(p1)), maxDelay, &orbLanded);
+            if (k > 0 && (buf.clickExpired || std::chrono::steady_clock::now() > buf.simDeadline)) {
+                k = 0;  // v3.6.x: a timed-out orb alignment is discarded
+            }
             if (k > 0 && trainInstead(layer, k, down, "orb")) {
                 decided(layer, p1, p2, dual, 0, down, horizon, releaseAfter);
                 buf.appliedInput = down;
@@ -10492,7 +10500,7 @@ namespace online {
         SimEnd end;
         int hold = simulate(layer, p1, p2, dual, 0, true, window, -1, window, &end);
         buf.skipPress = false;
-        if (hold >= window || buf.ghostHitPortal) {
+        if (buf.simAborted || hold >= window || buf.ghostHitPortal) {
             return;
         }
 
@@ -10504,8 +10512,8 @@ namespace online {
         buf.trackMovers = buf.avoidMovers;
         int release = simulateOrbs(layer, p1, p2, dual, 0, false, horizon, -1, horizon, &end);
         buf.trackMovers = false;
-        if (release < horizon && release < hold + st(10)) {
-            return;
+        if (buf.simAborted || release < horizon) {
+            return;  // v3.6.x: letting go must survive the complete prediction
         }
         if (buf.avoidMovers && buf.sawMover) {
             return;
@@ -10542,8 +10550,8 @@ namespace online {
             return;
         }
 
-        // 1. cheap: does doing nothing crash soon?
-        int window = st(std::clamp(buf.autoWindow, 2, 24));
+        // 1. cheap: does doing nothing crash soon? (v3.6.x: Maximum input delay, 2..6 ticks)
+        int window = st(std::clamp(static_cast<int>(cbfprofile::delayTicks()), 2, 6));
         buf.sawMover = false;
         buf.skipPress = true;
         buf.orbClick = false;  // no clicks at all in the do-nothing run
@@ -10551,7 +10559,7 @@ namespace online {
         int idle = simulate(layer, p1, p2, dual, 0, true, window, -1, window, &end);
         buf.skipPress = false;
         buf.orbClick = buf.assumeOrbs;
-        if (idle >= window || buf.ghostHitPortal) {
+        if (buf.simAborted || idle >= window || buf.ghostHitPortal) {
             return;
         }
 
@@ -10562,7 +10570,7 @@ namespace online {
         buf.trackMovers = buf.avoidMovers;
         int press = simulateOrbs(layer, p1, p2, dual, 0, true, horizon, hold, horizon, &end);
         buf.trackMovers = false;
-        if (press < horizon || (buf.avoidMovers && buf.sawMover)) {
+        if (buf.simAborted || press < horizon || (buf.avoidMovers && buf.sawMover)) {
             return;
         }
         buf.autoClicked = true;
@@ -10622,8 +10630,25 @@ namespace online {
             if (buf.appliedInput != buf.realInput && !buf.autoReleased && !buf.autoClicked) {
                 sendButton(layer, buf.realInput);
             }
-            tryAutoRelease(layer, player);
-            tryAutoClick(layer, player);
+            // v3.6.x Rescue outside Wide: wave auto-release / missed-click help after a fresh press
+            // this attempt, polled every second physics tick with a 1 ms limit
+            bool allow = buf.autoNormalRuns && buf.rescueArmed && !layer->m_isPlatformer && !player->m_isShip &&
+                         !layer->m_levelEndAnimationStarted;
+            buf.autoRelease = allow && player->m_isDart;
+            buf.autoClick = allow;
+            buf.robotAutoRelease = buf.dashAutoRelease = false;
+            if (allow && buf.appliedInput == buf.realInput && tickCount - buf.lastAutoPoll >= 2) {
+                buf.lastAutoPoll = tickCount;
+                buf.simDeadline = std::chrono::steady_clock::now() + std::chrono::microseconds(1000);
+                buf.simDeadlineOn = true;
+                buf.simAborted = false;
+                tryAutoRelease(layer, player);
+                if (!buf.simAborted) {
+                    tryAutoClick(layer, player);
+                }
+                buf.simDeadlineOn = false;
+                buf.simAborted = false;
+            }
             sweepGhostLayer();
             return;
         }
@@ -13058,6 +13083,8 @@ class $modify(BufPlayLayer, PlayLayer) {
 
     void resetLevel() {
         wideForget();
+        buf.rescueArmed = false;
+        buf.autoReleased = buf.autoClicked = false;
         // v3.0 test 9: an attempt that ended in a real death (the game restarts with you dead)
         // test 81: or player 2 died in a dual part (player 1 isn't dead then)
         bool p2Died = m_gameState.m_isDualMode && m_player2 && m_player2->m_isDead;
@@ -14177,7 +14204,26 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
             buf.simRuns = 0;
             buf.simTicks = 0;
             auto start = std::chrono::steady_clock::now();
+            if (isPlayer1 && down && buf.autoNormalRuns) {
+                buf.rescueArmed = true;
+            }
+            // v3.6.x: one 4 ms deadline for this input, checked at every simulated step
+            bool wasIdle = buf.queue.empty();
+            buf.simDeadline = start + std::chrono::microseconds(4000);
+            buf.simDeadlineOn = true;
+            buf.simAborted = false;
+            buf.clickExpired = false;
             bool held = intercept(this, down, isPlayer1);
+            bool expired = buf.clickExpired || std::chrono::steady_clock::now() > buf.simDeadline;
+            buf.simDeadlineOn = false;
+            buf.simAborted = false;
+            if (held && expired && wasIdle) {
+                // v3.6.x final timeout veto: your input goes through instead of an unfinished save
+                resetPending();
+                buf.realInput = buf.appliedInput = down;
+                held = false;
+                say("time limit: {} passed through", down ? "press" : "release");
+            }
             sweepGhostLayer();
             if (buf.perfLog && buf.simRuns > 0) {
                 double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
