@@ -1,5 +1,14 @@
 [0/2] Re-checking globbed directories...
 [0/2] C:\Windows\system32\cmd.exe /C "cd /D D:\a\-predictive-input-buffer\-predictive-input-buffer\build && D:\a\-predictive-input-buffer\-predictive-input-buffer\my-epic-geode-cli\geode.exe package new D:/a/-predictive-input-buffer/-predictive-input-buffer --binary D:/a/-predictive-input-buffer/-predictive-input-buffer/build/basu.input-buffer.dll --output D:/a/-predictive-input-buffer/-predictive-input-buffer/build/basu.input-buffer.geode"
+| Info | Fetching font vt323
+| Info | Extracting 'resources\basu.input-buffer\vt323.png' from cache
+| Info | Extracting 'resources\basu.input-buffer\vt323.fnt' from cache
+| Info | Extracting 'resources\basu.input-buffer\vt323-hd.png' from cache
+| Info | Extracting 'resources\basu.input-buffer\vt323-hd.fnt' from cache
+| Info | Extracting 'resources\basu.input-buffer\vt323-uhd.png' from cache
+| Info | Extracting 'resources\basu.input-buffer\vt323-uhd.fnt' from cache
+| Info | Using cached files
+| Done | Fetched vt323 from cache
 | Info | Fetching font orbitron
 | Info | Extracting 'resources\basu.input-buffer\orbitron.png' from cache
 | Info | Extracting 'resources\basu.input-buffer\orbitron.fnt' from cache
@@ -18,15 +27,6 @@
 | Info | Extracting 'resources\basu.input-buffer\exo2-uhd.fnt' from cache
 | Info | Using cached files
 | Done | Fetched exo2 from cache
-| Info | Fetching font vt323
-| Info | Extracting 'resources\basu.input-buffer\vt323.png' from cache
-| Info | Extracting 'resources\basu.input-buffer\vt323.fnt' from cache
-| Info | Extracting 'resources\basu.input-buffer\vt323-hd.png' from cache
-| Info | Extracting 'resources\basu.input-buffer\vt323-hd.fnt' from cache
-| Info | Extracting 'resources\basu.input-buffer\vt323-uhd.png' from cache
-| Info | Extracting 'resources\basu.input-buffer\vt323-uhd.fnt' from cache
-| Info | Using cached files
-| Done | Fetched vt323 from cache
 | Info | Copying sprites
 | Info | Zipping
 | Done | Successfully packaged basu.input-buffer.geode
