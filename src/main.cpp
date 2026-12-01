@@ -873,8 +873,18 @@ namespace {
         }
         buf.userBudget = buf.budgetMs;
 
-        // v3.6.x profile: one Maximum input delay for every mode, or off at 0
-        buf.stage = cbfprofile::delayTicks() > 0 ? 6 : 7;
+        // v3.6.x profile: one Maximum input delay for every mode, or off at 0. v3.7.2: the stage
+        // shown is the one matching it (the menu's stage buttons set Maximum input delay)
+        {
+            int64_t d = cbfprofile::delayTicks();
+            buf.stage = d > 0 ? 6 : 7;
+            for (int i = 0; i < 6; ++i) {
+                if (STAGES[i].ticksAll == d) {
+                    buf.stage = i;
+                    break;
+                }
+            }
+        }
         buf.perMode = false;
         buf.modeOff = 0;
         applyStage();
@@ -944,14 +954,9 @@ namespace {
     void applyStage() {
         auto const& s = STAGES[buf.stage];
         buf.enabled = s.enabled;
-        if (s.custom) {
-            buf.ticksAll = static_cast<int>(cbfSetting<int64_t>("custom-ticks"));
-            buf.ticksWave = static_cast<int>(cbfSetting<int64_t>("custom-wave-ticks"));
-        }
-        else {
-            buf.ticksAll = s.ticksAll;
-            buf.ticksWave = s.ticksWave;
-        }
+        // v3.6.x: every stage runs on Maximum input delay (wave capped at 16 ticks)
+        buf.ticksAll = static_cast<int>(cbfSetting<int64_t>("custom-ticks"));
+        buf.ticksWave = static_cast<int>(cbfSetting<int64_t>("custom-wave-ticks"));
     }
 
     // v2.14: a run outside practice where auto-release can press for you is marked on screen.
@@ -963,9 +968,8 @@ namespace {
         }
         // hidden in practice mode (practice runs can't be submitted, and on phones it sat on the
         // checkpoint buttons); always shown in normal mode while the buffer is on
-        auto* layer = GameManager::get()->m_playLayer;
-        buf.watermark->setVisible(buf.enabled && !(layer && layer->m_isPracticeMode));
-        buf.watermark->setString(fmt::format("CBF  |  {}", stageText()).c_str());
+        // v3.7.2: hidden, like v3.6.x (no corner labels during gameplay)
+        buf.watermark->setVisible(false);
     }
 
     void refreshAutoTag() {
@@ -973,9 +977,8 @@ namespace {
             return;
         }
         auto* layer = GameManager::get()->m_playLayer;
-        bool on = buf.enabled && buf.autoNormalRuns && (buf.autoRelease || buf.robotAutoRelease || buf.dashAutoRelease || buf.autoClick) &&
-            layer && !layer->m_isPracticeMode;
-        buf.autoTag->setVisible(on);
+        (void)layer;
+        buf.autoTag->setVisible(false);  // v3.7.2: hidden, like v3.6.x
     }
 
     size_t memorySpots();
@@ -5010,7 +5013,26 @@ namespace {
     }
 
     void cycleStage(int dir = 1) {
-        buf.stage = (buf.stage + dir + STAGE_COUNT) % STAGE_COUNT;
+        int next = (buf.stage + dir + STAGE_COUNT) % STAGE_COUNT;
+        if (dir != 0 && STAGES[next].custom) {
+            next = (next + dir + STAGE_COUNT) % STAGE_COUNT;  // the key steps through Off and the presets
+        }
+        // v3.7.2: a stage is a Maximum input delay value, so the choice sticks (before, the
+        // settings read right after put the old stage back)
+        {
+            auto* mod = Mod::get();
+            int64_t cur = cbfprofile::delayTicks();
+            if (cur > 0) {
+                mod->setSavedValue<int64_t>("last-delay", cur);
+            }
+            int64_t ticks = !STAGES[next].enabled ? 0
+                : STAGES[next].custom ? (cur > 0 ? cur : std::clamp<int64_t>(mod->getSavedValue<int64_t>("last-delay", 16), 1, 32))
+                : STAGES[next].ticksAll;
+            if (mod->hasSetting("delay-ticks")) {
+                mod->setSettingValue<int64_t>("delay-ticks", ticks);
+            }
+        }
+        buf.stage = next;
         resetPending();
         // A delayed input that was waiting is dropped; the game gets what you're really
         // holding now (otherwise, with the buffer switched off, it never would).
@@ -11632,7 +11654,7 @@ private:
         // stage buttons
         float sh = 52.f;
         card({ x, top - sh, w, sh }, "Stage", "how long an early click can be held back");
-        size_t count = std::size(STAGE_BTN) + 1;
+        size_t count = std::size(STAGE_BTN);  // v3.7.2: no per-mode Custom (v3.6.x: one delay)
         float bw = (w - 16.f - (count - 1) * 4.f) / count;
         for (size_t i = 0; i < count; ++i) {
             bool isCustom = i == std::size(STAGE_BTN);
@@ -12331,6 +12353,12 @@ private:
 
     void onToggle(CCObject* sender) {
         auto const& o = *m_options[sender->getTag()];
+        if (o.key && !Mod::get()->hasSetting(o.key)) {
+            // v3.7.2: kept as v3.6.8 had it; don't claim it changed
+            say("{} stays {} in this version", o.label, optionValue(o) ? "on" : "off");
+            refresh();
+            return;
+        }
         bool value = !optionValue(o);
         if (o.key) {
             if (Mod::get()->hasSetting(o.key)) Mod::get()->setSettingValue<bool>(o.key, value);

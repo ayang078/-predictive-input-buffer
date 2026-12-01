@@ -6,7 +6,7 @@
 		"mac": "2.2091",
 		"ios": "2.2091"
 	},
-	"version": "v3.7.1",
+	"version": "v3.7.2",
 	"id": "basu.input-buffer",
 	"name": "Click Before Frames",
 	"developer": "BASU",
@@ -91,7 +91,8 @@
 			"category": "gameplay",
 			"default": [
 				"Seven"
-			]
+			],
+			"allow-in-text-inputs": true
 		},
 		"bind-export": {
 			"type": "keybind",
@@ -100,7 +101,8 @@
 			"category": "gameplay",
 			"default": [
 				"F8"
-			]
+			],
+			"allow-in-text-inputs": true
 		},
 		"bind-console": {
 			"type": "keybind",

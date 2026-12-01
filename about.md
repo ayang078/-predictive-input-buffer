@@ -1,3 +1,10 @@
+# v3.7.2
+
+- No labels in the bottom corners during a level (the "CBF | Buffer" text and the "AUTO INPUTS ON" tag), like v3.6.x.
+- The menu's stage buttons (Off, 0.5f ... 8f) work again: picking one sets Maximum input delay, so the choice sticks and the Geode setting shows it.
+- Options that v3.6.8 keeps fixed no longer pretend to switch; the menu says they stay as they are.
+- Menu (7) and export (F8) keys also work while a text box is focused. GD 2.209's own key settings replace the Custom Keybinds mod.
+
 # v3.7.1
 
 - Fixes the startup crash in v3.7.0 (reading the Wide and Straight-fly settings looped until the game ran out of stack).
