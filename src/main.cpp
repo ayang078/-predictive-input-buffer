@@ -74,6 +74,18 @@ static std::filesystem::path configDir() { return toStd(geode::Mod::get()->getCo
 // the value the v3.6.x stable profile forced (from its native field map), plus
 // v3.6.8's move-trigger prediction. cbfSetting<T>() returns the live value for
 // the kept settings and the profile value for everything else.
+// v3.7.3, the v3.6.2+ cube landing gate: inside a local Wide cube check (goal >= 0), the first
+// collision-checked landing at or after the goal ends the hop as safe (the caller has already
+// required 6 airborne ticks). Demanding several ground steps there also demanded your NEXT tight
+// jump, so one-tick platforms and back-to-back jumps "failed" and Wide gave no help. Outside that
+// scope the native rule (more than `groundNeeded` ground ticks) is unchanged.
+inline bool landingDone(int groundTicks, int tick, int goal, int groundNeeded) {
+    if (goal >= 0) {
+        return tick >= goal;
+    }
+    return groundTicks > groundNeeded;
+}
+
 namespace cbfprofile {
     inline int64_t delayTicks() {
         return std::clamp<int64_t>(geode::Mod::get()->getSettingValue<int64_t>("delay-ticks"), 0, 32);
@@ -3123,7 +3135,7 @@ namespace {
             if (airTicks < st(ballRun ? 2 : 6)) {
                 continue;
             }
-            if (groundTicks > st(ballRun ? 8 : 2) && (buf.landingGoal < 0 || tick >= buf.landingGoal)) {
+            if (landingDone(groundTicks, tick, buf.landingGoal, st(ballRun ? 8 : 2))) {
                 safe = true;
                 break;
             }

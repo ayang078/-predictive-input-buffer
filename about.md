@@ -1,3 +1,8 @@
+# v3.7.3
+
+- Cube with Wide: restores the v3.6.x landing rule that made Slaughterhouse cube clicks easy. Inside Wide's cube check, a jump counts once it lands past the danger point (after 6 airborne ticks), even on a one-tick platform. v3.7.0-v3.7.2 also demanded 4 ground ticks, so every tight jump looked like a crash at the NEXT obstacle and Wide gave no help.
+- Straight-fly guard: when it lets go for you and you're still holding, your hold comes back as soon as pressing again isn't a crash within 12 ticks (before, the ship stayed released until you lifted the key). When it lets go is unchanged from v3.6.8.
+
 # v3.7.2
 
 - No labels in the bottom corners during a level (the "CBF | Buffer" text and the "AUTO INPUTS ON" tag), like v3.6.x.

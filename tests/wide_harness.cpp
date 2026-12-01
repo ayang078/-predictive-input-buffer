@@ -241,6 +241,34 @@ int main() {
     int b = wide::input(&layer, false, true); // your release
     expect("released for you, then your key absorbed", trace + std::to_string(a) + std::to_string(b), "RELEASE@6001 22");
 
+    puts("Straight-fly guard in play: your hold comes back once pressing again is safe (v3.7.3)");
+    fresh();
+    player.m_isShip = true;
+    // keep holding (no press in the run) crashes at 8; pressing again crashes at 8 until tick 6004
+    rule = [](int absPress, int, bool down, int delay) {
+        if (down && absPress < 0) return tickCount < 6004 ? 8 : -1;  // keep holding (safe once it's safe again)
+        if (down) return absPress < 6004 ? 8 : -1;          // press again now
+        return delay == 1 ? 9 : -1;                         // let go next tick / now
+    };
+    tickCount = 6000;
+    wide::input(&layer, true, true);
+    buf.appliedInput = true;
+    run(6001, 6006);
+    expect("let go at the last moment, hold back when safe", trace, "RELEASE@6001 PRESS@6004 ");
+    int up = wide::input(&layer, false, true);
+    expect("your later key-up goes to the game as normal", std::to_string(up), "0");
+    fresh();
+    player.m_isShip = true;
+    rule = [](int absPress, int, bool down, int delay) {
+        if (down) return 8;                                  // holding / pressing again always crashes
+        return delay == 1 ? 9 : -1;
+    };
+    tickCount = 6100;
+    wide::input(&layer, true, true);
+    buf.appliedInput = true;
+    run(6101, 6110);
+    expect("pressing again still crashes: stays released", trace, "RELEASE@6101 ");
+
     printf("\n%s (%d failures)\n", fails ? "FAILED" : "ALL PASSED", fails);
     return fails != 0;
 }

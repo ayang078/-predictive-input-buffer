@@ -466,11 +466,8 @@ namespace wide {
 
     // ---- Straight-fly guard (single-player ship, while holding) ---------------------------------
     // 1 = let go now.
-    int shipProbe(PlayLayer* layer) {
-        auto* p = layer ? layer->m_player1 : nullptr;
-        if (!p || !buf.ghost1 || buf.simulating || !p->m_isShip || p->m_isDead) return -1;
-        deadline = Clock::now() + std::chrono::microseconds(1000);
-        auto shipTrial = [&](bool keepHolding, int delay, int forecast, int& death) {
+    // one ship forecast: keepHolding = no change; otherwise press (down) or let go at `delay`
+    Out shipRun(PlayLayer* layer, PlayerObject* p, bool keepHolding, bool down, int delay, int forecast, int& death) {
             if (Clock::now() > deadline) return Out::Unknown;
             auto savedSkip = buf.skipPress;
             auto savedOrb = buf.orbClick;
@@ -485,7 +482,7 @@ namespace wide {
             buf.simAborted = false;
             SimEnd end = SimEnd::Ok;
             // keepHolding: no change (the ghost starts holding, like you); otherwise let go at `delay`
-            int lived = simulate(layer, p, nullptr, false, delay, keepHolding, forecast, -1, forecast, &end);
+            int lived = simulate(layer, p, nullptr, false, delay, keepHolding || down, forecast, -1, forecast, &end);
             bool aborted = buf.simAborted;
             bool portal = buf.ghostHitPortal || buf.ghostSwitched || buf.ghostSolo;
             bool died = buf.ghostDied;
@@ -499,6 +496,14 @@ namespace wide {
             if (aborted || portal || end != SimEnd::Ok) return Out::Unknown;
             if (died) return Out::Harmful;
             return lived >= forecast ? Out::Safe : Out::Unknown;
+    }
+
+    int shipProbe(PlayLayer* layer) {
+        auto* p = layer ? layer->m_player1 : nullptr;
+        if (!p || !buf.ghost1 || buf.simulating || !p->m_isShip || p->m_isDead) return -1;
+        deadline = Clock::now() + std::chrono::microseconds(1000);
+        auto shipTrial = [&](bool keepHolding, int delay, int forecast, int& death) {
+            return shipRun(layer, p, keepHolding, false, delay, forecast, death);
         };
         int holdDeath = 0, lateDeath = 0, nowDeath = 0;
         Out hold = shipTrial(true, 0, 12, holdDeath);  // v3.6.6: only a crash within 12 ticks counts
@@ -509,6 +514,18 @@ namespace wide {
         if (holdDeath + 2 < lateDeath) return 0;      // letting go later still buys time: not yet
         Out now = shipTrial(false, 0, 48, nowDeath);
         return now == Out::Safe ? 1 : (now == Out::Harmful ? 0 : -1);  // v3.6.6: must fully survive
+    }
+
+    // v3.7.3: after the guard let go while you still hold, should your hold come back now?
+    // 1 = yes: pressing again and holding is not a crash within 12 ticks (or it can't be told,
+    // and then your own input wins, as everywhere else). 0 = not yet.
+    int shipResume(PlayLayer* layer) {
+        auto* p = layer ? layer->m_player1 : nullptr;
+        if (!p || !buf.ghost1 || buf.simulating || !p->m_isShip || p->m_isDead) return 1;
+        deadline = Clock::now() + std::chrono::microseconds(1000);
+        int death = 0;
+        Out again = shipRun(layer, p, false, true, 0, 12, death);
+        return again == Out::Harmful ? 0 : 1;
     }
 
     // ---- entry points ----------------------------------------------------------------------
@@ -592,7 +609,16 @@ namespace wide {
             if (shipProbe(layer) == 1) {
                 send(layer, false);
                 st.shipBlocked = true;
-                say("ship: let go for you (lift your key and click again)");
+                say("ship: let go for you");
+            }
+        }
+        // v3.7.3: still holding after the guard let go: your hold comes back once pressing again
+        // is not a crash within 12 ticks (before, the ship stayed released until you lifted the key)
+        else if (st.shipBlocked && st.physical && !buf.appliedInput && p && p->m_isShip && !p->m_isDead && buf.queue.empty() &&
+                 !buf.simulating) {
+            if (shipResume(layer) == 1) {
+                st.shipBlocked = false;
+                send(layer, true);
             }
         }
         if (!eligible(layer)) {

@@ -21,3 +21,4 @@ Thumbs.db
 .DS_Store
 desktop.ini
 tests/block.inc
+tests/landing.inc
