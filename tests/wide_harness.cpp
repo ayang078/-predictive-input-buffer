@@ -30,8 +30,8 @@ struct Buffer {
     bool realInput = false, appliedInput = false, fullHorizon = false, skipPress = false, orbClick = false, assumeOrbs = true;
     bool enabled = true, isPlayer1 = true, cbfSync = true, inRealUpdate = false, explain = false, autoNormalRuns = false;
     float firstStep = 1.f, tickDx = 0, tickStartX = 0;
-    int simTick = 0, groundHorizon = 90, landingGoal = -1;
-    bool simDeadlineOn = false, simAborted = false;
+    int simTick = 0, groundHorizon = 90, landingGoal = -1, leftGroundTick = -1;
+    bool simDeadlineOn = false, simAborted = false, touchedOrb = false;
     std::chrono::steady_clock::time_point simDeadline{};
     bool wideEnabled = true, shipGuard = true;
     int wideWindowMs = 1000;
@@ -125,7 +125,7 @@ int main() {
     layer.m_level = &level;
     layer.m_player1 = &player;
 
-    puts("Fiberglass attempt 65: tap at 53527 is the only safe press, key held to death at 53531");
+    puts("Fiberglass attempt 65: taps 53527-53529 safe (v3.7.4: the middle), key held to death at 53531");
     fresh();
     rule = [](int at, int hold, bool, int delay) {
         if (at < 0) return 53531 - tickCount - offset;                 // idle: dies at 53531
@@ -134,10 +134,10 @@ int main() {
     };
     press(53521);
     run(53522, 53530);
-    expect("game input", trace, "PRESS@53527 RELEASE@53528 ");
+    expect("game input", trace, "PRESS@53528 RELEASE@53529 ");
     lift(53540);
     run(53541, 53542);
-    expect("late key-up absorbed", trace, "PRESS@53527 RELEASE@53528 ");
+    expect("late key-up absorbed", trace, "PRESS@53528 RELEASE@53529 ");
 
     puts("Attempt 55: second click after a click shifted 14 ticks");
     fresh();
@@ -153,7 +153,7 @@ int main() {
     run(53139, 53183);
     press(53184);
     run(53185, 53200);
-    expect("second press at its verified tick", trace, "PRESS@53128 RELEASE@53152 PRESS@53194 ");
+    expect("1-tick window kept; open window +2", trace, "PRESS@53128 RELEASE@53152 PRESS@53196 ");
 
     puts("Ordinary deferred click, holding safe");
     fresh();
@@ -162,7 +162,7 @@ int main() {
     run(1001, 1015);
     lift(1016);
     run(1017, 1040);
-    expect("press then the real hold", trace, "PRESS@1010 RELEASE@1026 ");
+    expect("press 2 ticks into the window, then the real hold", trace, "PRESS@1012 RELEASE@1028 ");
 
     puts("Safe now: passes straight through");
     fresh();
@@ -192,6 +192,24 @@ int main() {
     player.m_isDart = true;
     expect("wave press goes to the legacy buffer", std::to_string(wide::input(&layer, true, true)), "0");
 
+    puts("Narrow windows (v3.7.4): the press goes to the middle of the verified timings");
+    struct Win { const char* what; int from, to; const char* want; } wins[] = {
+        { "between two spikes: 2 safe ticks -> the first", 7010, 7011, "PRESS@7010 " },
+        { "column gap: 3 safe ticks -> the middle", 7010, 7012, "PRESS@7011 " },
+        { "column gap: 5 safe ticks -> the middle", 7010, 7014, "PRESS@7012 " },
+        { "1 safe tick -> that tick", 7010, 7010, "PRESS@7010 " },
+    };
+    for (auto& w : wins) {
+        fresh();
+        rule = [&](int at, int, bool, int delay) {
+            if (at < 0) return 7030 - tickCount - offset;      // walking on: falls in at 7030
+            return (at >= w.from && at <= w.to) ? -1 : delay + 3;
+        };
+        press(7000);
+        run(7001, 7020);
+        expect(w.what, trace.substr(0, 11), w.want);
+    }
+
     puts("Rescue: grounded cube, idle crash within the delay, jump safe");
     fresh();
     buf.autoNormalRuns = true;
@@ -203,12 +221,67 @@ int main() {
     press(4990);   // arms rescue (safe now -> passes)
     lift(4991);
     trace.clear();
-    run(4992, 4999);
-    expect("auto jump then release next tick", trace.substr(0, 24), "PRESS@4992 RELEASE@4993 ");
-    tickCount = 4994;
+    run(4992, 5001);
+    expect("still verified 2 ticks later: waits (your click can still come)", trace, "");
+    run(5002, 5010);
+    expect("jumps 1 tick before the last chance", trace.substr(0, 24), "PRESS@5002 RELEASE@5003 ");
+    tickCount = 5004;
     int r1 = wide::input(&layer, true, true);
     int r2 = wide::input(&layer, false, true);
     expect("your matching late press + release absorbed", std::to_string(r1) + std::to_string(r2), "22");
+    puts("Rescue: you click yourself before the last chance");
+    fresh();
+    buf.autoNormalRuns = true;
+    press(4980);
+    lift(4981);
+    trace.clear();
+    run(4992, 4995);
+    press(4996);
+    expect("your own click is used", trace, "PASS@4996 ");
+
+    puts("Rescue: column gap, the fall into the pit is 40+ ticks away (v3.7.4)");
+    fresh();
+    buf.autoNormalRuns = true;
+    rule = [](int at, int, bool, int delay) {
+        ghost.m_isOnGround = at >= 0;
+        if (at < 0) {                                       // walk off the edge after 4996,
+            buf.leftGroundTick = 4997 - tickCount - offset; // hit the pit spikes at 5040
+            return 5040 - tickCount - offset;
+        }
+        if (at < 4975) return -1;                           // earlier jumps are fine (arming click)
+        return (at >= 4990 && at <= 4996) ? -1 : delay + 3; // the jump reaches the next column
+    };
+    press(4970);   // arms rescue: no crash in reach yet, passes
+    lift(4971);
+    trace.clear();
+    run(4990, 5000);
+    expect("jumps at 4995, one tick before the last chance", trace.substr(0, 24), "PRESS@4995 RELEASE@4996 ");
+    fresh();
+    buf.autoNormalRuns = true;
+    rule = [](int at, int, bool, int delay) {
+        ghost.m_isOnGround = at >= 0;
+        if (at < 0) { buf.touchedOrb = true; buf.leftGroundTick = 4997 - tickCount - offset; return 5040 - tickCount - offset; }
+        if (at < 4975) return -1;
+        return (at >= 4990 && at <= 4996) ? -1 : delay + 3;
+    };
+    press(4970);
+    lift(4971);
+    trace.clear();
+    run(4990, 5000);
+    expect("an orb on the way down: leaves it to you", trace, "");
+    fresh();
+    buf.autoNormalRuns = true;
+    rule = [](int at, int, bool, int delay) {
+        if (at < 0) return 5040 - tickCount - offset;
+        if (at < 4975) return -1;
+        bool early = at >= 4990 && at <= 4996, late = at >= 5020 && at <= 5025;  // two ways through
+        return (early || late) ? -1 : delay + 3;
+    };
+    press(4970);
+    lift(4971);
+    trace.clear();
+    run(4990, 5030);
+    expect("spike on flat ground, 2 ways through: 1 tick before the end of the last one", trace.substr(0, 24), "PRESS@5024 RELEASE@5025 ");
     buf.autoNormalRuns = false;
 
     puts("Straight-fly guard (1 = lets go)");

@@ -245,6 +245,20 @@ namespace wide {
         return layer && buf.ghost1 && !buf.simulating && eligible(layer) && layer->m_player1;
     }
 
+    // v3.7.4: how many ticks past the first verified timing `first` to aim, so the press sits in
+    // the middle of the run of verified timings (at most 2 ticks later; never past `max`).
+    // window of 1-2 ticks: 0, 3-4 ticks: 1, 5+: 2. Out of time: what was verified so far.
+    int centered(Ctx& ctx, int first, int max) {
+        auto reason = ctx.reason;
+        int run = 0;
+        for (int k = 1; k <= 4 && first + k <= max; ++k) {
+            if (Clock::now() > deadline || ctx.candidate(first + k, -1, true) != Out::Safe) break;
+            ++run;
+        }
+        ctx.reason = reason;
+        return std::min(2, run / 2);
+    }
+
     // 1 press now; 0 verified future timing (lastDelay); negative: no adjustment possible.
     // resume: the search ran out of time after "press now" crashed (v3.6.5 budget resume).
     int admit(PlayLayer* layer, bool& resume) {
@@ -271,7 +285,10 @@ namespace wide {
                 for (int d = 1; d <= max; ++d) {
                     Out future = ctx.candidate(d, -1, true);
                     if (future == Out::Safe) {
-                        st.lastDelay = d + offset;
+                        // v3.7.4: aim for the middle of the verified window, not its first tick.
+                        // The first tick is the jump that only just reaches the next column or
+                        // only just clears the spike; one tick of forecast error there kills.
+                        st.lastDelay = d + centered(ctx, d, max) + offset;
                         result = 0;
                         ctx.reason = Early;
                         break;
@@ -330,14 +347,27 @@ namespace wide {
         deadline = Clock::now() + std::chrono::microseconds(1000);
         Ctx ctx{ layer, p, 1.f, horizon(p) };
         int forecast = std::min(ctx.h, 48);
+        buf.touchedOrb = false;
         Out idle = ctx.baseline(forecast);
+        bool orbOnPath = buf.touchedOrb;
+        int edge = buf.leftGroundTick;
+        bool fell = edge >= 0 && buf.ghost1 && !buf.ghost1->m_isOnGround;
         if (idle == Out::Unknown || idle == Out::Stop) return -1;
         if (idle != Out::Harmful) return 0;
         int limit = std::min(32, delayTicks());
         int death = buf.simTick;
-        if (death > limit) return 0;
+        // v3.7.4: column gaps / pits. Walking on means walking off an edge and dying in the fall,
+        // which takes longer than Maximum input delay, so the old check came after the last
+        // chance to jump. Now a crash beyond the delay counts when doing nothing walks off an
+        // edge within 4 ticks (nothing later can save you then) and no orb is on the way down.
+        if (death > limit && (orbOnPath || !fell || edge > 4)) return 0;
         Out jump = ctx.candidate(0, 1, false);
-        return jump == Out::Safe ? 1 : (jump == Out::Harmful ? 0 : -1);
+        if (jump != Out::Safe) return jump == Out::Harmful ? 0 : -1;
+        // v3.7.4: wait while jumping 1 and 2 ticks from now is still verified: the jump goes one
+        // tick before the last chance (your own click still counts until then), not on the
+        // first tick that only just reaches. Unverified later timings: jump now.
+        if (ctx.candidate(1, 1, false) == Out::Safe && ctx.candidate(2, 1, false) == Out::Safe) return 0;
+        return 1;
     }
 
     // ---- queue ----------------------------------------------------------------------------

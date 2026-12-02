@@ -1,3 +1,9 @@
+# v3.7.4
+
+- Narrow jumps (column-to-column gaps, jumping between two spikes): an early click now goes to the middle of the verified timings (up to 2 ticks later) instead of the first one. The first verified timing is the jump that only just reaches the next column or only just clears the spike, so one tick of forecast error, or a moving block slightly off, killed you there. A click that's already safe still goes through untouched.
+- Rescue on column gaps: when walking on means walking off an edge into a pit, Rescue now catches it (the fall used to take longer than Maximum input delay, so it only noticed after the last chance). Not when an orb is on the way down.
+- Rescue timing: jumps one tick before the last chance instead of on the first tick that only just works, so your own click still counts until then.
+
 # v3.7.3
 
 - Cube with Wide: restores the v3.6.x landing rule that made Slaughterhouse cube clicks easy. Inside Wide's cube check, a jump counts once it lands past the danger point (after 6 airborne ticks), even on a one-tick platform. v3.7.0-v3.7.2 also demanded 4 ground ticks, so every tight jump looked like a crash at the NEXT obstacle and Wide gave no help.

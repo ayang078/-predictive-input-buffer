@@ -304,6 +304,7 @@ namespace {
         bool fullHorizon = false;
         // v6 port (v3.6.x): Wide forecasts
         int landingGoal = -1;        // a cube landing only ends a forecast early from this tick on
+        int leftGroundTick = -1;     // v3.7.4: first tick of the last run with the ghost off the ground
         bool simDeadlineOn = false;  // stop a forecast mid-run at simDeadline
         bool simAborted = false;
         bool clickExpired = false;   // a forecast of this click ran out of time
@@ -2881,6 +2882,7 @@ namespace {
             *end = SimEnd::StopSearch;  // v3.6.x: a missing ghost is not a safe prediction
             return 0;
         }
+        buf.leftGroundTick = -1;
         buf.simulating = true;
         markLevelNodes(layer);
         buf.ghostDied = false;
@@ -3096,6 +3098,9 @@ namespace {
             if (buf.ghostHitPortal) {
                 safe = tick >= delay;
                 break;
+            }
+            if (buf.leftGroundTick < 0 && !buf.ghost1->m_isOnGround) {
+                buf.leftGroundTick = tick;  // v3.7.4: where an idle run walks off an edge
             }
 
             if (tick < delay) {
