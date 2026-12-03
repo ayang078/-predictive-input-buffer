@@ -7,13 +7,17 @@
 #include <cmath>
 #include <cstdio>
 #include <functional>
+#include <memory>
+#include <vector>
 #include <string>
 
 struct CCPoint { float x = 0, y = 0; };
+struct CCRect { float midY = 0; float getMidY() const { return midY; } };
 struct PlayerObject {
     bool m_isDead = false, m_isShip = false, m_isBird = false, m_isBall = false, m_isDart = false, m_isRobot = false,
-         m_isSpider = false, m_isSwing = false, m_isDashing = false, m_isOnGround = true;
+         m_isSpider = false, m_isSwing = false, m_isDashing = false, m_isOnGround = true, m_isUpsideDown = false;
     CCPoint getPosition() const { return {}; }
+    float getPositionY() const { return 0; }
 };
 struct GJGameLevel { bool m_twoPlayerMode = false; };
 struct GameState { bool m_isDualMode = false; };
@@ -32,6 +36,11 @@ struct Buffer {
     float firstStep = 1.f, tickDx = 0, tickStartX = 0;
     int simTick = 0, groundHorizon = 90, landingGoal = -1, leftGroundTick = -1;
     bool simDeadlineOn = false, simAborted = false, touchedOrb = false;
+    bool extendFalls = false;
+    int simExtra = 0, switchTick = -1, turnDir = 0, turnTick = -1;
+    bool captureKiller = false, killerSeen = false;
+    int killerType = -1;
+    CCRect killerRect, ghostDeathRect;
     std::chrono::steady_clock::time_point simDeadline{};
     bool wideEnabled = true, shipGuard = true;
     int wideWindowMs = 1000;
@@ -42,6 +51,7 @@ int tickCount = 0;
 int delaySetting = 16;
 namespace cbfprofile { long long delayTicks() { return delaySetting; } }
 enum class SimEnd { Ok, StopSearch };
+PlayerObject player, ghost;
 
 std::string trace;
 void sendButton(PlayLayer*, bool down) {
@@ -58,12 +68,74 @@ int offset = 0;
 // result for an absolute press tick and hold (-1 held, else ticks), or idle (press = -1).
 // return >= 0: dies at that forecast tick; -1 safe for the whole forecast.
 std::function<int(int absPress, int hold, bool down, int delay)> rule;
+// Ship world: a point ship between a floor and a ceiling (spikes) that change along the run.
+// Holding pushes it up (0.35 per tick, at most 3.5 per tick), letting go pulls it down the same.
+struct ShipWorld {
+    bool on = false;
+    float y = 0, vy = 0;
+    std::function<float(int)> floor, ceil;  // by absolute tick
+    int crashes = 0, firstCrash = -1, guardActs = 0;
+    bool flipped = false;
+} ship;
+constexpr float SHIP_ACC = 0.35f, SHIP_MAX = 3.5f;
+void shipStep(float& y, float& vy, bool held) {
+    bool up = held != ship.flipped;  // flipped gravity: holding pushes down
+    vy = std::clamp(vy + (up ? SHIP_ACC : -SHIP_ACC), -SHIP_MAX, SHIP_MAX);
+    y += vy;
+}
+int shipSimulate(int delay, bool down, int horizon, SimEnd* end) {
+    float y = ship.y, vy = ship.vy;
+    bool held = buf.appliedInput;
+    buf.turnTick = -1;
+    int total = delay + horizon;
+    for (int t = 0; t < total; ++t) {
+        if (!buf.skipPress && t >= delay) held = down;
+        float before = y;
+        shipStep(y, vy, held);
+        if (buf.turnDir && buf.turnTick < 0 && t >= delay && (y - before) * buf.turnDir > 0.01f) buf.turnTick = t;
+        int at = tickCount + offset + t;
+        if (y <= ship.floor(at) || y >= ship.ceil(at)) {
+            buf.ghostDied = true;
+            if (buf.captureKiller && !buf.killerSeen) {
+                buf.killerSeen = true;
+                buf.killerType = 0;
+                buf.ghostDeathRect.midY = y;
+                buf.killerRect.midY = y <= ship.floor(at) ? ship.floor(at) - 10 : ship.ceil(at) + 10;
+            }
+            buf.simTick = t;
+            if (t < delay) {
+                *end = SimEnd::StopSearch;
+                return 0;
+            }
+            return t - delay;
+        }
+    }
+    buf.simTick = total - 1;
+    return horizon;
+}
+
+int nextSpike = 0;  // a run whose landing doesn't count runs on into this (forecast tick)
 int simulate(PlayLayer*, PlayerObject*, PlayerObject*, bool, int delay, bool down, int horizon, int releaseAfter, int, SimEnd* end) {
     *end = SimEnd::Ok;
     buf.ghostDied = false;
+    buf.simExtra = 0;
+    buf.ghostSwitched = false;
+    buf.switchTick = -1;
+    buf.leftGroundTick = -1;
+    if (ship.on) return shipSimulate(delay, down, horizon, end);
     int absPress = buf.skipPress ? -1 : tickCount + offset + delay;
     int death = rule(absPress, releaseAfter, down, delay);
-    int total = delay + horizon;
+    int total = delay + horizon + buf.simExtra;
+    if (death <= -2) {
+        // landed at forecast tick L: counts when past the cube goal, else runs on into the next spike
+        int landed = -2 - death;
+        if (buf.landingGoal < 0 || landed >= buf.landingGoal) {
+            buf.simTick = landed;
+            ghost.m_isOnGround = true;
+            return horizon;
+        }
+        death = nextSpike;
+    }
     if (death < 0 || death >= total) {
         buf.simTick = total - 1;
         return horizon;
@@ -92,7 +164,6 @@ void expect(const char* what, std::string const& got, std::string const& want) {
     if (!ok) printf("       expected: %s\n", want.c_str());
 }
 
-PlayerObject player, ghost;
 GJGameLevel level;
 PlayLayer layer;
 std::function<void(int)> onTick;  // per-tick scenery (on/off the ground)
@@ -104,6 +175,11 @@ void fresh() {
     buf.appliedInput = buf.realInput = false;
     player = PlayerObject{};
     onTick = nullptr;
+    ship = ShipWorld{};
+}
+// your key in the ship: Wide passes it on (0) -> the game gets it; 2 -> absorbed
+void shipKey(bool down) {
+    if (wide::input(&layer, down, true) == 0) buf.appliedInput = buf.realInput = down;
 }
 void press(int now) {
     tickCount = now;
@@ -119,7 +195,19 @@ void run(int from, int to) {
         tickCount = t;
         offset = 0;  // inside the tick: forecast tick 0 is this tick
         if (onTick) onTick(t);
+        bool before = buf.appliedInput;
+        auto traceLen = trace.size();
         wide::step(&layer);
+        if (ship.on) {
+            if (trace.size() != traceLen && buf.appliedInput != before) ++ship.guardActs;
+            shipStep(ship.y, ship.vy, buf.appliedInput);
+            if (ship.y <= ship.floor(t) || ship.y >= ship.ceil(t)) {
+                if (ship.firstCrash < 0) ship.firstCrash = t;
+                ++ship.crashes;
+                ship.y = (ship.floor(t) + ship.ceil(t)) / 2;  // put it back to keep counting
+                ship.vy = 0;
+            }
+        }
     }
 }
 
@@ -350,63 +438,204 @@ int main() {
     expect("absorbed in the air, then the held key re-jumps on landing", trace, "PRESS@5002 RELEASE@5003 PRESS@5011 ");
     buf.autoNormalRuns = false;
 
-    puts("Straight-fly guard (1 = lets go)");
-    struct Row { const char* what; int hold, late, now, want; } rows[] = {
-        { "crash 20 ahead (beyond 12): leave it", 20, 20, -1, 0 },
-        { "crash 8 ahead, last moment, letting go safe", 8, 9, -1, 1 },
-        { "crash 8 ahead, letting go also crashes later", 8, 9, 30, 0 },
-        { "crash 8 ahead, letting go next tick still fine", 8, -1, -1, 0 },
-        { "crash 8 ahead, letting go next tick buys time", 8, 25, -1, 0 },
-        { "holding safe", -1, -1, -1, 0 },
+    puts("Elevated columns (v3.7.6): the fall takes longer than the forecast");
+    fresh();
+    nextSpike = 80;  // after landing on the next column, the following spike needs your next click
+    rule = [](int at, int, bool, int delay) {
+        int rel = at - tickCount - offset;
+        if (at < 0) {                                       // walk off at 2030, fall, hit the bottom at 2140
+            buf.leftGroundTick = 2030 - tickCount - offset;
+            ghost.m_isOnGround = false;
+            buf.simExtra = 60;                              // found by going on through the fall
+            return 2140 - tickCount - offset;
+        }
+        if (at >= 2010 && at <= 2016) return -2 - (rel + 40);  // lands on the next column
+        buf.simExtra = 40;                                  // falls short / walks off: crash in the pit
+        return rel + 70;
     };
-    for (auto& r : rows) {
+    press(2000);
+    lift(2001);
+    run(2002, 2020);
+    expect("early click goes to the middle of the reaching timings", trace, "PRESS@2012 RELEASE@2013 ");
+    nextSpike = 0;
+
+    puts("Mode portals (v3.7.6): reaching the portal alive is a success");
+    fresh();
+    rule = [](int at, int, bool, int delay) {
+        int rel = at - tickCount - offset;
+        if (at >= 0 && at < 3005) return rel + 10;          // too early: into a spike before the portal
+        buf.ghostSwitched = true;                           // reaches the ship portal at 3061 alive,
+        buf.switchTick = 3061 - tickCount - offset;         // then (no input in ship mode) falls
+        return 3076 - tickCount - offset;
+    };
+    press(3000);
+    lift(3001);
+    run(3002, 3010);
+    expect("early click moved to a timing that reaches the portal (was: passed as is)", trace, "PRESS@3007 RELEASE@3008 ");
+    fresh();
+    rule = [](int at, int, bool, int delay) {
+        if (at >= 0) return -1;
+        buf.ghostSwitched = true;                           // the portal comes before your press could act
+        buf.switchTick = 0;
+        return 5;
+    };
+    press(3100);
+    expect("portal taken before the press: hands off", trace, "PASS@3100 ");
+
+    puts("Straight-fly guard (v3.7.6): flights through a simulated ship world");
+    auto flight = [](const char* what, float lo, float hi, std::function<float(int)> ceilAt, std::function<bool(int)> holding,
+                      bool arm, int ticks, bool expectSafe, int maxActs, float startY = NAN,
+                      std::function<float(int)> floorAt = nullptr, bool flipped = false) {
         fresh();
         player.m_isShip = true;
-        rule = [&](int, int, bool down, int delay) {
-            if (down) return r.hold;
-            return delay == 1 ? r.late : r.now;
+        ship.on = true;
+        ship.y = std::isnan(startY) ? (lo + std::min(hi, 200.f)) / 2 : startY;
+        ship.floor = floorAt ? floorAt : [lo](int) { return lo; };
+        ship.ceil = ceilAt ? ceilAt : [hi](int) { return hi; };
+        player.m_isUpsideDown = flipped;
+        ship.flipped = flipped;
+        tickCount = 10000;
+        offset = 0;
+        if (arm) { shipKey(true); shipKey(false); }
+        bool key = false;
+        onTick = [&](int t) {
+            bool want = holding(t);
+            if (want != key) { key = want; shipKey(want); }
         };
-        expect(r.what, std::to_string(wide::shipProbe(&layer)), std::to_string(r.want));
+        run(10001, 10000 + ticks);
+        char got[96];
+        snprintf(got, sizeof got, "crashes %d, guard acts %d", ship.crashes, ship.guardActs);
+        bool ok = (expectSafe ? ship.crashes == 0 : ship.crashes > 0) && ship.guardActs <= maxActs;
+        fails += !ok;
+        printf("  %-4s %-60s %s\n", ok ? "ok" : "FAIL", what, got);
+    };
+    auto always = [](bool v) { return std::function<bool(int)>([v](int) { return v; }); };
+    // 40-unit corridor of spikes: the ship needs ~17 units to stop from full speed
+    flight("corridor, you hold the whole time: hugs the ceiling", 0, 40, nullptr, always(true), true, 600, true, 1000);
+    flight("corridor, you let go the whole time: hugs the floor", 0, 40, nullptr, always(false), true, 600, true, 1000);
+    flight("corridor, random taps", 0, 40, nullptr, [](int t) { return ((t * 2654435761u) >> 7) % 3 == 0; }, true, 600, true, 1000);
+    flight("corridor, slow taps (12 on, 12 off)", 0, 40, nullptr, [](int t) { return (t / 12) % 2 == 0; }, true, 600, true, 1000);
+    flight("tight 25-unit corridor, you hold", 0, 25, nullptr, always(true), true, 600, true, 1000);
+    // open air: your own flying is never touched
+    flight("open air, long holds and drops: guard never acts", -2000, 2000, nullptr, [](int t) { return (t / 60) % 2 == 0; }, true, 480,
+        true, 0);
+    // big move: a low ceiling slab appears ahead while you hold upward
+    // big move: you hold up under a ceiling at 70 that steps down to 35 ahead
+    flight("ceiling steps down ahead while you hold: drops under it in time", 0, 0,
+        [](int t) { return t < 10150 ? 70.f : 35.f; }, always(true), true, 400, true, 1000, 10.f);
+    flight("same, ceiling steps back up: your hold climbs again", 0, 0,
+        [](int t) { return (t >= 10150 && t < 10250) ? 35.f : 70.f; }, always(true), true, 400, true, 1000, 10.f);
+    // never pressed this attempt: it doesn't press for you
+    flight("never pressed this attempt: no pressing for you", 0, 40, nullptr, always(false), false, 200, false, 0);
+    // corridors that move
+    auto slopeLo = [](int t) { return 0.6f * (t - 10000); };
+    auto slopeHi = [](int t) { return 0.6f * (t - 10000) + 40.f; };
+    flight("corridor sloping up, you hold", 0, 0, slopeHi, always(true), true, 400, true, 1000, 20.f, slopeLo);
+    flight("corridor sloping up, you let go", 0, 0, slopeHi, always(false), true, 400, true, 1000, 20.f, slopeLo);
+    auto downLo = [](int t) { return -0.6f * (t - 10000); };
+    auto downHi = [](int t) { return -0.6f * (t - 10000) + 40.f; };
+    flight("corridor sloping down, you hold", 0, 0, downHi, always(true), true, 400, true, 1000, 20.f, downLo);
+    auto zigLo = [](int t) { int k = (t - 10000) % 160; return (k < 80 ? 0.5f * k : 0.5f * (160 - k)); };
+    auto zigHi = [](int t) { int k = (t - 10000) % 160; return (k < 80 ? 0.5f * k : 0.5f * (160 - k)) + 40.f; };
+    flight("zigzag corridor, random taps", 0, 0, zigHi, [](int t) { return ((t * 2246822519u) >> 9) % 2 == 0; }, true, 640, true,
+        1000, 20.f, zigLo);
+    flight("floor steps up ahead while you let go: climbs over in time", 0, 0, [](int) { return 70.f; }, always(false), true, 400, true,
+        1000, 50.f, [](int t) { return t < 10150 ? 0.f : 35.f; });
+    // flipped gravity: holding pushes down
+    flight("flipped gravity corridor, you hold", 0, 40, nullptr, always(true), true, 600, true, 1000, NAN, nullptr, true);
+    flight("flipped gravity corridor, random taps", 0, 40, nullptr, [](int t) { return ((t * 2654435761u) >> 7) % 3 == 0; }, true,
+        600, true, 1000, NAN, nullptr, true);
+    // not single-player ship: left alone
+    {
+        fresh();
+        player.m_isShip = true;
+        layer.m_gameState.m_isDualMode = true;
+        ship.on = true;
+        ship.y = 30;
+        ship.vy = 3.5f;
+        ship.floor = [](int) { return 0.f; };
+        ship.ceil = [](int) { return 40.f; };
+        tickCount = 12000;
+        shipKey(true);
+        trace.clear();
+        run(12001, 12010);
+        expect("dual mode: guard stays out", trace, "");
+        layer.m_gameState.m_isDualMode = false;
     }
-    puts("Straight-fly guard in play: lets go, absorbs your key until lifted");
-    fresh();
-    player.m_isShip = true;
-    rule = [](int, int, bool down, int delay) { return down ? 8 : (delay == 1 ? 9 : -1); };
-    tickCount = 6000;
-    wide::input(&layer, true, true);          // ship press: legacy path, game holds
-    buf.appliedInput = true;
-    run(6001, 6001);
-    int a = wide::input(&layer, true, true);  // repeat edge while blocked
-    int b = wide::input(&layer, false, true); // your release
-    expect("released for you, then your key absorbed", trace + std::to_string(a) + std::to_string(b), "RELEASE@6001 22");
 
-    puts("Straight-fly guard in play: your hold comes back once pressing again is safe (v3.7.3)");
+    puts("Straight-fly guard: 60 random corridors (drift, steps, 25-55 units), random tapping");
+    {
+        int withGuard = 0, without = 0, acts = 0;
+        for (int seed = 1; seed <= 60; ++seed) {
+            for (int guard = 0; guard < 2; ++guard) {
+                fresh();
+                buf.shipGuard = guard;
+                player.m_isShip = true;
+                ship.on = true;
+                // corridor: center drifts, height changes in steps every 40-110 ticks
+                struct Seg { int from; float center, slope, height; };
+                auto segs = std::make_shared<std::vector<Seg>>();
+                unsigned r = seed * 2654435761u;
+                auto rnd = [&r]() { r = r * 1664525u + 1013904223u; return (r >> 8) & 0xffff; };
+                float c = 30;
+                for (int t = 0; t < 700;) {
+                    float h = 25 + rnd() % 31;
+                    float sl = ((int)(rnd() % 9) - 4) * 0.15f;
+                    segs->push_back({ t, c, sl, h });
+                    int len = 40 + rnd() % 71;
+                    c += sl * len;
+                    t += len;
+                }
+                auto at = [segs](int t, bool top) {
+                    int k = t - 10000;
+                    Seg s = segs->front();
+                    for (auto& x : *segs) if (x.from <= k) s = x;
+                    float mid = s.center + s.slope * (k - s.from);
+                    return top ? mid + s.height / 2 : mid - s.height / 2;
+                };
+                ship.floor = [at](int t) { return at(t, false); };
+                ship.ceil = [at](int t) { return at(t, true); };
+                ship.y = at(10000, false) + 10;
+                tickCount = 10000;
+                offset = 0;
+                shipKey(true);
+                shipKey(false);
+                int rate = 2 + seed % 4;
+                bool key = false;
+                unsigned rr = seed * 40503u;
+                onTick = [&](int t) {
+                    rr = rr * 1103515245u + 12345u;
+                    bool want = ((rr >> 10) % rate) == 0 ? !key : key;
+                    if (want != key) { key = want; shipKey(want); }
+                };
+                run(10001, 10600);
+                (guard ? withGuard : without) += ship.crashes;
+                if (guard) acts += ship.guardActs;
+            }
+        }
+        buf.shipGuard = true;
+        char got[96];
+        snprintf(got, sizeof got, "crashes %d with guard, %d without (guard acts %d)", withGuard, without, acts);
+        bool ok = withGuard * 10 <= without;
+        fails += !ok;
+        printf("  %-4s %-60s %s\n", ok ? "ok" : "FAIL", "random straight flies: guard cuts crashes by 90%+", got);
+    }
+
+    puts("Straight-fly guard: your key catching up hands control back");
     fresh();
     player.m_isShip = true;
-    // keep holding (no press in the run) crashes at 8; pressing again crashes at 8 until tick 6004
-    rule = [](int absPress, int, bool down, int delay) {
-        if (down && absPress < 0) return tickCount < 6004 ? 8 : -1;  // keep holding (safe once it's safe again)
-        if (down) return absPress < 6004 ? 8 : -1;          // press again now
-        return delay == 1 ? 9 : -1;                         // let go next tick / now
-    };
-    tickCount = 6000;
-    wide::input(&layer, true, true);
-    buf.appliedInput = true;
-    run(6001, 6006);
-    expect("let go at the last moment, hold back when safe", trace, "RELEASE@6001 PRESS@6004 ");
-    int up = wide::input(&layer, false, true);
-    expect("your later key-up goes to the game as normal", std::to_string(up), "0");
-    fresh();
-    player.m_isShip = true;
-    rule = [](int absPress, int, bool down, int delay) {
-        if (down) return 8;                                  // holding / pressing again always crashes
-        return delay == 1 ? 9 : -1;
-    };
-    tickCount = 6100;
-    wide::input(&layer, true, true);
-    buf.appliedInput = true;
-    run(6101, 6110);
-    expect("pressing again still crashes: stays released", trace, "RELEASE@6101 ");
+    ship.on = true;
+    ship.y = 10;
+    ship.vy = 3.5f;
+    ship.floor = [](int) { return 0.f; };
+    ship.ceil = [](int) { return 40.f; };
+    tickCount = 11000;
+    shipKey(true);  // you hold, rushing at the ceiling
+    run(11001, 11012);
+    bool took = !buf.appliedInput && wide::st.shipBlocked;
+    int r = wide::input(&layer, false, true);  // you let go too: the game already has that
+    expect("guard let go, your release is absorbed and ends it", std::to_string(took) + std::to_string(r) + std::to_string(wide::st.shipBlocked),
+        "120");
 
     printf("\n%s (%d failures)\n", fails ? "FAILED" : "ALL PASSED", fails);
     return fails != 0;

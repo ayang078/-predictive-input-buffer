@@ -1,3 +1,10 @@
+# v3.7.6
+
+- Killswitch: no sign on screen any more (it only notes the change in the log).
+- Straight-fly guard, rebuilt for both ceilings and floors. Your input steers: holding hugs the ceiling, letting go hugs the floor. It steps in only at the last moment before your current input would crash, when switching still turns the ship around in time (and gets past the crash point without hitting the same side, e.g. a ceiling stepping down), and hands your input back as soon as there's room. In open air it never touches your flying. It only presses for you after you've pressed this attempt, and stays out near portals, in dual and 2-player. (The old guard only let go, and only when staying released for 48 ticks survived, which a straight-fly corridor never allows, so it almost never acted there.)
+- Elevated columns and pits: Wide checks go on through a fall until the cube lands or crashes (up to 90 more ticks). A jump that falls short between elevated columns used to look survived because the crash came after the forecast ended, so early clicks went through unchanged and Rescue never noticed. A landing now counts once it's 6 ticks past the point where you'd have walked off the edge.
+- Mode portals: a Wide check that reaches a mode portal alive, past the danger point, counts as a success (what happens after depends on your inputs in the new mode). Before, any portal ahead made Wide give up on the click.
+
 # v3.7.5
 
 - Killswitch key (default 8): turns the whole mod off or back on (buffer, Wide, Rescue, Straight-fly guard). Off means every click goes straight to the game. Shows Assist OFF / Assist ON and stays that way until you press it again.

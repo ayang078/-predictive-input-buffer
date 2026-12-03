@@ -306,6 +306,12 @@ namespace {
         int landingGoal = -1;        // a cube landing only ends a forecast early from this tick on
         int leftGroundTick = -1;     // v3.7.4: first tick of the last run with the ghost off the ground
         bool killed = false;         // v3.7.5 killswitch: the whole mod hands your input straight to the game
+        // v3.7.6 forecast extras (set by Wide / Straight-fly checks, read after simulate)
+        bool extendFalls = false;    // keep going through a fall until the ghost lands or crashes
+        int simExtra = 0;            // ticks added to the last run that way
+        int switchTick = -1;         // tick the ghost took a mode portal in the last run
+        int turnDir = 0;             // +1 / -1: world direction to watch the ghost turn toward
+        int turnTick = -1;           // first tick (from the input on) it moved that way
         bool simDeadlineOn = false;  // stop a forecast mid-run at simDeadline
         bool simAborted = false;
         bool clickExpired = false;   // a forecast of this click ran out of time
@@ -703,6 +709,9 @@ namespace {
             case GameObjectType::SpiderPortal: g->toggleSpiderMode(true, true); break;
             case GameObjectType::SwingPortal: g->toggleSwingMode(true, true); break;
             default: break;  // cube: every mode off
+        }
+        if (!buf.ghostSwitched) {
+            buf.switchTick = buf.simTick;  // v3.7.6: Wide judges a portal reached alive
         }
         buf.ghostSwitched = true;
         return true;
@@ -2884,6 +2893,9 @@ namespace {
             return 0;
         }
         buf.leftGroundTick = -1;
+        buf.simExtra = 0;
+        buf.switchTick = -1;
+        buf.turnTick = -1;
         buf.simulating = true;
         markLevelNodes(layer);
         buf.ghostDied = false;
@@ -2990,6 +3002,8 @@ namespace {
                 m.fireStep = std::max(0, at) + m.delay;
             }
         }
+        float prevY = buf.ghost1->getPositionY();
+        bool everGround = buf.ghost1->m_isOnGround;
         for (; tick < total; ++tick) {
             // v6 port (v3.6.x): Wide checks stop at their deadline, at any simulated step
             if (buf.simDeadlineOn && (tick & 3) == 0 && std::chrono::steady_clock::now() > buf.simDeadline) {
@@ -3100,16 +3114,37 @@ namespace {
                 safe = tick >= delay;
                 break;
             }
-            if (buf.leftGroundTick < 0 && !buf.ghost1->m_isOnGround) {
-                buf.leftGroundTick = tick;  // v3.7.4: where an idle run walks off an edge
+            if (buf.ghost1->m_isOnGround) {
+                everGround = true;
+            }
+            else if (everGround && buf.leftGroundTick < 0) {
+                buf.leftGroundTick = tick;  // v3.7.4: where a run walks off an edge (v3.7.6: after standing)
+            }
+            {
+                float y = buf.ghost1->getPositionY();
+                if (buf.turnDir && buf.turnTick < 0 && tick >= delay && (y - prevY) * static_cast<float>(buf.turnDir) > 0.01f) {
+                    buf.turnTick = tick;  // v3.7.6 Straight-fly: the ship has turned the way the new input pushes
+                }
+                prevY = y;
             }
 
             if (tick < delay) {
                 continue;
             }
             ++survived;
-            if (survived >= stopAt) {
-                break;
+            if (survived >= stopAt + buf.simExtra) {
+                // v3.7.6 (Wide checks): a forecast doesn't end in the middle of a fall. It goes on
+                // until the ghost lands or crashes (up to 90 more ticks): a jump that falls short
+                // between elevated columns used to look survived because the crash came later.
+                auto* g = buf.ghost1;
+                if (buf.extendFalls && buf.simExtra < st(90) && !g->m_isOnGround && !buf.ghostSwitched && !g->m_isShip &&
+                    !g->m_isBird && !g->m_isDart && !g->m_isSwing && (!second || !buf.ghost2->m_isOnGround)) {
+                    ++buf.simExtra;
+                    ++total;
+                }
+                else {
+                    break;
+                }
             }
             // v2.79: after a portal changed the ghost's mode, only surviving the look-ahead counts
             // (the cube's "landed = safe" rule doesn't fit the new mode)
@@ -13568,15 +13603,7 @@ namespace {
             }
             buf.realInput = buf.appliedInput = physical;
         }
-        say("killswitch: assistance {}", buf.killed ? "OFF" : "ON");
-        if (buf.hintLabel && layer) {
-            buf.hintLabel->setString(buf.killed ? "Assist OFF" : "Assist ON");
-            buf.hintLabel->stopAllActions();
-            buf.hintLabel->setOpacity(230);
-            buf.hintLabel->setScale(0.5f);
-            buf.hintLabel->runAction(CCSequence::create(CCEaseBackOut::create(CCScaleTo::create(0.12f, 0.6f)), CCDelayTime::create(0.8f),
-                CCFadeOut::create(0.4f), nullptr));
-        }
+        say("killswitch: assistance {}", buf.killed ? "OFF" : "ON");  // log only (v3.7.6: no on-screen sign)
     }
 
     void keyAction(int action) {

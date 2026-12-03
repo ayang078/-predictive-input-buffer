@@ -39,7 +39,9 @@ namespace wide {
         int tapState = 0;       // shortened tap: 1 proved, 2 pressed, 3 game released early
         int tapPress = 0;
 
-        bool shipBlocked = false;  // Straight-fly guard let go; absorb until the key is lifted
+        bool shipBlocked = false;  // Straight-fly guard has the ship (the game's input differs from your key)
+        int shipOverrideTick = 0;
+        bool shipArmed = false;    // you pressed this attempt (the guard only presses for you after that)
 
         int lastPressTick = -100000;  // v3.7.5: your previous P1 press (fast clicking = spam)
         bool rapid = false;
@@ -103,6 +105,7 @@ namespace wide {
         st.rescueState = st.rescueTick = 0;
         st.lastPressTick = -100000;
         st.rapid = false;
+        st.shipArmed = false;
         st.engaged = false;
         st.owner = nullptr;
     }
@@ -138,6 +141,9 @@ namespace wide {
         int goal = 0;
         Reason reason = InvalidContext;
 
+        int pass = 0;       // v3.7.6: tick past which a candidate has passed the danger point
+        int lastEdge = -1;  // v3.7.6: where the last run walked off an edge (-1 none)
+
         Out trial(bool idle, int delay, int hold, int forecast) {
             if (Clock::now() > deadline) {
                 reason = Budget;
@@ -148,6 +154,8 @@ namespace wide {
             auto savedFull = buf.fullHorizon;
             auto savedStep = buf.firstStep;
             auto savedGoal = buf.landingGoal;
+            auto savedExtend = buf.extendFalls;
+            buf.extendFalls = true;  // v3.7.6: through falls to the landing or the crash
             buf.skipPress = idle;
             buf.orbClick = idle ? false : buf.assumeOrbs;
             buf.fullHorizon = !(!idle && local);
@@ -163,7 +171,11 @@ namespace wide {
             int tick = buf.simTick;
             bool died = buf.ghostDied;
             bool portal = buf.ghostHitPortal || buf.ghostSwitched || buf.ghostSolo;
+            bool switched = buf.ghostSwitched && !buf.ghostHitPortal && !buf.ghostSolo;
+            int switchAt = buf.switchTick;
+            int extra = buf.simExtra;
             bool grounded = buf.ghost1 && buf.ghost1->m_isOnGround;
+            lastEdge = buf.leftGroundTick;
             buf.simDeadlineOn = false;
             buf.simAborted = false;
             buf.skipPress = savedSkip;
@@ -171,12 +183,20 @@ namespace wide {
             buf.fullHorizon = savedFull;
             buf.firstStep = savedStep;
             buf.landingGoal = savedGoal;
+            buf.extendFalls = savedExtend;
 
             if (aborted) {
                 reason = Budget;
                 return Out::Unknown;
             }
             if (portal) {
+                // v3.7.6: a mode portal reached alive after the press (and past the danger point)
+                // is a success. What happens after it depends on your inputs in the new mode, so a
+                // crash there doesn't count. Before, any portal ahead made Wide give up.
+                if (switched && switchAt >= delay && (idle || !local || switchAt >= pass)) {
+                    reason = CandidateSafe;
+                    return Out::Safe;
+                }
                 reason = Portal;
                 return Out::Unknown;
             }
@@ -186,11 +206,16 @@ namespace wide {
                 reason = Incomplete;
                 return Out::Unknown;
             }
-            if (lived < 0 || tick < 0 || tick > delay + forecast - 1) {
+            if (lived < 0 || tick < 0 || tick > delay + forecast - 1 + extra) {
                 reason = Incomplete;
                 return Out::Unknown;
             }
             if (lived >= forecast) {
+                // v3.7.6: crashed at the end of a fall that was still going when the forecast ended
+                if (died && extra > 0 && tick >= delay && lived == tick - delay) {
+                    reason = CompleteFailure;
+                    return Out::Harmful;
+                }
                 if (died || tick < delay) {
                     reason = Incomplete;
                     return Out::Unknown;
@@ -226,9 +251,22 @@ namespace wide {
         Out baseline(int forecast) {
             local = false;
             goal = 0;
+            pass = 0;
             Out idle = trial(true, 0, -1, forecast);
             if (idle == Out::Harmful) {
-                goal = buf.simTick + 3;
+                int death = buf.simTick;
+                goal = death + 3;
+                pass = death + 1;
+                // v3.7.6: doing nothing walks off an edge and dies in the fall (elevated columns,
+                // pits). The danger is the gap, not the bottom: a jump that lands somewhere at least
+                // 6 ticks past the point where you'd have walked off has crossed it. (The crash at
+                // the bottom of a long fall used to set the bar so late that landing on the next
+                // column didn't count.)
+                bool fell = lastEdge >= 0 && buf.ghost1 && !buf.ghost1->m_isOnGround;
+                if (fell && lastEdge + 6 < goal) {
+                    goal = lastEdge + 6;
+                    pass = goal;
+                }
                 local = true;
             }
             return idle;
@@ -529,68 +567,126 @@ namespace wide {
         send(layer, true);
     }
 
-    // ---- Straight-fly guard (single-player ship, while holding) ---------------------------------
-    // 1 = let go now.
-    // one ship forecast: keepHolding = no change; otherwise press (down) or let go at `delay`
-    Out shipRun(PlayLayer* layer, PlayerObject* p, bool keepHolding, bool down, int delay, int forecast, int& death) {
-            if (Clock::now() > deadline) return Out::Unknown;
-            auto savedSkip = buf.skipPress;
-            auto savedOrb = buf.orbClick;
-            auto savedFull = buf.fullHorizon;
-            auto savedStep = buf.firstStep;
-            buf.skipPress = keepHolding;
-            buf.orbClick = false;
-            buf.fullHorizon = true;
-            buf.firstStep = 1.f;
-            buf.simDeadlineOn = true;
-            buf.simDeadline = deadline;
-            buf.simAborted = false;
-            SimEnd end = SimEnd::Ok;
-            // keepHolding: no change (the ghost starts holding, like you); otherwise let go at `delay`
-            int lived = simulate(layer, p, nullptr, false, delay, keepHolding || down, forecast, -1, forecast, &end);
-            bool aborted = buf.simAborted;
-            bool portal = buf.ghostHitPortal || buf.ghostSwitched || buf.ghostSolo;
-            bool died = buf.ghostDied;
-            death = buf.simTick;
-            buf.simDeadlineOn = false;
-            buf.simAborted = false;
-            buf.skipPress = savedSkip;
-            buf.orbClick = savedOrb;
-            buf.fullHorizon = savedFull;
-            buf.firstStep = savedStep;
-            if (aborted || portal || end != SimEnd::Ok) return Out::Unknown;
-            if (died) return Out::Harmful;
-            return lived >= forecast ? Out::Safe : Out::Unknown;
+    // ---- Straight-fly guard (single-player ship) --------------------------------------------------
+    // v3.7.6, rebuilt. Your input steers; the guard only steps in at the last moment before your
+    // current input would crash (ceiling while you hold, floor while you don't), and only when the
+    // other input turns the ship around in time and leaves room after the turn. It gives your input
+    // back as soon as there's room again (or at the last moment if staying would crash).
+    // So holding hugs the ceiling, letting go hugs the floor, and a straight fly needs no micro
+    // taps; in open air it only acts right before a crash. (Before: it only let go, only when
+    // staying released for 48 ticks survived, which a straight-fly corridor never allows.)
+    struct ShipRun {
+        Out out = Out::Unknown;
+        int crash = -1;  // crash tick (Harmful)
+        int turn = -1;   // first tick the ship moved the way the new input pushes
+        int dir = 0;     // that way, in the world: +1 up, -1 down
+        int side = 0;    // where the thing it crashed into was: +1 above the ship, -1 below, 0 unknown
+    };
+    static constexpr int SHIP_LOOK = 48, SHIP_TURN_ROOM = 6, SHIP_ROOM = 24;
+
+    // keep: no change from what the game has now; otherwise switch to `down` at `delay` and keep it
+    ShipRun shipRun(PlayLayer* layer, PlayerObject* p, bool keep, bool down, int delay) {
+        ShipRun r;
+        if (Clock::now() > deadline) return r;
+        auto savedSkip = buf.skipPress;
+        auto savedOrb = buf.orbClick;
+        auto savedFull = buf.fullHorizon;
+        auto savedStep = buf.firstStep;
+        auto savedTurn = buf.turnDir;
+        buf.skipPress = keep;
+        buf.orbClick = false;
+        buf.fullHorizon = true;
+        buf.firstStep = 1.f;
+        // holding pushes a ship up (down with flipped gravity); letting go the other way
+        int up = p->m_isUpsideDown ? -1 : 1;
+        buf.turnDir = keep ? 0 : (down ? up : -up);
+        r.dir = buf.turnDir;
+        auto savedCapture = buf.captureKiller;
+        buf.captureKiller = true;
+        buf.killerSeen = false;
+        buf.simDeadlineOn = true;
+        buf.simDeadline = deadline;
+        buf.simAborted = false;
+        SimEnd end = SimEnd::Ok;
+        int lived = simulate(layer, p, nullptr, false, delay, keep || down, SHIP_LOOK, -1, SHIP_LOOK, &end);
+        bool aborted = buf.simAborted;
+        bool portal = buf.ghostHitPortal || buf.ghostSwitched || buf.ghostSolo;
+        bool died = buf.ghostDied;
+        int tick = buf.simTick;
+        r.turn = buf.turnTick;
+        if (died && buf.killerSeen && buf.killerType >= 0) {
+            r.side = buf.killerRect.getMidY() > buf.ghostDeathRect.getMidY() ? 1 : -1;
+        }
+        buf.captureKiller = savedCapture;
+        buf.simDeadlineOn = false;
+        buf.simAborted = false;
+        buf.skipPress = savedSkip;
+        buf.orbClick = savedOrb;
+        buf.fullHorizon = savedFull;
+        buf.firstStep = savedStep;
+        buf.turnDir = savedTurn;
+        if (aborted || portal) return r;           // can't tell: no action
+        if (died) {
+            r.out = Out::Harmful;                  // also before the switch (waiting that long kills)
+            r.crash = tick;
+            return r;
+        }
+        if (end != SimEnd::Ok) return r;
+        r.out = lived >= SHIP_LOOK ? Out::Safe : Out::Unknown;
+        return r;
+    }
+    // A switch helps when it doesn't crash, or when the ship turns around in time, gets well past the
+    // point where staying would have crashed, and only crashes later on the side it's now heading
+    // toward (a new danger, for the next switch). A crash on the side it was escaping (a ceiling that
+    // steps down, a floor that steps up, momentum) means the switch came too late.
+    static bool towardSide(ShipRun const& r) {
+        return r.turn >= 0 && r.crash >= r.turn + SHIP_TURN_ROOM && r.side != 0 && r.side == r.dir;
+    }
+    static bool helps(ShipRun const& sw, ShipRun const& stay) {
+        if (sw.out == Out::Safe) return true;
+        return sw.out == Out::Harmful && towardSide(sw) && (stay.out != Out::Harmful || sw.crash > stay.crash + SHIP_TURN_ROOM);
+    }
+    static bool roomy(ShipRun const& r) {
+        return r.out == Out::Safe || (r.out == Out::Harmful && towardSide(r) && r.crash >= SHIP_ROOM);
     }
 
-    int shipProbe(PlayLayer* layer) {
-        auto* p = layer ? layer->m_player1 : nullptr;
-        if (!p || !buf.ghost1 || buf.simulating || !p->m_isShip || p->m_isDead) return -1;
+    void shipControl(PlayLayer* layer, PlayerObject* p) {
+        bool have = buf.appliedInput, want = st.physical;
         deadline = Clock::now() + std::chrono::microseconds(1000);
-        auto shipTrial = [&](bool keepHolding, int delay, int forecast, int& death) {
-            return shipRun(layer, p, keepHolding, false, delay, forecast, death);
-        };
-        int holdDeath = 0, lateDeath = 0, nowDeath = 0;
-        Out hold = shipTrial(true, 0, 12, holdDeath);  // v3.6.6: only a crash within 12 ticks counts
-        if (hold != Out::Harmful) return 0;
-        Out late = shipTrial(false, 1, 48, lateDeath);
-        if (late == Out::Safe) return 0;              // letting go next tick still works: not yet
-        if (late != Out::Harmful) return -1;
-        if (holdDeath + 2 < lateDeath) return 0;      // letting go later still buys time: not yet
-        Out now = shipTrial(false, 0, 48, nowDeath);
-        return now == Out::Safe ? 1 : (now == Out::Harmful ? 0 : -1);  // v3.6.6: must fully survive
+        if (have != want) {
+            // overriding you: hand back once there's room, or at the last moment before staying crashes
+            bool back = tickCount - st.shipOverrideTick > 120;  // fail-safe: never longer than half a second
+            if (!back) {
+                ShipRun yours = shipRun(layer, p, false, want, 0);
+                back = roomy(yours);
+                if (!back) {
+                    ShipRun stay = shipRun(layer, p, true, have, 0);
+                    if (stay.out == Out::Harmful && helps(yours, stay)) {
+                        back = !helps(shipRun(layer, p, false, want, 2), stay);
+                    }
+                }
+            }
+            if (back) {
+                st.shipBlocked = false;
+                send(layer, want);
+            }
+            return;
+        }
+        if (!have && !st.shipArmed) return;  // pressing for you only after you've pressed this attempt
+        ShipRun stay = shipRun(layer, p, true, have, 0);
+        if (stay.out != Out::Harmful) return;                          // no crash ahead (or can't tell)
+        if (!helps(shipRun(layer, p, false, !have, 0), stay)) return;  // switching can't save it either
+        if (helps(shipRun(layer, p, false, !have, 2), stay)) return;   // still time: your input stays
+        st.shipBlocked = true;
+        st.shipOverrideTick = tickCount;
+        send(layer, !have);
+        say("ship: {} for you", have ? "let go" : "held");
     }
 
-    // v3.7.3: after the guard let go while you still hold, should your hold come back now?
-    // 1 = yes: pressing again and holding is not a crash within 12 ticks (or it can't be told,
-    // and then your own input wins, as everywhere else). 0 = not yet.
-    int shipResume(PlayLayer* layer) {
-        auto* p = layer ? layer->m_player1 : nullptr;
-        if (!p || !buf.ghost1 || buf.simulating || !p->m_isShip || p->m_isDead) return 1;
-        deadline = Clock::now() + std::chrono::microseconds(1000);
-        int death = 0;
-        Out again = shipRun(layer, p, false, true, 0, 12, death);
-        return again == Out::Harmful ? 0 : 1;
+    bool shipGuardOn(PlayLayer* layer, PlayerObject* p) {
+        return buf.shipGuard && buf.enabled && delayTicks() > 0 && !autoplay.active && p && p->m_isShip && !p->m_isDead &&
+            !layer->m_isPlatformer && !layer->m_levelEndAnimationStarted && !layer->m_gameState.m_isDualMode &&
+            !(layer->m_level && layer->m_level->m_twoPlayerMode) && buf.queue.empty() && buf.ghost1;
     }
 
     // ---- entry points ----------------------------------------------------------------------
@@ -600,9 +696,12 @@ namespace wide {
         if (!layer || buf.simulating || buf.injecting) return 0;
         if (!isPlayer1) return 0;
         bool was = st.physical;
+        if (down) st.shipArmed = true;
         if (st.shipBlocked) {
+            // the guard has the ship: your key catching up with it hands control back (the game
+            // already has that input, so the edge itself is absorbed)
             st.physical = down;
-            if (!down) st.shipBlocked = false;
+            if (down == buf.appliedInput) st.shipBlocked = false;
             return 2;
         }
         if (!eligible(layer)) {
@@ -673,25 +772,15 @@ namespace wide {
     // Called once per real physics tick, before P1 moves. Returns true when Wide owns this tick.
     bool step(PlayLayer* layer) {
         if (!layer || buf.simulating) return false;
-        // Straight-fly guard
+        // Straight-fly guard (v3.7.6)
         auto* p = layer->m_player1;
-        if (buf.shipGuard && buf.enabled && delayTicks() > 0 && !autoplay.active && p && p->m_isShip && !p->m_isDead &&
-            !layer->m_isPlatformer && !layer->m_gameState.m_isDualMode && !(layer->m_level && layer->m_level->m_twoPlayerMode) &&
-            st.physical && buf.appliedInput && !st.shipBlocked && buf.queue.empty()) {
-            if (shipProbe(layer) == 1) {
-                send(layer, false);
-                st.shipBlocked = true;
-                say("ship: let go for you");
-            }
+        if (shipGuardOn(layer, p)) {
+            shipControl(layer, p);
         }
-        // v3.7.3: still holding after the guard let go: your hold comes back once pressing again
-        // is not a crash within 12 ticks (before, the ship stayed released until you lifted the key)
-        else if (st.shipBlocked && st.physical && !buf.appliedInput && p && p->m_isShip && !p->m_isDead && buf.queue.empty() &&
-                 !buf.simulating) {
-            if (shipResume(layer) == 1) {
-                st.shipBlocked = false;
-                send(layer, true);
-            }
+        else if (st.shipBlocked) {
+            // out of the ship (portal, death, guard off): the game gets your own input again
+            st.shipBlocked = false;
+            if (p && !p->m_isDead && buf.appliedInput != st.physical) send(layer, st.physical);
         }
         if (!eligible(layer)) {
             if (st.engaged) cancel(true);

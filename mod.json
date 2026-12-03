@@ -6,7 +6,7 @@
 		"mac": "2.2091",
 		"ios": "2.2091"
 	},
-	"version": "v3.7.5",
+	"version": "v3.7.6",
 	"id": "basu.input-buffer",
 	"name": "Click Before Frames",
 	"developer": "BASU",
@@ -70,7 +70,7 @@
 			"type": "bool",
 			"name": "Straight-fly guard (ship)",
 			"default": true,
-			"description": "Single-player ship only. While you hold, the mod checks whether holding crashes within the next 12 physics ticks (50 ms at 240 TPS). It lets go for you only when letting go one tick later is already too late and letting go now survives the next 48 ticks (0.2 s). If letting go would also crash, even later, it does nothing. Your key stays held, so it cannot re-press: lift it and click again as normal. Nothing changes while holding is safe or the check is unsure. Dual, 2-player and dead or paused states are untouched. Requires Maximum input delay above 0."
+			"description": "Single-player ship: keeps the ship off ceilings and floors so straight flies need no micro taps. Your input steers: holding hugs the ceiling, letting go hugs the floor. It only steps in at the last moment before your current input would crash, when switching turns the ship around in time, and gives your input back as soon as there's room. In open air it never touches your flying unless a crash is a moment away. It only presses for you after you've pressed in this attempt. Hands off near portals."
 		},
 		"shortcuts-title": {
 			"type": "title",
@@ -80,7 +80,7 @@
 		"bind-toggle": {
 			"type": "keybind",
 			"name": "Key: killswitch (all assistance on/off)",
-			"description": "Turns the whole mod off or back on: buffer, Wide, Rescue and Straight-fly guard. When off, every click goes straight to the game. Shows Assist OFF / Assist ON and stays that way until you press it again. Default key: 8.",
+			"description": "Turns the whole mod off or back on: buffer, Wide, Rescue and Straight-fly guard. When off, every click goes straight to the game. No sign on screen; it stays that way until you press it again. Default key: 8.",
 			"category": "gameplay",
 			"default": [
 				"Eight"
