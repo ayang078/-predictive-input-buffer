@@ -582,7 +582,12 @@ namespace wide {
         int dir = 0;     // that way, in the world: +1 up, -1 down
         int side = 0;    // where the thing it crashed into was: +1 above the ship, -1 below, 0 unknown
     };
-    static constexpr int SHIP_LOOK = 48, SHIP_TURN_ROOM = 6, SHIP_ROOM = 24;
+    // v3.7.7: it only steps in when your input crashes within SHIP_SOON ticks, at the true last
+    // moment (one tick later would be too late), and only when the ship is walled in: switching
+    // runs into the other side within SHIP_WALLED ticks too. With room to correct (open ship parts,
+    // big moves) it never touches your input. It hands back once there are SHIP_ROOM ticks of room
+    // (more than SHIP_SOON, so it can't hand back and grab again on the next tick).
+    static constexpr int SHIP_LOOK = 48, SHIP_TURN_ROOM = 6, SHIP_SOON = 24, SHIP_WALLED = 40, SHIP_ROOM = 30;
 
     // keep: no change from what the game has now; otherwise switch to `down` at `delay` and keep it
     ShipRun shipRun(PlayLayer* layer, PlayerObject* p, bool keep, bool down, int delay) {
@@ -661,8 +666,8 @@ namespace wide {
                 back = roomy(yours);
                 if (!back) {
                     ShipRun stay = shipRun(layer, p, true, have, 0);
-                    if (stay.out == Out::Harmful && helps(yours, stay)) {
-                        back = !helps(shipRun(layer, p, false, want, 2), stay);
+                    if (stay.out == Out::Harmful && stay.crash <= SHIP_SOON && helps(yours, stay)) {
+                        back = !helps(shipRun(layer, p, false, want, 1), stay);
                     }
                 }
             }
@@ -674,9 +679,11 @@ namespace wide {
         }
         if (!have && !st.shipArmed) return;  // pressing for you only after you've pressed this attempt
         ShipRun stay = shipRun(layer, p, true, have, 0);
-        if (stay.out != Out::Harmful) return;                          // no crash ahead (or can't tell)
-        if (!helps(shipRun(layer, p, false, !have, 0), stay)) return;  // switching can't save it either
-        if (helps(shipRun(layer, p, false, !have, 2), stay)) return;   // still time: your input stays
+        if (stay.out != Out::Harmful || stay.crash > SHIP_SOON) return;  // no crash soon (or can't tell)
+        ShipRun now = shipRun(layer, p, false, !have, 0);
+        if (!helps(now, stay)) return;                                   // switching can't save it either
+        if (now.out != Out::Harmful || now.crash > SHIP_WALLED) return;  // room to correct: yours (v3.7.7)
+        if (helps(shipRun(layer, p, false, !have, 1), stay)) return;     // not the last moment: yours
         st.shipBlocked = true;
         st.shipOverrideTick = tickCount;
         send(layer, !have);

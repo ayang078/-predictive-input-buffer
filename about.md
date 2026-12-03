@@ -1,3 +1,11 @@
+# v3.7.7
+
+- Straight-fly guard only helps in tight spots now and stays out of the rest of your ship play:
+  - it only steps in when the ship is walled in (switching would run into the other side soon too); with room to correct, your input is never touched;
+  - only at the true last moment: your input crashes within 24 ticks and one tick later would be too late (it used to act up to 2 ticks early, and sometimes long before the crash);
+  - it hands back once there are 30 ticks of room, so it can't hand back and grab again on the next tick (the pairs of "held for you" two ticks apart).
+  A player flying a tight corridor cleanly is no longer touched at all (v3.7.6 grabbed the ship 38 times in that test).
+
 # v3.7.6
 
 - Killswitch: no sign on screen any more (it only notes the change in the log).

@@ -6,7 +6,7 @@
 		"mac": "2.2091",
 		"ios": "2.2091"
 	},
-	"version": "v3.7.6",
+	"version": "v3.7.7",
 	"id": "basu.input-buffer",
 	"name": "Click Before Frames",
 	"developer": "BASU",
@@ -70,7 +70,7 @@
 			"type": "bool",
 			"name": "Straight-fly guard (ship)",
 			"default": true,
-			"description": "Single-player ship: keeps the ship off ceilings and floors so straight flies need no micro taps. Your input steers: holding hugs the ceiling, letting go hugs the floor. It only steps in at the last moment before your current input would crash, when switching turns the ship around in time, and gives your input back as soon as there's room. In open air it never touches your flying unless a crash is a moment away. It only presses for you after you've pressed in this attempt. Hands off near portals."
+			"description": "Single-player ship, tight spots only. When the ship is walled in (switching would run into the other side soon too), it keeps you off the ceiling and floor at the true last moment: only when your input crashes within 24 ticks and one tick later would be too late. Your input steers: holding hugs the ceiling, letting go hugs the floor. With room to correct (open ship parts, big moves) it never touches your input. It gives the ship back once there's room. It only presses for you after you've pressed this attempt, and stays out near portals, in dual and 2-player."
 		},
 		"shortcuts-title": {
 			"type": "title",

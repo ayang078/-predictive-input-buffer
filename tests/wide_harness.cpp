@@ -76,6 +76,7 @@ struct ShipWorld {
     std::function<float(int)> floor, ceil;  // by absolute tick
     int crashes = 0, firstCrash = -1, guardActs = 0;
     bool flipped = false;
+    int lastHandBack = -100, regrabs = 0;  // guard grabbing again within 3 ticks of handing back
 } ship;
 constexpr float SHIP_ACC = 0.35f, SHIP_MAX = 3.5f;
 void shipStep(float& y, float& vy, bool held) {
@@ -196,10 +197,15 @@ void run(int from, int to) {
         offset = 0;  // inside the tick: forecast tick 0 is this tick
         if (onTick) onTick(t);
         bool before = buf.appliedInput;
+        bool wasBlocked = wide::st.shipBlocked;
         auto traceLen = trace.size();
         wide::step(&layer);
         if (ship.on) {
             if (trace.size() != traceLen && buf.appliedInput != before) ++ship.guardActs;
+            if (wasBlocked && !wide::st.shipBlocked && buf.appliedInput != before) ship.lastHandBack = t;
+            if (!wasBlocked && wide::st.shipBlocked) {
+                if (t - ship.lastHandBack <= 3) ++ship.regrabs;
+            }
             shipStep(ship.y, ship.vy, buf.appliedInput);
             if (ship.y <= ship.floor(t) || ship.y >= ship.ceil(t)) {
                 if (ship.firstCrash < 0) ship.firstCrash = t;
@@ -504,8 +510,8 @@ int main() {
         };
         run(10001, 10000 + ticks);
         char got[96];
-        snprintf(got, sizeof got, "crashes %d, guard acts %d", ship.crashes, ship.guardActs);
-        bool ok = (expectSafe ? ship.crashes == 0 : ship.crashes > 0) && ship.guardActs <= maxActs;
+        snprintf(got, sizeof got, "crashes %d, guard acts %d, flip-flops %d", ship.crashes, ship.guardActs, ship.regrabs);
+        bool ok = (expectSafe ? ship.crashes == 0 : ship.crashes > 0) && ship.guardActs <= maxActs && ship.regrabs == 0;
         fails += !ok;
         printf("  %-4s %-60s %s\n", ok ? "ok" : "FAIL", what, got);
     };
@@ -527,6 +533,62 @@ int main() {
         [](int t) { return (t >= 10150 && t < 10250) ? 35.f : 70.f; }, always(true), true, 400, true, 1000, 10.f);
     // never pressed this attempt: it doesn't press for you
     flight("never pressed this attempt: no pressing for you", 0, 40, nullptr, always(false), false, 200, false, 0);
+    // v3.7.7: your own flying with room to correct is never touched
+    flight("open ship part: you hold into a ceiling, lots of room below: yours", -2000, 40, nullptr, always(true), true, 200, false, 0,
+        0.f);
+    // a player who reacts in time: where the ship would stop if you switched now (speed^2 / 2a)
+    auto stopAt = []() { return ship.y + (ship.vy > 0 ? 1.f : -1.f) * ship.vy * ship.vy / (2 * SHIP_ACC); };
+    {
+        fresh();
+        player.m_isShip = true;
+        ship.on = true;
+        ship.y = 100;
+        ship.floor = [](int) { return 0.f; };
+        ship.ceil = [](int) { return 200.f; };
+        tickCount = 12500;
+        offset = 0;
+        shipKey(true);
+        shipKey(false);
+        bool key = false;
+        onTick = [&](int t) {  // big ups and downs between 40 and 160
+            bool want = key;
+            if (!key && stopAt() < 40) want = true;
+            if (key && stopAt() > 160) want = false;
+            if (want != key) { key = want; shipKey(want); }
+        };
+        run(12501, 13100);
+        char got[96];
+        snprintf(got, sizeof got, "crashes %d, guard acts %d", ship.crashes, ship.guardActs);
+        bool ok = ship.crashes == 0 && ship.guardActs == 0;
+        fails += !ok;
+        printf("  %-4s %-60s %s\n", ok ? "ok" : "FAIL", "wide section (200 units), your own big moves: never touched", got);
+    }
+    {
+        // a clean player in a 40-unit corridor: switches when the ship would stop 6 units off a wall
+        fresh();
+        player.m_isShip = true;
+        ship.on = true;
+        ship.y = 20;
+        ship.floor = [](int) { return 0.f; };
+        ship.ceil = [](int) { return 40.f; };
+        tickCount = 13000;
+        offset = 0;
+        shipKey(true);
+        shipKey(false);
+        bool key = false;
+        onTick = [&](int) {
+            bool want = key;
+            if (!key && ship.vy < 0 && stopAt() < 6) want = true;
+            if (key && ship.vy > 0 && stopAt() > 34) want = false;
+            if (want != key) { key = want; shipKey(want); }
+        };
+        run(13001, 13600);
+        char got[96];
+        snprintf(got, sizeof got, "crashes %d, guard acts %d", ship.crashes, ship.guardActs);
+        bool ok = ship.crashes == 0 && ship.guardActs == 0;
+        fails += !ok;
+        printf("  %-4s %-60s %s\n", ok ? "ok" : "FAIL", "tight corridor flown cleanly by you: never touched", got);
+    }
     // corridors that move
     auto slopeLo = [](int t) { return 0.6f * (t - 10000); };
     auto slopeHi = [](int t) { return 0.6f * (t - 10000) + 40.f; };
