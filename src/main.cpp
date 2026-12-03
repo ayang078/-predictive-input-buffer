@@ -1026,6 +1026,10 @@ namespace {
             buf.orbAlignGround, buf.orbWindow, buf.orbTiming, buf.assumeOrbs, buf.tryBothOrbs, buf.learn, memorySpots());
         text += fmt::format("wave: v4.6 {} margin {} horizon {} spam gap {} | robot smart {} | spider smart {} | ship {} (max {}t)\n",
             buf.waveV46, buf.waveMargin, buf.waveHorizon, buf.spamGap, buf.robotSmart, buf.spiderSmart, buf.shipBuffer, buf.shipMaxDelay);
+        // v3.7.7: the three assists you can switch, and whether Wide can work in this level
+        text += fmt::format("wide {} ({} ms){} | straight-fly guard {} | rescue {} | killswitch {}\n", buf.wideEnabled ? "on" : "OFF",
+            buf.wideWindowMs, (layer && layer->m_level && layer->m_level->m_twoPlayerMode) ? " (2-player level: not used)" : "",
+            buf.shipGuard ? "on" : "off", buf.autoNormalRuns ? "on" : "off", buf.killed ? "OFF (all assistance off)" : "ready");
         text += fmt::format("auto-release: wave {} robot {} dash {} | auto-click {} | normal runs {} window {} | movers: avoid {} predict {}\n",
             buf.autoRelease, buf.robotAutoRelease, buf.dashAutoRelease, buf.autoClick, buf.autoNormalRuns, buf.autoWindow, buf.avoidMovers,
             buf.predictMovers);
@@ -2835,13 +2839,8 @@ namespace {
         buf.postCollisionSeen = false;
         layer->checkCollisions(ghost, dt, false);
         buf.inCheck = false;
-        if (buf.simulating && buf.gBounds && !buf.ghostDied && ghost->m_isDart) {
-            // test 53: the wave dies on the corridor's floor / ceiling (your "object 0" deaths)
-            auto r = ghost->getObjectRect();
-            if (r.getMaxY() >= buf.gBoundHi || r.getMinY() <= buf.gBoundLo) {
-                buf.ghostDied = true;
-            }
-        }
+        // (test 53 killed the wave ghost on the corridor's floor / ceiling. v3.7.7: off. In 2.2091 your
+        // wave slides along there, and those false deaths steered your wave into empty space.)
         if (buf.offscreenFill && !buf.postCollisionSeen && !buf.objIndex.empty() && !buf.ghostDied) {
             // test 33: GD didn't call postCollision in this check: the far objects go in after it
             auto before = buf.offscreenAdded;
@@ -4885,6 +4884,18 @@ namespace {
                     }
                     releaseAfter = baseHold;  // the path view / drift check show the hold that works
                 }
+            }
+            decided(layer, p1, p2, dual, 0, down, horizon, releaseAfter);
+            buf.appliedInput = down;
+            return false;
+        }
+
+        // v3.7.7 wave: an input whose crash is more than Maximum input delay (+8 ticks) away isn't
+        // mistimed: the crash is a later wall your next inputs steer around. Delaying it only finds a
+        // path that coasts the look-ahead with no more input, usually into empty space off the route.
+        if (cubeStyleWave && base > maxDelay + st(8)) {
+            if (buf.explain) {
+                say("pass {}: wave crash only at {}t, a later wall (wave late crash rule)", down ? "press" : "release", base);
             }
             decided(layer, p1, p2, dual, 0, down, horizon, releaseAfter);
             buf.appliedInput = down;
@@ -12884,6 +12895,13 @@ class $modify(BufPlayLayer, PlayLayer) {
             autoplay.diedThisAttempt = true;
         }
         if (buf.simulating && isGhost(player)) {
+            // v3.7.7: a wave ghost "killed by no object" isn't a death. Your consoles (Shadow Solar Flare)
+            // show these at t0-t3 while your real wave slides on along the ceiling; they made Rescue let
+            // go of your hold ("holding dies in 1t") and held your presses back into empty space.
+            // Spikes and blocks still count.
+            if (!object && player->m_isDart) {
+                return;
+            }
             buf.ghostDied = true;
             // v2.30 diagnostics: remember the first thing that kills the press-now ghost
             if (buf.captureKiller && !buf.killerSeen) {
