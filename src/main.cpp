@@ -10716,7 +10716,12 @@ namespace online {
             // this attempt, polled every second physics tick with a 1 ms limit
             bool allow = buf.autoNormalRuns && buf.rescueArmed && !layer->m_isPlatformer && !player->m_isShip &&
                          !layer->m_levelEndAnimationStarted;
-            buf.autoRelease = allow && player->m_isDart;
+            // v3.7.8: Rescue never lets go of your wave. Its release needed a path that coasts the whole
+            // look-ahead with no more input, and in tight wave parts that's a path out of the route into
+            // empty space (Shadow Solar Flare: "holding dies in 1t, letting go lives 50t" ~40 times at the
+            // same headhitters, each followed by your press held back 7-15 ticks and a death). The wave
+            // buffer for your own presses and releases is unchanged.
+            buf.autoRelease = false;
             buf.autoClick = allow;
             buf.robotAutoRelease = buf.dashAutoRelease = false;
             if (allow && buf.appliedInput == buf.realInput && tickCount - buf.lastAutoPoll >= 2) {

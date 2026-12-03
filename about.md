@@ -1,6 +1,7 @@
 # v3.7.8
 
-- Wave back exactly as in v3.7.6 (the v3.7.7 wave changes are undone): the wave forecast dies on the corridor's floor and ceiling again, "no object" deaths count again, and there's no wave late-crash rule. The v3.7.7 Straight-fly changes (ship only) stay.
+- Wave engine back exactly as in v3.7.6 (the v3.7.7 wave changes are undone): the wave forecast dies on the corridor's floor and ceiling again, "no object" deaths count again, and there's no wave late-crash rule. The v3.7.7 Straight-fly changes (ship only) stay.
+- Wave no longer takes a wrong path into empty space: Rescue never lets go of your wave hold for you. Its release needed a path that coasts the whole look-ahead with no input, which in tight wave parts is a path off the route. In your Shadow Solar Flare console it fired about 40 times at the same headhitters ("holding dies in 1t, letting go lives 50t"); every long held-back press in that console (7-15 ticks, "-> 50") came right after one of those releases, and the attempt ended soon after. Your own wave presses and releases are buffered exactly as before.
 
 # v3.7.7
 
