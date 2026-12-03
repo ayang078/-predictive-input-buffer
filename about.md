@@ -1,3 +1,7 @@
+# v3.7.8
+
+- Wave back exactly as in v3.7.6 (the v3.7.7 wave changes are undone): the wave forecast dies on the corridor's floor and ceiling again, "no object" deaths count again, and there's no wave late-crash rule. The v3.7.7 Straight-fly changes (ship only) stay.
+
 # v3.7.7
 
 - Straight-fly guard only helps in tight spots now and stays out of the rest of your ship play:
@@ -5,9 +9,6 @@
   - only at the true last moment: your input crashes within 24 ticks and one tick later would be too late (it used to act up to 2 ticks early, and sometimes long before the crash);
   - it hands back once there are 30 ticks of room, so it can't hand back and grab again on the next tick (the pairs of "held for you" two ticks apart).
   A player flying a tight corridor cleanly is no longer touched at all (v3.7.6 grabbed the ship 38 times in that test).
-- Wave stops taking a wrong path into empty space:
-  - a wave forecast is no longer killed by "no object" (the corridor's edge / "crushed"). Your Shadow Solar Flare consoles show these at t0-t3 while your real wave slides on along the ceiling; they made Rescue let go of your hold ("holding dies in 1t", about 40 times) and held your next press back up to 15 ticks to "escape", into empty space. Spikes and blocks still count, and the corridor's floor and ceiling are still there as blocks;
-  - a wave input whose crash is more than Maximum input delay (+8 ticks) away is left alone: that's a later wall your next inputs steer around, and delaying it only found a path that coasts without input.
 - The console export shows whether Wide, the Straight-fly guard, Rescue and the killswitch are on.
 
 # v3.7.6
