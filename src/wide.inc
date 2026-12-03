@@ -17,6 +17,7 @@ namespace wide {
     struct Tap {
         int press = 0, deadline = 0, physRelease = 0, commit = 0, releaseDue = 0;
         int wait = 0;
+        int turn = -1;          // v3.7.5: first tick it was next in line and allowed to fire
         bool released = false, active = false;
     };
 
@@ -39,6 +40,9 @@ namespace wide {
         int tapPress = 0;
 
         bool shipBlocked = false;  // Straight-fly guard let go; absorb until the key is lifted
+
+        int lastPressTick = -100000;  // v3.7.5: your previous P1 press (fast clicking = spam)
+        bool rapid = false;
 
         Reason lastReason = InvalidContext;
         int lastDelay = 0;
@@ -97,6 +101,8 @@ namespace wide {
     void forget() {
         clearQueue();
         st.rescueState = st.rescueTick = 0;
+        st.lastPressTick = -100000;
+        st.rapid = false;
         st.engaged = false;
         st.owner = nullptr;
     }
@@ -249,6 +255,7 @@ namespace wide {
     // the middle of the run of verified timings (at most 2 ticks later; never past `max`).
     // window of 1-2 ticks: 0, 3-4 ticks: 1, 5+: 2. Out of time: what was verified so far.
     int centered(Ctx& ctx, int first, int max) {
+        if (st.rapid) return 0;  // v3.7.5 spam/headhitters: a later jump steals time from your next one
         auto reason = ctx.reason;
         int run = 0;
         for (int k = 1; k <= 4 && first + k <= max; ++k) {
@@ -332,10 +339,25 @@ namespace wide {
             st.tapPress = tap.press;
             return 1;
         }
-        // v3.6.6: never more than Maximum input delay past the verified timing
+        // v3.6.6: never more than Maximum input delay past the verified timing. v3.7.5: a click
+        // that waited in line behind an adjusted one counts from its turn, not from your press
+        // (spam: it used to fire at its turn mid-air, where a tap does nothing, and the hop was lost)
         int limit = std::min(32, delayTicks());
-        if (reached(st.lastTick, tap.press + tap.wait + limit + 1)) return -1;
+        int from = std::max(tap.press + tap.wait, tap.turn);
+        if (reached(st.lastTick, from + limit + 1)) return -1;
         return 0;
+    }
+
+    // v3.7.5: 1 = pressing now and holding (a key held through a landing) is verified safe
+    int heldJumpSafe(PlayLayer* layer) {
+        if (!ready(layer)) return -1;
+        auto* p = layer->m_player1;
+        deadline = Clock::now() + std::chrono::microseconds(1000);
+        Ctx ctx{ layer, p, 1.f, horizon(p) };
+        Out base = ctx.baseline(ctx.h);
+        if (base == Out::Unknown || base == Out::Stop) return -1;
+        Out o = ctx.candidate(0, -1, false);
+        return o == Out::Safe ? 1 : (o == Out::Harmful ? 0 : -1);
     }
 
     // Rescue: a grounded cube whose idle run crashes within the delay window and whose jump now
@@ -450,6 +472,7 @@ namespace wide {
             // v3.6.6: one tick after the previous game release is enough
             if (st.havePrevious && !reached(now, st.lastGameRelease + 1)) break;
             if (!reached(now, t.press + t.wait)) break;
+            if (t.turn < 0) t.turn = now;
             bool commit = expired(now, t.deadline);
             if (!commit) {
                 int head = st.head, press = t.press;
@@ -482,6 +505,18 @@ namespace wide {
         int window = std::min(32, delayTicks());
         if ((st.rescueState & 4) && age > window) st.rescueState &= ~4;
         auto* p = layer->m_player1;
+        // v3.7.5: you're still holding the press that matched the auto jump and you've landed:
+        // like a held key in normal GD, it jumps again now, when that jump is verified safe
+        // (headhitters held through)
+        if ((st.rescueState & 2) && st.physical && !buf.appliedInput && !(st.rescueState & 1) && p && p->m_isOnGround &&
+            cube(p) && !st.count && st.lastRescuePoll != now) {
+            st.lastRescuePoll = now;
+            if (heldJumpSafe(layer) == 1) {
+                st.rescueState &= ~6;
+                send(layer, true);
+            }
+            return;
+        }
         if (!buf.autoNormalRuns || !st.armed || st.count || st.physical || buf.appliedInput || (st.rescueState & 2) || !window ||
             !p || !p->m_isOnGround || !cube(p))
             return;
@@ -586,8 +621,13 @@ namespace wide {
             return 2;
         }
         if (down && !was && (st.rescueState & 4) && tickCount - st.rescueTick <= std::min(32, delayTicks())) {
-            st.rescueState |= 2;  // this press matches the auto jump: absorb it and its release
-            return 2;
+            // v3.7.5: only while the auto jump is still in the air. Once you've landed, this press
+            // is your NEXT jump (spam/headhitters used to lose it here)
+            if (layer->m_player1 && !layer->m_player1->m_isOnGround) {
+                st.rescueState |= 2;  // this press matches the auto jump: absorb it and its release
+                return 2;
+            }
+            st.rescueState &= ~4;
         }
         if (down && was) {
             cancel(false);  // repeated device edge: hand it back to the game
@@ -595,6 +635,8 @@ namespace wide {
             return 1;
         }
         if (down) {
+            st.rapid = tickCount - st.lastPressTick < 48;  // v3.7.5: faster than ~5 clicks a second
+            st.lastPressTick = tickCount;
             if (buf.autoNormalRuns) {
                 st.armed = true;
                 st.lastRescuePoll = tickCount;

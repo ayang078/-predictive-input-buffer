@@ -6,7 +6,7 @@
 		"mac": "2.2091",
 		"ios": "2.2091"
 	},
-	"version": "v3.7.4",
+	"version": "v3.7.5",
 	"id": "basu.input-buffer",
 	"name": "Click Before Frames",
 	"developer": "BASU",
@@ -76,6 +76,16 @@
 			"type": "title",
 			"name": "Shortcuts",
 			"description": "Menu and diagnostic export shortcuts. Compatibility bindings below are normally left empty."
+		},
+		"bind-toggle": {
+			"type": "keybind",
+			"name": "Key: killswitch (all assistance on/off)",
+			"description": "Turns the whole mod off or back on: buffer, Wide, Rescue and Straight-fly guard. When off, every click goes straight to the game. Shows Assist OFF / Assist ON and stays that way until you press it again. Default key: 8.",
+			"category": "gameplay",
+			"default": [
+				"Eight"
+			],
+			"allow-in-text-inputs": true
 		},
 		"bind-stage": {
 			"type": "keybind",

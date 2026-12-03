@@ -1,3 +1,12 @@
+# v3.7.5
+
+- Killswitch key (default 8): turns the whole mod off or back on (buffer, Wide, Rescue, Straight-fly guard). Off means every click goes straight to the game. Shows Assist OFF / Assist ON and stays that way until you press it again.
+- Spam and headhitters:
+  - Rescue only treats a press as your late copy of its auto jump while that jump is still in the air. A press after you've landed is your next jump (it used to be swallowed when it came within Maximum input delay).
+  - A press Rescue matched that you keep holding through the landing jumps again, like a held key in normal GD, when that jump is verified safe.
+  - A click waiting behind one that was held back gets its lateness limit from its turn, not from your press, so it waits for the landing instead of firing mid-air where a tap does nothing.
+  - While you click faster than about 5 times a second, early clicks get the earliest verified timing (as in v3.6.8). The middle-of-window timing from v3.7.4 stays for slower, isolated jumps like column gaps.
+
 # v3.7.4
 
 - Narrow jumps (column-to-column gaps, jumping between two spikes): an early click now goes to the middle of the verified timings (up to 2 ticks later) instead of the first one. The first verified timing is the jump that only just reaches the next column or only just clears the spike, so one tick of forecast error, or a moving block slightly off, killed you there. A click that's already safe still goes through untouched.

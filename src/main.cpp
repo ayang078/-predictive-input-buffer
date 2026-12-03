@@ -305,6 +305,7 @@ namespace {
         // v6 port (v3.6.x): Wide forecasts
         int landingGoal = -1;        // a cube landing only ends a forecast early from this tick on
         int leftGroundTick = -1;     // v3.7.4: first tick of the last run with the ghost off the ground
+        bool killed = false;         // v3.7.5 killswitch: the whole mod hands your input straight to the game
         bool simDeadlineOn = false;  // stop a forecast mid-run at simDeadline
         bool simAborted = false;
         bool clickExpired = false;   // a forecast of this click ran out of time
@@ -13003,8 +13004,8 @@ class $modify(BufPlayLayer, PlayLayer) {
             auto binds = mod->getSettingValue<std::vector<Keybind>>(key);
             return binds.empty() ? std::string("-") : binds.front().toString();
         };
-        auto hintText = fmt::format("{} stage  {} menu  {} copy log  {} console  {} path  {} forget", keyName("bind-stage"),
-            keyName("bind-menu"), keyName("bind-export"), keyName("bind-console"), keyName("bind-path"), keyName("bind-forget"));
+        auto hintText = fmt::format("{} on/off  {} stage  {} menu  {} copy log  {} console  {} path  {} forget", keyName("bind-toggle"),
+            keyName("bind-stage"), keyName("bind-menu"), keyName("bind-export"), keyName("bind-console"), keyName("bind-path"), keyName("bind-forget"));
         auto* hint = CCLabelBMFont::create(hintText.c_str(), "chatFont.fnt");
         hint->setScale(0.45f);
         hint->setColor({ 160, 190, 255 });
@@ -13389,7 +13390,7 @@ class $modify(BufPlayerObject, PlayerObject) {
             if (autoplay.active) {
                 autoplayTick(layer, this);
             }
-            else if (buf.enabled) {
+            else if (buf.enabled && !buf.killed) {
                 if (!wide::step(layer)) {
                     deliverPending(layer, this);
                 }
@@ -13551,7 +13552,38 @@ class $modify(BufPlayerObject, PlayerObject) {
 // v2.81: Geode keybinds (mod settings or Geode's keybinds popup; work without F keys too).
 // Only act inside a level.
 namespace {
+    // v3.7.5 killswitch: all assistance off (your input goes straight to the game) or back on.
+    // Remembered until you press it again.
+    void toggleKill() {
+        buf.killed = !buf.killed;
+        Mod::get()->setSavedValue<bool>("killed", buf.killed);
+        auto* layer = GameManager::get()->m_playLayer;
+        if (buf.killed) {
+            bool physical = wide::st.physical;
+            resetPending();
+            wideForget();
+            if (layer && buf.appliedInput != physical) {
+                buf.isPlayer1 = true;
+                sendButton(layer, physical);  // the game gets exactly what you're holding
+            }
+            buf.realInput = buf.appliedInput = physical;
+        }
+        say("killswitch: assistance {}", buf.killed ? "OFF" : "ON");
+        if (buf.hintLabel && layer) {
+            buf.hintLabel->setString(buf.killed ? "Assist OFF" : "Assist ON");
+            buf.hintLabel->stopAllActions();
+            buf.hintLabel->setOpacity(230);
+            buf.hintLabel->setScale(0.5f);
+            buf.hintLabel->runAction(CCSequence::create(CCEaseBackOut::create(CCScaleTo::create(0.12f, 0.6f)), CCDelayTime::create(0.8f),
+                CCFadeOut::create(0.4f), nullptr));
+        }
+    }
+
     void keyAction(int action) {
+        if (action == 6) {
+            toggleKill();  // works anywhere, not only in a level
+            return;
+        }
         auto* layer = GameManager::get()->m_playLayer;
         if (!layer) {
             return;
@@ -13591,8 +13623,8 @@ namespace {
     }
 
     void setupKeybinds() {
-        char const* binds[] = { "bind-stage", "bind-menu", "bind-export", "bind-console", "bind-path", "bind-forget" };
-        for (int i = 0; i < 6; ++i) {
+        char const* binds[] = { "bind-stage", "bind-menu", "bind-export", "bind-console", "bind-path", "bind-forget", "bind-toggle" };
+        for (int i = 0; i < 7; ++i) {
             listenForKeybindSettingPresses(binds[i], [i](Keybind const&, bool down, bool repeat, double) {
                 if (down && !repeat) {
                     keyAction(i);
@@ -13880,6 +13912,7 @@ namespace {
 
 $on_mod(Loaded) {
     CBF_STEP("loaded: keybinds");
+    buf.killed = Mod::get()->getSavedValue<bool>("killed", false);  // v3.7.5 killswitch
     setupKeybinds();
     online::start();
     account::refresh();  // test 92: is this game linked (autoplay and updates need it)
@@ -14217,6 +14250,14 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
     }
 
     void handleButton(bool down, int button, bool isPlayer1) {
+        // v3.7.5 killswitch: every click goes straight to the game
+        if (buf.killed && !buf.simulating && !buf.injecting) {
+            if (button == 1 && isPlayer1) {
+                buf.realInput = buf.appliedInput = down;
+            }
+            GJBaseGameLayer::handleButton(down, button, isPlayer1);
+            return;
+        }
         // v3.0: while autoplay plays, your own clicks don't reach the game (Take Over: they do,
         // and the bot steps back for a moment after each one)
         if (autoplay.active && !buf.simulating && !buf.injecting) {

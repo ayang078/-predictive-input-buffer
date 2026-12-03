@@ -95,6 +95,7 @@ void expect(const char* what, std::string const& got, std::string const& want) {
 PlayerObject player, ghost;
 GJGameLevel level;
 PlayLayer layer;
+std::function<void(int)> onTick;  // per-tick scenery (on/off the ground)
 
 void fresh() {
     wideForget();
@@ -102,6 +103,7 @@ void fresh() {
     trace.clear();
     buf.appliedInput = buf.realInput = false;
     player = PlayerObject{};
+    onTick = nullptr;
 }
 void press(int now) {
     tickCount = now;
@@ -116,6 +118,7 @@ void run(int from, int to) {
     for (int t = from; t <= to; ++t) {
         tickCount = t;
         offset = 0;  // inside the tick: forecast tick 0 is this tick
+        if (onTick) onTick(t);
         wide::step(&layer);
     }
 }
@@ -221,6 +224,7 @@ int main() {
     press(4990);   // arms rescue (safe now -> passes)
     lift(4991);
     trace.clear();
+    onTick = [](int t) { player.m_isOnGround = t < 5003 || t >= 5020; };  // the auto jump is in the air 5003-5019
     run(4992, 5001);
     expect("still verified 2 ticks later: waits (your click can still come)", trace, "");
     run(5002, 5010);
@@ -282,6 +286,68 @@ int main() {
     trace.clear();
     run(4990, 5030);
     expect("spike on flat ground, 2 ways through: 1 tick before the end of the last one", trace.substr(0, 24), "PRESS@5024 RELEASE@5025 ");
+    buf.autoNormalRuns = false;
+
+    puts("Spam (v3.7.5): a click waiting behind a held-back one counts from its turn");
+    fresh();
+    rule = [](int at, int, bool, int delay) {
+        if (at < 0) return 400;
+        if (at == 8010) return -1;                  // the first click's only safe tick
+        if (at >= 8025 && at <= 8030) return -1;    // the second: after the first hop lands
+        return delay + 3;                           // a tap mid-air does nothing: crash
+    };
+    press(8000);
+    lift(8002);
+    press(8004);
+    lift(8005);
+    run(8006, 8040);
+    expect("second click waits for the landing (was: fired mid-air at 8021)", trace, "PRESS@8010 RELEASE@8012 PRESS@8025 RELEASE@8026 ");
+
+    puts("Spam (v3.7.5): fast clicks get the earliest verified tick, slow ones the middle");
+    fresh();
+    rule = [](int at, int, bool, int delay) {
+        if (at < 0) return 400;
+        bool w1 = at >= 9010 && at <= 9014, w2 = at >= 9040 && at <= 9044;
+        return (w1 || w2) ? -1 : delay + 3;
+    };
+    press(9000);
+    lift(9001);
+    run(9002, 9029);
+    press(9030);    // 30 ticks after the last click: spam
+    lift(9031);
+    run(9032, 9050);
+    expect("isolated click centered, spam click earliest", trace, "PRESS@9012 RELEASE@9013 PRESS@9040 RELEASE@9041 ");
+
+    puts("Rescue (v3.7.5): your press after landing is your next jump, not the late copy");
+    fresh();
+    buf.autoNormalRuns = true;
+    press(4980);
+    lift(4981);
+    rule = [](int at, int, bool, int delay) {
+        if (at < 0) return (tickCount < 5004 ? 5005 : 5030) - tickCount - offset;
+        return (at <= 5003 || at >= 5012) ? -1 : delay + 3;
+    };
+    onTick = [](int t) { player.m_isOnGround = t < 5003 || t >= 5011; };  // auto jump in the air 5003-5010
+    trace.clear();
+    run(4990, 5011);
+    press(5012);
+    expect("auto jump, then your landed press goes through (was: swallowed)", trace, "PRESS@5002 RELEASE@5003 PASS@5012 ");
+
+    puts("Rescue (v3.7.5): a matched press held through the landing jumps again when safe");
+    fresh();
+    buf.autoNormalRuns = true;
+    press(4980);
+    lift(4981);
+    rule = [](int at, int, bool, int delay) {
+        if (at < 0) return (tickCount < 5004 ? 5005 : 5030) - tickCount - offset;
+        return (at <= 5003 || at >= 5011) ? -1 : delay + 3;
+    };
+    onTick = [](int t) { player.m_isOnGround = t < 5003 || t >= 5011; };
+    trace.clear();
+    run(4990, 5003);
+    press(5004);    // late copy of the auto jump, in the air: absorbed, still held
+    run(5005, 5014);
+    expect("absorbed in the air, then the held key re-jumps on landing", trace, "PRESS@5002 RELEASE@5003 PRESS@5011 ");
     buf.autoNormalRuns = false;
 
     puts("Straight-fly guard (1 = lets go)");
