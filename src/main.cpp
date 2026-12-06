@@ -94,7 +94,7 @@ inline bool landingDone(int groundTicks, int tick, int goal, int groundNeeded) {
 
 namespace cbfprofile {
     inline int64_t delayTicks() {
-        return std::clamp<int64_t>(geode::Mod::get()->getSettingValue<int64_t>("delay-ticks"), 0, 32);
+        return std::clamp<int64_t>(geode::Mod::get()->getSettingValue<int64_t>("delay-ticks"), 0, 48);  // v4.2: up to 12f
     }
     inline int64_t lookahead() {
         return std::clamp<int64_t>(geode::Mod::get()->getSettingValue<int64_t>("lookahead-ticks"), 30, 180);
@@ -220,10 +220,14 @@ namespace {
         { true, 16, 8, false },
         { true, 24, 12, false },
         { true, 32, 16, false },
+        { true, 40, 16, false },  // v4.2: 10f (wave stays at 4f)
+        { true, 48, 16, false },  // v4.2: 12f
         { true, 0, 0, true },
         { false, 0, 0, false },
     };
     constexpr int STAGE_COUNT = sizeof(STAGES) / sizeof(STAGES[0]);
+    constexpr int STAGE_CUSTOM = STAGE_COUNT - 2;
+    constexpr int STAGE_PRESETS = STAGE_COUNT - 2;  // the fixed presets come first
 
     struct QueuedInput {
         int ticksLeft;
@@ -313,6 +317,12 @@ namespace {
         bool manualWaveExitedBounds = false;
         // v6 port (v3.6.x): Wide forecasts
         int landingGoal = -1;        // a cube landing only ends a forecast early from this tick on
+        // v4.2 plan ahead (cube / ball / orbs, never wave or ship)
+        bool planAhead = true;       // the setting
+        bool planNow = false;        // on for the click being decided
+        int landedAt = -1;           // ticks after the input the last run's jump came down (-1: it didn't)
+        int landFrom = -1;           // a follow-up tap's run: landings before this tick don't count
+        bool guideOn = false;        // v4.2 macro guide: the setting
         int leftGroundTick = -1;     // v3.7.4: first tick of the last run with the ghost off the ground
         bool killed = false;         // v3.7.5 killswitch: the whole mod hands your input straight to the game
         // v3.7.6 forecast extras (set by Wide / Straight-fly checks, read after simulate)
@@ -466,6 +476,7 @@ namespace {
     } buf;
 
     std::string stageText();
+    std::string guideStatus();  // v4.2 macro guide
     void forgetMoveTriggers();
 
     // v2.23 unlocked FPS: GD runs round(max(1, frameTime * 240)) physics steps per frame,
@@ -883,6 +894,8 @@ namespace {
         buf.wideEnabled = cbfSetting<bool>("wide-window");
         buf.wideWindowMs = static_cast<int>(std::clamp<int64_t>(cbfSetting<int64_t>("wide-window-ms"), 100, 1000));
         buf.shipGuard = cbfSetting<bool>("ship-release-help");
+        buf.planAhead = cbfSetting<bool>("plan-ahead");  // v4.2
+        buf.guideOn = cbfSetting<bool>("macro-guide");    // v4.2
         buf.waveV46 = cbfSetting<bool>("wave-v46");
         buf.waveMargin = cbfSetting<bool>("wave-safety-margin");
         buf.orbWindow = static_cast<int>(cbfSetting<int64_t>("orb-align-ticks"));
@@ -909,8 +922,8 @@ namespace {
         // shown is the one matching it (the menu's stage buttons set Maximum input delay)
         {
             int64_t d = cbfprofile::delayTicks();
-            buf.stage = d > 0 ? 6 : 7;
-            for (int i = 0; i < 6; ++i) {
+            buf.stage = d > 0 ? STAGE_CUSTOM : STAGE_COUNT - 1;
+            for (int i = 0; i < STAGE_PRESETS; ++i) {
                 if (STAGES[i].ticksAll == d) {
                     buf.stage = i;
                     break;
@@ -1039,6 +1052,7 @@ namespace {
         text += fmt::format("wide {} ({} ms){} | straight-fly guard {} | rescue {} | killswitch {}\n", buf.wideEnabled ? "on" : "OFF",
             buf.wideWindowMs, (layer && layer->m_level && layer->m_level->m_twoPlayerMode) ? " (2-player level: not used)" : "",
             buf.shipGuard ? "on" : "off", buf.autoNormalRuns ? "on" : "off", buf.killed ? "OFF (all assistance off)" : "ready");
+        text += fmt::format("plan ahead {} | macro guide: {}\n", buf.planAhead ? "on" : "off", guideStatus());  // v4.2
         text += fmt::format("auto-release: wave {} robot {} dash {} | auto-click {} | normal runs {} window {} | movers: avoid {} predict {}\n",
             buf.autoRelease, buf.robotAutoRelease, buf.dashAutoRelease, buf.autoClick, buf.autoNormalRuns, buf.autoWindow, buf.avoidMovers,
             buf.predictMovers);
@@ -2911,6 +2925,7 @@ namespace {
         buf.simExtra = 0;
         buf.switchTick = -1;
         buf.turnTick = -1;
+        buf.landedAt = -1;
         buf.simulating = true;
         markLevelNodes(layer);
         buf.ghostDied = false;
@@ -3176,11 +3191,27 @@ namespace {
             }
             // v2.79: after a portal changed the ghost's mode, only surviving the look-ahead counts
             // (the cube's "landed = safe" rule doesn't fit the new mode)
-            if ((flying && !ufoRun) || buf.ghostSwitched || buf.fullHorizon) {
+            if ((flying && !ufoRun) || buf.ghostSwitched) {
+                continue;
+            }
+            if (buf.landFrom >= 0 && tick < buf.landFrom) {
+                // v4.2 plan ahead: a follow-up tap's run, only the tap's own jump can end it
+                airTicks = 0;
+                groundTicks = 0;
                 continue;
             }
 
             bool grounded = buf.ghost1->m_isOnGround && (!second || buf.ghost2->m_isOnGround);
+            if (buf.fullHorizon) {
+                // only surviving the look-ahead counts; v4.2: it notes where the jump first came down
+                if (!grounded) {
+                    ++airTicks;
+                }
+                else if (airTicks >= st(ballRun ? 2 : 6) && buf.landedAt < 0) {
+                    buf.landedAt = survived;
+                }
+                continue;
+            }
             if (grounded && airTicks > 0 && buf.captureKiller) {
                 buf.baseTouchedDown = true;
             }
@@ -3196,6 +3227,7 @@ namespace {
             if (spiderRun) {
                 if (++groundTicks >= st(SPIDER_LAND)) {
                     safe = true;
+                    buf.landedAt = survived;
                     break;
                 }
                 continue;
@@ -3210,6 +3242,7 @@ namespace {
             }
             if (landingDone(groundTicks, tick, buf.landingGoal, st(ballRun ? 8 : 2))) {
                 safe = true;
+                buf.landedAt = survived;
                 break;
             }
             ++groundTicks;
@@ -3297,6 +3330,7 @@ namespace {
         if (buf.manualWaveExitedBounds || !buf.tryBothOrbs || !buf.smart || !buf.touchedOrb || first >= stopAt || clickOverTime()) {
             return first;
         }
+        int landed = buf.landedAt;  // v4.2: where the run that counts came down
         SimEnd firstEnd = *end;
         buf.orbClick = !buf.assumeOrbs;
         int second = simulate(layer, p1, p2, dual, delay, down, horizon, releaseAfter, stopAt, end);
@@ -3304,11 +3338,18 @@ namespace {
         if (firstEnd != SimEnd::StopSearch) {
             *end = SimEnd::Ok;
         }
-        if (buf.manualWaveExitedBounds) return first;
+        if (buf.manualWaveExitedBounds) {
+            buf.landedAt = landed;
+            return first;
+        }
         int best = std::max(first, second);
+        if (second > first) {
+            landed = buf.landedAt;
+        }
         // v2.26: some orbs only work when clicked at a specific moment inside them (levels
         // like Orbit). The ghost's orb clicks are also tried 3 and 6 ticks into the orb.
-        if (buf.orbTiming && best < stopAt && !clickOverTime()) {
+        // v4.2: plan ahead does this too: you won't hit every later orb on its first tick
+        if ((buf.orbTiming || buf.planNow) && best < stopAt && !clickOverTime()) {
             for (int late : { 3, 6 }) {
                 buf.orbClick = true;
                 buf.orbClickDelay = st(late);
@@ -3316,13 +3357,20 @@ namespace {
                 int ret = simulate(layer, p1, p2, dual, delay, down, horizon, releaseAfter, stopAt, &lateEnd);
                 buf.orbClickDelay = 0;
                 buf.orbClick = buf.assumeOrbs;
-                if (buf.manualWaveExitedBounds) return best;
+                if (buf.manualWaveExitedBounds) {
+                    buf.landedAt = landed;
+                    return best;
+                }
+                if (ret > best) {
+                    landed = buf.landedAt;
+                }
                 best = std::max(best, ret);
                 if (best >= stopAt || clickOverTime()) {
                     break;
                 }
             }
         }
+        buf.landedAt = landed;
         return best;
     }
 
@@ -3431,7 +3479,7 @@ namespace {
 
     int nextClickAt(PlayLayer* layer, PlayerObject* p1, PlayerObject* p2, bool dual, int delay, bool down, int horizon, int releaseAfter,
         int ret) {
-        if (!buf.nextClick || ret >= horizon || ret < st(NEXT_CLICK_MIN + 8)) {
+        if (!(buf.nextClick || buf.planNow) || ret >= horizon || ret < st(NEXT_CLICK_MIN + 8)) {
             return -1;
         }
         int length = std::min(horizon, ret + st(40));
@@ -3449,6 +3497,92 @@ namespace {
             }
         }
         return -1;
+    }
+
+    // v4.2 plan ahead: a jump that lands is only fine if what comes after it can still be made.
+    // From the landing the run goes on without clicking; if it then crashes soon, one more tap is
+    // tried at a few times before that crash, and the tap's own jump has to land too.
+    // 1 = fine (nothing in the way soon, or a tap gets past it), 0 = a dead end (no tap does),
+    // -1 = not checked (no landing, out of time, a portal or a mode change on the way).
+    constexpr int FOLLOW_LEN = 70;     // how far past the landing the free run goes
+    constexpr int FOLLOW_ROOMY = 40;   // a crash this long after the landing leaves time to react
+    constexpr int FOLLOW_TAPS[] = { 8, 12, 5, 16, 22, 30, 3 };  // a tap this many ticks before the crash
+
+    int followUp(PlayLayer* layer, PlayerObject* p1, PlayerObject* p2, bool dual, int delay, bool down, int releaseAfter,
+        int landedAt, bool ball, int* tapAt = nullptr) {
+        if (landedAt < 0 || clickMs() > buf.budgetMs * 0.75) {
+            return -1;
+        }
+        int length = landedAt + st(FOLLOW_LEN);
+        SimEnd e;
+        buf.orbClick = buf.assumeOrbs;
+        bool wasFull = buf.fullHorizon;
+        buf.fullHorizon = true;
+        int free = simulate(layer, p1, p2, dual, delay, down, length, releaseAfter, length, &e);
+        buf.fullHorizon = wasFull;
+        if (free >= length || buf.lastRunSwitched || e == SimEnd::StopSearch) {
+            return 1;
+        }
+        if (free <= landedAt) {
+            return -1;  // didn't come down the same way: not something to judge
+        }
+        if (free - landedAt >= st(FOLLOW_ROOMY)) {
+            return 1;
+        }
+        int hold = std::max(0, releaseAfter);
+        for (int m : FOLLOW_TAPS) {
+            int at = free - st(m);
+            // the tap is pressed one tick after `at`: from the landing on (a cube may press up to
+            // 4 ticks early and hold into the landing), and after this click's own release
+            if (at < landedAt - st(ball ? 1 : 4) || at <= hold + 1) {
+                continue;
+            }
+            if (clickOverTime()) {
+                return -1;
+            }
+            int len = std::min(free + st(60), at + st(100));
+            buf.retapAt = at;
+            buf.landFrom = delay + at + 1;
+            SimEnd te;
+            int r = simulate(layer, p1, p2, dual, delay, down, len, releaseAfter, len, &te);
+            buf.retapAt = -1;
+            buf.landFrom = -1;
+            if (r >= len) {
+                if (tapAt) {
+                    *tapAt = at;
+                }
+                return 1;
+            }
+        }
+        return 0;
+    }
+
+    // v4.2 plan ahead: the smallest delay from `from` on whose jump lands and leaves a next click.
+    // 0 = none (or out of time).
+    int planSearch(PlayLayer* layer, PlayerObject* p1, PlayerObject* p2, bool dual, bool down, int horizon, int releaseAfter,
+        int from, int maxDelay, bool ball, int* landed) {
+        for (int k = from; k <= maxDelay; ++k) {
+            if (clickOverTime()) {
+                return 0;
+            }
+            SimEnd e;
+            int ret = simulateOrbs(layer, p1, p2, dual, k, down, horizon, releaseAfter, horizon, &e);
+            if (e == SimEnd::StopSearch) {
+                return 0;
+            }
+            if (ret < horizon || buf.landedAt < 0) {
+                continue;
+            }
+            int f = followUp(layer, p1, p2, dual, k, down, releaseAfter, buf.landedAt, ball);
+            if (f < 0) {
+                return 0;
+            }
+            if (f > 0) {
+                *landed = ret;
+                return k;
+            }
+        }
+        return 0;
     }
 
     // v2.6 orb alignment: a press made a little before reaching an orb would be wasted
@@ -3489,14 +3623,14 @@ namespace {
                     *used = buf.orbUsedTick >= 0;
                 }
                 best = std::max(best, ret);
-                if (ret >= horizon || buf.orbUsedTick < 0 || !buf.laterOrbTouched || !buf.orbTiming || end == SimEnd::StopSearch) {
+                if (ret >= horizon || buf.orbUsedTick < 0 || !buf.laterOrbTouched || !(buf.orbTiming || buf.planNow) || end == SimEnd::StopSearch) {
                     break;
                 }
             }
             return best;
         };
         auto robustAt = [&](int k) {
-            if (!buf.robustSaves) {
+            if (!(buf.robustSaves || buf.planNow)) {
                 return true;
             }
             float shift = std::max(0.3f, 0.5f * (311.58f / 240.f) * (std::abs(p1->m_playerSpeed) / 0.9f));
@@ -3539,7 +3673,7 @@ namespace {
 
         bool nowUsed;
         int now = tryAt(0, &nowUsed);
-        if (nowUsed && (now >= horizon || !buf.orbTiming)) {
+        if (nowUsed && (now >= horizon || !(buf.orbTiming || buf.planNow))) {
             return 0;  // pressing now uses the orb and is safe: nothing to fix
         }
         // every tick from just before the orb to the last tick inside it
@@ -4505,6 +4639,10 @@ namespace {
         return text;
     }
 
+    // v4.2 macro guide (defined with the macro reader)
+    void guideLoad(PlayLayer* layer, bool force);
+    int guideDelay(PlayLayer* layer, PlayerObject* p1, bool down, int maxDelay);
+
     bool intercept(GJBaseGameLayer* self, bool down, bool isPlayer1) {
         ClickTimer timer;
         clickBudget();
@@ -4521,6 +4659,7 @@ namespace {
         struct SearchFromReset {
             ~SearchFromReset() {
                 searchFrom = 1;
+                buf.planNow = false;
             }
         } searchFromReset;
         if (!resuming) {
@@ -4608,6 +4747,8 @@ namespace {
         bool p1Wave = p1->m_isDart;
         bool anyWave = p1Wave || (p2 && p2->m_isDart);
         bool mini = (p1Wave && p1->m_vehicleSize < 1.f) || (p2 && p2->m_isDart && p2->m_vehicleSize < 1.f);
+        // v4.2 plan ahead: cube, ball, UFO, robot, spider and swing clicks (wave and ship stay as they were)
+        buf.planNow = buf.planAhead && !anyWave && !anyShip;
 
         // Wave spam: don't fight fast inputs. Counted for every input, including ones made
         // while a delayed input is waiting (v2.5.1 skipped those, so a spam that started
@@ -4749,6 +4890,9 @@ namespace {
             releaseAfter = anyRobot ? robotHold.pick(-1, 50) : holdEstimate();
         }
 
+        // v4.2 macro guide: the bot's next input of this kind, if it's up to the max delay away
+        int guideK = (buf.guideOn && !resuming && !twoPlayer && !anyShip) ? guideDelay(layer, p1, down, maxDelay) : -1;
+
         // On the ground a press is a jump; only move it onto an orb if the setting says so.
         bool grounded = p1->m_isOnGround && (!p2 || p2->m_isOnGround);
         if (buf.explain && down && grounded && !buf.orbAlignGround && !anyWave && !anyShip && buf.orbAlign && buf.smart && !resuming) {
@@ -4765,7 +4909,7 @@ namespace {
                     buf.firstOrbTick);
             }
         }
-        if (down && !anyWave && !anyShip && buf.orbAlign && buf.smart && (!grounded || buf.orbAlignGround) && !resuming) {
+        if (down && !anyWave && !anyShip && buf.orbAlign && buf.smart && (!grounded || buf.orbAlignGround) && !resuming && guideK <= 0) {
             int orbLanded = 0;
             int k = memorySaysSkip(sliceOf(p1)) ? 0 : alignOrb(layer, p1, p2, dual, horizon, releaseAfter, memoryDelay(sliceOf(p1)), maxDelay, &orbLanded);
             if (k > 0 && (buf.clickExpired || std::chrono::steady_clock::now() > buf.simDeadline)) {
@@ -4816,6 +4960,7 @@ namespace {
                                  : simulateOrbs(layer, p1, p2, dual, 0, down, horizon, releaseAfter, horizon, &end);
         int baseHold = robotUsedHold;  // v2.82: the hold that made pressing now safe
         bool baseSwitched = buf.lastRunSwitched;
+        int baseLanded = buf.landedAt;  // v4.2: where pressing now comes down (-1: it doesn't)
         buf.captureKiller = false;
         buf.trackMovers = false;
         // v2.83: through a mode portal the ghost never clicks again, so the new mode's first
@@ -4862,6 +5007,43 @@ namespace {
 
         // v2.36: with CBF, where inside the tick the click landed (0 = on the tick)
         std::string tickTag = midTick > 0.f ? fmt::format(" @{:.2f}", midTick) : std::string();
+
+        // v4.2 macro guide: the bot clicked a little after you. Its tick (or one next to it) is used
+        // when the forecast says it makes it as well as this mode's saves have to.
+        if (guideK > 0 && !buf.train) {
+            bool fullNeed = (down && !anyFlyer && !anyRobot && !anySpider && !anyWave) || robotPress || robotRelease || ufoPress;
+            int gTarget = (fullNeed || base >= horizon) ? horizon : std::min(horizon, base + st(12));
+            for (int k : { guideK, guideK - 1, guideK + 1 }) {
+                if (k < 1 || k > maxDelay || clickOverTime()) {
+                    continue;
+                }
+                SimEnd ge;
+                int ret = cubeStyleWave ? waveScore(layer, p1, p2, dual, k, down, horizon, gTarget, &ge)
+                        : robotPress    ? robotScore(layer, p1, p2, dual, k, horizon, gTarget, &ge)
+                        : spiderPress   ? spiderScore(layer, p1, p2, dual, k, horizon, releaseAfter, gTarget, &ge)
+                        : ufoPress      ? ufoScore(layer, p1, p2, dual, k, horizon, releaseAfter, gTarget, &ge)
+                                        : simulateOrbs(layer, p1, p2, dual, k, down, horizon, releaseAfter, gTarget, &ge);
+                if (ge == SimEnd::StopSearch) {
+                    break;
+                }
+                if (ret >= gTarget) {
+                    if (robotPress) {
+                        releaseAfter = robotUsedHold;
+                    }
+                    noteSave(layer, k);
+                    say("MACRO {}{} +{}t ({:g}f)  bot +{}t{}", down ? "press" : "release", tickTag, k, k * TICK, guideK,
+                        base >= horizon ? "" : fmt::format(", now dies in {}t", base));
+                    decided(layer, p1, p2, dual, k, down, horizon, releaseAfter);
+                    buf.shift = k;
+                    queueInput(k - early, down);
+                    return true;
+                }
+            }
+            if (buf.explain) {
+                say("macro guide: the bot's +{}t doesn't make it in the forecast, the buffer decides", guideK);
+            }
+        }
+
         if (base >= horizon) {
             // v2.43 more time at death spots. This input is only safe if your next input comes
             // in time, and level memory has seen you die here repeatedly: try small delays
@@ -4905,6 +5087,27 @@ namespace {
                     buf.shift = bestK;
                     queueInput(bestK - early, down);
                     return true;
+                }
+            }
+            // v4.2 plan ahead: your jump lands, but right into something no next click gets past
+            // (a headhitter, an orb chain, a spike right after the landing). A timing whose
+            // landing leaves you a next click is used instead; if there's none, the click goes
+            // through as it is.
+            bool cubeLike = down && !anyFlyer && !anyRobot && !anySpider && !anyWave && !anyShip;
+            if (buf.planNow && cubeLike && baseLanded >= 0 && !baseSwitched && !buf.train) {
+                int f = followUp(layer, p1, p2, dual, 0, down, releaseAfter, baseLanded, anyBall);
+                if (f == 0) {
+                    int planLanded = 0;
+                    int k = planSearch(layer, p1, p2, dual, down, horizon, releaseAfter, 1, maxDelay, anyBall, &planLanded);
+                    if (k > 0) {
+                        noteSave(layer, k);
+                        say("PLAN press{} +{}t ({:g}f): now lands where nothing gets past what's next", tickTag, k, k * TICK);
+                        decided(layer, p1, p2, dual, k, down, horizon, releaseAfter);
+                        buf.shift = k;
+                        queueInput(k - early, down);
+                        return true;
+                    }
+                    say("plan: press{} lands into a dead end, no timing up to +{}t gets past it", tickTag, maxDelay);
                 }
             }
             if (buf.explain) {
@@ -5034,6 +5237,24 @@ namespace {
             return false;
         }
 
+        // v4.2 plan ahead: the save's jump has to leave you a next click too. If it lands into a
+        // dead end, a later timing that doesn't is used (if there's none, the save stays).
+        bool planNote = false;
+        if (buf.planNow && groundPress && landed >= horizon && !fromMemory && !buf.train && clickMs() < buf.budgetMs * 0.75) {
+            SimEnd e;
+            int ret = simulateOrbs(layer, p1, p2, dual, saved, down, horizon, releaseAfter, horizon, &e);
+            if (ret >= horizon && buf.landedAt >= 0 &&
+                followUp(layer, p1, p2, dual, saved, down, releaseAfter, buf.landedAt, anyBall) == 0) {
+                int planLanded = 0;
+                int k = planSearch(layer, p1, p2, dual, down, horizon, releaseAfter, saved + 1, maxDelay, anyBall, &planLanded);
+                if (k > 0) {
+                    saved = k;
+                    landed = planLanded;
+                    planNote = true;
+                }
+            }
+        }
+
         // v2.28 robustness check. A save can work in the exact predicted conditions and still
         // fail for real, because a real run is always a hair off (a fraction of a tick, a bit
         // of float error). So the chosen delay must also survive with you starting slightly
@@ -5041,7 +5262,7 @@ namespace {
         // works at the exact spot, the next few delays are tried for one that survives all
         // three; if none does, the original save is kept, so this never makes things worse.
         bool robustNote = false;
-        if (buf.robustSaves && !(anyWave && buf.waveV46)) {
+        if ((buf.robustSaves || buf.planNow) && !(anyWave && buf.waveV46)) {
             int target = needed;
             // half a tick of x movement: normal speed (0.9) covers 311.58 units a second
             float shift = std::max(0.3f, 0.5f * (311.58f / 240.f) * (std::abs(p1->m_playerSpeed) / 0.9f));
@@ -5096,7 +5317,8 @@ namespace {
         noteSave(layer, saved);
         say("SAVED {}{} +{}t ({:g}f)  {}->{}  [max {}]{}{}", down ? "press" : "release", tickTag, saved, saved * TICK, base, landed, maxDelay,
             resuming ? fmt::format("  (search went on {}t)", resumeEntry.elapsed) : std::string(),
-            robustNote ? std::string("  (robust)")
+            planNote ? std::string(robustNote ? "  (plan ahead, robust)" : "  (plan ahead)")
+            : robustNote ? std::string("  (robust)")
             : fromMemory ? std::string("  (memory)")
             : cubeStyleWave && marginUsed ? std::string("  +margin")
             : robotPress ? fmt::format("  hold {}t", robotUsedHold) : std::string());
@@ -5120,7 +5342,7 @@ namespace {
                 mod->setSavedValue<int64_t>("last-delay", cur);
             }
             int64_t ticks = !STAGES[next].enabled ? 0
-                : STAGES[next].custom ? (cur > 0 ? cur : std::clamp<int64_t>(mod->getSavedValue<int64_t>("last-delay", 16), 1, 32))
+                : STAGES[next].custom ? (cur > 0 ? cur : std::clamp<int64_t>(mod->getSavedValue<int64_t>("last-delay", 16), 1, 48))
                 : STAGES[next].ticksAll;
             if (mod->hasSetting("delay-ticks")) {
                 mod->setSettingValue<int64_t>("delay-ticks", ticks);
@@ -5853,6 +6075,167 @@ namespace online {
         // test 69: inputs aren't always in order in the file (a release listed before the one before it)
         std::stable_sort(m.inputs.begin(), m.inputs.end(), [](auto const& a, auto const& b) { return a.first < b.first; });
         return m;
+    }
+
+    // ===== v4.2 macro guide =====
+    // With Macro guide on, a GDR macro of the level (the file picked in the settings, or
+    // <level id>.gdr / .gdr.json in the Macros folder) shows the buffer where the bot clicked. When
+    // the bot's next press (or wave release) comes up to the max delay after yours, your click is
+    // moved onto the bot's tick (or one next to it) if the forecast says that timing makes it.
+    // A click that's late against the bot, or a timing the forecast doesn't trust, is left to the
+    // buffer as usual. Timing comes from the level time, which checkpoints restore; where the
+    // macro has the bot's positions, a guide that doesn't line up with you is not used.
+    struct Guide {
+        int levelId = -1;
+        std::string key;      // what was loaded (level + file)
+        std::string name;     // the file's name
+        bool xd = false;      // xdBot numbers its frames from 1
+        double fps = 240.0;
+        std::vector<std::pair<int, bool>> inputs;  // (frame, down), in order
+        std::vector<std::pair<int, float>> fixes;  // (frame, player 1 x) where the bot recorded it
+        int skipNoted = -1;   // attempt tick a "doesn't line up" line was last logged
+    } guideState;
+
+    std::string guideStatus() {
+        auto const& g = guideState;
+        if (!buf.guideOn) {
+            return "off";
+        }
+        if (g.inputs.empty()) {
+            return g.name.empty() ? std::string("no macro for this level") : g.name;
+        }
+        return fmt::format("{} ({} clicks)", g.name, g.inputs.size());
+    }
+
+    void guideLoad(PlayLayer* layer, bool force) {
+        auto& g = guideState;
+        if (!layer || !layer->m_level) {
+            return;
+        }
+        int lid = layer->m_level->m_levelID.value();
+        std::filesystem::path picked;
+        if (Mod::get()->hasSetting("macro-guide-file")) {
+            picked = toStd(Mod::get()->getSettingValue<asp::fs::Path>("macro-guide-file"));
+        }
+        std::string key = fmt::format("{}|{}|{}", lid, picked.string(), buf.guideOn);
+        if (!force && key == g.key) {
+            return;
+        }
+        g = Guide {};
+        g.key = key;
+        g.levelId = lid;
+        if (!buf.guideOn) {
+            return;
+        }
+        std::vector<std::filesystem::path> tries;
+        std::error_code ec;
+        if (!picked.empty() && std::filesystem::is_regular_file(picked, ec)) {
+            tries.push_back(picked);
+        }
+        if (lid > 0) {
+            for (auto ext : { ".gdr", ".gdr.json", ".json" }) {
+                auto f = macroDir() / fmt::format("{}{}", lid, ext);
+                if (std::filesystem::is_regular_file(f, ec)) {
+                    tries.push_back(f);
+                }
+            }
+        }
+        for (auto const& f : tries) {
+            std::string why;
+            auto m = readMacro(f, why);
+            if (!m) {
+                say("macro guide: {} can't be used ({})", f.filename().string(), why);
+                g.name = f.filename().string() + " (can't be read)";
+                continue;
+            }
+            if (m->levelId > 0 && lid > 0 && m->levelId != lid) {
+                say("macro guide: {} is for level {}, not this one ({})", f.filename().string(), m->levelId, lid);
+                g.name = f.filename().string() + " (another level)";
+                continue;
+            }
+            bool twoPlayer = layer->m_level->m_twoPlayerMode;
+            std::vector<std::pair<int, bool>> all = m->inputs;
+            if (!twoPlayer) {
+                all.insert(all.end(), m->inputs2.begin(), m->inputs2.end());  // both lists are your clicks here
+            }
+            std::stable_sort(all.begin(), all.end(), [](auto const& a, auto const& b) { return a.first < b.first; });
+            all.erase(std::unique(all.begin(), all.end()), all.end());
+            std::string bot = m->bot;
+            std::transform(bot.begin(), bot.end(), bot.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            g.xd = bot.find("xdbot") != std::string::npos;
+            g.fps = m->fps;
+            g.inputs = std::move(all);
+            g.fixes = m->fixes;
+            g.name = f.filename().string();
+            int presses = 0;
+            for (auto const& in : g.inputs) {
+                presses += in.second ? 1 : 0;
+            }
+            say("macro guide: {} ({} presses, {:g} fps{}{})", g.name, presses, g.fps, m->bot.empty() ? "" : ", " + m->bot,
+                g.fixes.empty() ? "" : ", with positions");
+            return;
+        }
+        if (tries.empty()) {
+            say("macro guide: no macro for this level (pick one in the settings, or put {}.gdr in the Macros folder)", lid);
+        }
+    }
+
+    // ticks from now to the bot's next `down` input when it's up to maxDelay away (0 = the bot's
+    // input is now or you're a little late against it), or -1 (no guidance here)
+    int guideDelay(PlayLayer* layer, PlayerObject* p1, bool down, int maxDelay) {
+        auto& g = guideState;
+        if (!buf.guideOn || g.inputs.empty() || !layer || !p1 || layer->m_startPosObject || layer->m_isPlatformer ||
+            !(g.fps > 1.0)) {
+            return -1;
+        }
+        double tps = physicsTps();
+        double done = layer->m_gameState.m_levelTime * tps;  // steps played since the level's start
+        double perFrame = tps / g.fps;
+        double nowFrame = done / perFrame + (g.xd ? 1.0 : 0.0);
+        // where the bot was at this time, if the macro says (else no check)
+        if (!g.fixes.empty()) {
+            auto it = std::lower_bound(g.fixes.begin(), g.fixes.end(), std::pair<int, float> { static_cast<int>(nowFrame), -1e9f });
+            if (it != g.fixes.end() && it != g.fixes.begin()) {
+                auto a = *(it - 1), b = *it;
+                if (b.first - a.first > 0 && b.first - a.first <= static_cast<int>(g.fps)) {
+                    float t = static_cast<float>((nowFrame - a.first) / (b.first - a.first));
+                    float botX = a.second + (b.second - a.second) * std::clamp(t, 0.f, 1.f);
+                    float perTick = std::abs(b.second - a.second) / static_cast<float>((b.first - a.first) * perFrame);
+                    if (std::abs(p1->getPositionX() - botX) > std::max(8.f, perTick * 4.f)) {
+                        if (tickCount - g.skipNoted > st(240)) {
+                            g.skipNoted = tickCount;
+                            say("macro guide: you're {:.0f} units from where the bot was at this time, not used here",
+                                p1->getPositionX() - botX);
+                        }
+                        return -1;
+                    }
+                }
+            }
+        }
+        int late = st(4);  // a bot input this close behind you is the one you're doing, just late
+        int bestK = INT_MIN;
+        int lo = static_cast<int>(nowFrame - (late + 2) / perFrame) - 1;
+        auto it = std::lower_bound(g.inputs.begin(), g.inputs.end(), std::pair<int, bool> { lo, false });
+        for (; it != g.inputs.end(); ++it) {
+            double k = (it->first - nowFrame) * perFrame;
+            if (k > maxDelay + 0.5) {
+                break;
+            }
+            if (it->second != down || k < -late - 0.5) {
+                continue;
+            }
+            int ki = static_cast<int>(std::lround(k));
+            if (bestK == INT_MIN || std::abs(ki) < std::abs(bestK)) {
+                bestK = ki;
+            }
+            if (ki >= 0) {
+                break;  // the first one ahead; anything later is further
+            }
+        }
+        if (bestK == INT_MIN) {
+            return -1;
+        }
+        return std::max(0, bestK);
     }
 
     void fetchOnlineMacro(int levelId);
@@ -10935,8 +11318,9 @@ namespace {
 class BufferMenu : public geode::Popup {
     enum class Page { Buffer, Timing, Tools, Playback };
     static inline BufferMenu* s_open = nullptr;
-    static constexpr float Width = 300.f, Height = 238.f;
-    static constexpr std::array TimingLabels { "0.5f", "1f", "2f", "4f", "6f", "8f", "Off" };
+    static constexpr float Width = 300.f, Height = 300.f;
+    static constexpr float Top = Height - 238.f;  // v4.2: taller window, pages keep their layout from the top
+    static constexpr std::array TimingLabels { "0.5f", "1f", "2f", "4f", "6f", "8f", "10f", "12f", "Off" };
 
     static constexpr int64_t timingTicks(size_t i) {
         return i + 1 == TimingLabels.size() ? 0 : STAGES[i].ticksAll;
@@ -10944,7 +11328,7 @@ class BufferMenu : public geode::Popup {
     Page m_page = Page::Buffer;
     CCNode* m_pageNode = nullptr;
     CCMenu* m_controls = nullptr;
-    std::array<CCLabelBMFont*, 4> m_states{};
+    std::array<CCLabelBMFont*, 6> m_states{};
     std::array<CCLabelBMFont*, TimingLabels.size()> m_presets{};
     CCLabelBMFont* m_delayStatus = nullptr;
 
@@ -10994,15 +11378,16 @@ class BufferMenu : public geode::Popup {
         constexpr float left = 83.f, right = Width - left, half = 127.f, full = 261.f;
         if (page == Page::Buffer) {
             setTitle("Click Before Frames");
-            button("Assistance", { Width / 2, 179 }, full, [] { toggleAssistance(); }, 0);
+            button("Assistance", { Width / 2, 179 + Top }, full, [] { toggleAssistance(); }, 0);
             struct Option { char const* label; char const* key; };
             static constexpr Option options[] = {
                 { "Wide early clicks", "wide-window" }, { "Rescue inputs", "rescue-inputs" },
-                { "Straight-fly guard", "ship-release-help" }
+                { "Straight-fly guard", "ship-release-help" }, { "Plan ahead", "plan-ahead" },
+                { "Macro guide", "macro-guide" }
             };
-            for (int i = 0; i < 3; ++i) {
+            for (int i = 0; i < 5; ++i) {
                 auto key = options[i].key;
-                button(options[i].label, { Width / 2, 145.f - 34.f * i }, full, [key] {
+                button(options[i].label, { Width / 2, 145.f + Top - 34.f * i }, full, [key] {
                     auto* mod = Mod::get();
                     mod->setSettingValue<bool>(key, !mod->getSettingValue<bool>(key));
                 }, i + 1);
@@ -11015,13 +11400,13 @@ class BufferMenu : public geode::Popup {
         }
         if (page == Page::Timing) {
             setTitle("Timing");
-            m_delayStatus = text(m_pageNode, "Active delay", { Width / 2, 188 }, 0.53f, full, { 0.5f, 0.5f });
-            text(m_pageNode, "1f = 4 physics ticks. Wave caps at 4f.", { Width / 2, 166 }, 0.38f, full, { 0.5f, 0.5f });
+            m_delayStatus = text(m_pageNode, "Active delay", { Width / 2, 188 + Top }, 0.53f, full, { 0.5f, 0.5f });
+            text(m_pageNode, "1f = 4 physics ticks. Wave caps at 4f.", { Width / 2, 166 + Top }, 0.38f, full, { 0.5f, 0.5f });
             for (size_t i = 0; i < m_presets.size(); ++i) {
                 auto ticks = timingTicks(i);
                 auto* label = TimingLabels[i];
                 float column = static_cast<float>(i % 4), row = static_cast<float>(i / 4);
-                m_presets[i] = button(label, { 51.f + 66.f * column, 138.f - 35.f * row }, 61.f, [i, ticks] {
+                m_presets[i] = button(label, { 51.f + 66.f * column, 138.f + Top - 35.f * row }, 61.f, [i, ticks] {
                     if (cbfprofile::delayTicks() == ticks) return;
                     buf.stage = ticks == 0 ? STAGE_COUNT - 1 : static_cast<int>(i);
                     cycleStage(0);
@@ -11037,48 +11422,51 @@ class BufferMenu : public geode::Popup {
         auto* layer = GameManager::get()->m_playLayer;
         if (page == Page::Tools) {
             setTitle("Tools");
-            button("Copy log", { left, 170 }, half, [] { exportConsole(); });
-            button("Statistics", { right, 170 }, half, [] {
+            button("Copy log", { left, 170 + Top }, half, [] { exportConsole(); });
+            button("Statistics", { right, 170 + Top }, half, [] {
                 FLAlertLayer::create("Statistics", statsText(), "OK")->show();
             });
             if (layer) {
-                button(buf.panelOpen ? "Hide log" : "Show log", { left, 126 }, half, [this] {
+                button(buf.panelOpen ? "Hide log" : "Show log", { left, 126 + Top }, half, [this] {
                     buf.panelOpen = !buf.panelOpen;
                     refreshPanel();
                     render(Page::Tools);
                 });
-                button("Run check", { right, 126 }, half, [] {
+                button("Run check", { right, 126 + Top }, half, [] {
                     benchPending = true;
                     FLAlertLayer::create("Run check", "Restart from the beginning to check your recorded run. See Statistics for the result.", "OK")->show();
                 });
             }
             button(Mod::get()->getSavedValue<bool>("pause-button", true) ? "Pause icon: On" : "Pause icon: Off",
-                   { left, 80 }, half, [this] {
+                   { left, 80 + Top }, half, [this] {
                 auto* mod = Mod::get();
                 mod->setSavedValue("pause-button", !mod->getSavedValue<bool>("pause-button", true));
                 render(Page::Tools);
             });
-            button("Playback", { right, 80 }, half, [this] {
+            button("Playback", { right, 80 + Top }, half, [this] {
                 account::refresh();
                 render(Page::Playback);
             });
+            // v4.2 macro guide: which macro it uses, and where to pick one
+            button("Pick guide macro", { Width / 2, 98 }, full, [] { geode::openSettingsPopup(Mod::get()); });
+            text(m_pageNode, "Macro guide: " + guideStatus(), { Width / 2, 66 }, 0.36f, full, { 0.5f, 0.5f });
         }
         else {
             setTitle("Playback");
             if (!account::isLinked()) {
                 if (account::linking) {
-                    text(m_pageNode, "Waiting for Discord...", { Width / 2, 174 }, 0.47f, full, { 0.5f, 0.5f });
+                    text(m_pageNode, "Waiting for Discord...", { Width / 2, 174 + Top }, 0.47f, full, { 0.5f, 0.5f });
                 }
                 else {
-                    button("Link with Discord", { Width / 2, 174 }, full, [this] {
+                    button("Link with Discord", { Width / 2, 174 + Top }, full, [this] {
                         account::startLink();
                         render(Page::Playback);
                     });
                 }
-                text(m_pageNode, account::status, { Width / 2, 133 }, 0.42f, full, { 0.5f, 0.5f });
+                text(m_pageNode, account::status, { Width / 2, 133 + Top }, 0.42f, full, { 0.5f, 0.5f });
             }
             else if (layer && !layer->m_isPlatformer) {
-                button(autoplay.active ? "Stop autoplay" : "Start autoplay", { Width / 2, 174 }, full, [this] {
+                button(autoplay.active ? "Stop autoplay" : "Start autoplay", { Width / 2, 174 + Top }, full, [this] {
                     if (autoplay.active) stopAutoplay("");
                     else {
                         std::string why;
@@ -11086,11 +11474,11 @@ class BufferMenu : public geode::Popup {
                     }
                     render(Page::Playback);
                 });
-                button("Choose macro", { left, 132 }, half, [] {
+                button("Choose macro", { left, 132 + Top }, half, [] {
                     if (auto* picker = MacroPicker::create()) picker->show();
                 });
                 button(Mod::get()->getSavedValue<bool>("autoplay-takeover", false) ? "Take over: On" : "Take over: Off",
-                       { right, 132 }, half, [this] {
+                       { right, 132 + Top }, half, [this] {
                     bool value = !Mod::get()->getSavedValue<bool>("autoplay-takeover", false);
                     Mod::get()->setSavedValue("autoplay-takeover", value);
                     if (autoplay.active) {
@@ -11101,9 +11489,9 @@ class BufferMenu : public geode::Popup {
                 });
             }
             else {
-                text(m_pageNode, "Open a classic level to use autoplay.", { Width / 2, 163 }, 0.45f, full, { 0.5f, 0.5f });
+                text(m_pageNode, "Open a classic level to use autoplay.", { Width / 2, 163 + Top }, 0.45f, full, { 0.5f, 0.5f });
             }
-            button("Macros folder", { Width / 2, 80 }, full, [] {
+            button("Macros folder", { Width / 2, 80 + Top }, full, [] {
                 std::error_code ec;
                 std::filesystem::create_directories(macroDir(), ec);
                 if (!ec) file::openFolder(toAsp(macroDir()));
@@ -11154,8 +11542,8 @@ public:
             return;
         }
         if (s_open->m_page != Page::Buffer) return;
-        bool values[] = { assistanceOn(), buf.wideEnabled, buf.autoNormalRuns, buf.shipGuard };
-        for (int i = 0; i < 4; ++i) {
+        bool values[] = { assistanceOn(), buf.wideEnabled, buf.autoNormalRuns, buf.shipGuard, buf.planAhead, buf.guideOn };
+        for (int i = 0; i < 6; ++i) {
             if (auto* state = s_open->m_states[i]) {
                 state->setString(values[i] ? "ON" : "OFF");
                 state->setColor(values[i] ? ccColor3B{ 157, 231, 161 } : ccColor3B{ 205, 205, 205 });
@@ -11422,6 +11810,7 @@ class $modify(BufPlayLayer, PlayLayer) {
         benchBestDirty = false;
         benchBestTicks = benchSavedTicks();
         loadProfile();
+        guideLoad(this, true);  // v4.2 macro guide
         buf.ghost1 = makeGhost(this);
         buf.ghost2 = makeGhost(this);
         buf.ghostLayerBase = buf.ghostLayer->getChildrenCount();
@@ -12081,7 +12470,7 @@ namespace {
             return;
         }
         auto* mod = Mod::get();
-        auto delay = std::clamp<int64_t>(mod->getSavedValue<int64_t>("last-delay", 16), 1, 32);
+        auto delay = std::clamp<int64_t>(mod->getSavedValue<int64_t>("last-delay", 16), 1, 48);
         mod->setSettingValue<int64_t>("delay-ticks", delay);
         if (buf.killed) toggleKill();
     }
@@ -12089,7 +12478,7 @@ namespace {
     void setupAssistanceMenuSettings() {
         static int64_t lastDelay = cbfprofile::delayTicks();
         listenForSettingChanges<int64_t>("delay-ticks", [](int64_t value) {
-            auto delay = std::clamp<int64_t>(value, 0, 32);
+            auto delay = std::clamp<int64_t>(value, 0, 48);
             if (delay == lastDelay) return;
             if (delay == 0 && lastDelay > 0) {
                 Mod::get()->setSavedValue<int64_t>("last-delay", lastDelay);
@@ -12111,12 +12500,20 @@ namespace {
             readSettings();
             refreshAssistanceDisplay();
         });
-        for (auto* key : { "wide-window", "rescue-inputs", "ship-release-help" }) {
+        for (auto* key : { "wide-window", "rescue-inputs", "ship-release-help", "plan-ahead", "macro-guide" }) {
             listenForSettingChanges<bool>(key, [](bool) {
                 readSettings();
+                if (auto* layer = GameManager::get()->m_playLayer; layer && layer == buf.owner) {
+                    guideLoad(layer, false);  // v4.2: the guide (un)loads with its switch
+                }
                 refreshAssistanceDisplay();
             });
         }
+        listenForSettingChanges<asp::fs::Path>("macro-guide-file", [](asp::fs::Path) {
+            if (auto* layer = GameManager::get()->m_playLayer; layer && layer == buf.owner) {
+                guideLoad(layer, true);  // v4.2: a new guide macro picked
+            }
+        });
         for (auto* key : { "lookahead-ticks", "wide-window-ms" }) {
             listenForSettingChanges<int64_t>(key, [](int64_t) { readSettings(); });
         }

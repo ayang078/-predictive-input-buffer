@@ -6,19 +6,19 @@
 		"mac": "2.2091",
 		"ios": "2.2091"
 	},
-	"version": "v4.0.3",
+	"version": "v4.2.0",
 	"id": "basu.input-buffer",
 	"name": "Click Before Frames",
 	"developer": "BASU",
-	"description": "BASU 4.0.3 Legacy: restores the 4.0.0 gameplay code and settings.",
+	"description": "BASU 4.2.0: the 4.0.3 Legacy buffer with Plan ahead (holistic cube, ball and orb timing), 10f / 12f stages and an optional macro guide.",
 	"settings": {
 		"delay-ticks": {
 			"type": "int",
 			"name": "Maximum input delay (ticks)",
 			"default": 16,
 			"min": 0,
-			"max": 32,
-			"description": "0 turns assistance OFF, including Wide and Rescue work. At 240 TPS, 1 tick is 4.17 ms; 16 ticks are 66.7 ms and 32 ticks are 133.3 ms. Controls ordinary input correction and the maximum warning range for the new grounded-cube jump rescue. It is separate from the longer Wide intent lifetime. A larger value permits more timing change and latency; it does not rewind a late click. Safe or uncertain physical clicks still pass immediately. Wave retains its existing cap of 16 ticks. Ship and dual retain physical timing.",
+			"max": 48,
+			"description": "How far an early click can be moved to the moment that works. 0 turns assistance off. At 240 TPS 4 ticks are 1 frame: 16 = 4f, 32 = 8f, 40 = 10f, 48 = 12f. The menu's Timing presets set this. More delay saves earlier clicks but the click can land later than you pressed; it never rewinds a late click. Wave stays capped at 4f.",
 			"control": {
 				"arrows": true,
 				"arrow-step": 1,
@@ -71,6 +71,36 @@
 			"name": "Straight-fly guard (ship)",
 			"default": true,
 			"description": "Single-player ship, tight spots only. When the ship is walled in (switching would run into the other side soon too), it keeps you off the ceiling and floor at the true last moment: only when your input crashes within 24 ticks and one tick later would be too late. Your input steers: holding hugs the ceiling, letting go hugs the floor. With room to correct (open ship parts, big moves) it never touches your input. It gives the ship back once there's room. It only presses for you after you've pressed this attempt, and stays out near portals, in dual and 2-player."
+		},
+		"plan-ahead": {
+			"type": "bool",
+			"name": "Plan ahead",
+			"default": true,
+			"description": "Cube, ball and orb clicks are judged with what comes next in mind: a jump that lands where no next click gets past the following obstacle (headhitters, orb chains) is moved to a timing that leaves you one, saves must work with you half a tick ahead or behind, later orbs in the forecast may be hit a little late like you would, and a click inside an orb that dies is moved to the middle of the orb's safe ticks. Wave and ship are not affected. Off = exactly the 4.0.3 behavior."
+		},
+		"macro-guide": {
+			"type": "bool",
+			"name": "Macro guide",
+			"default": false,
+			"description": "Uses a GDR macro of the level as a reference: when the bot's next click is up to the max delay after yours, your click is moved onto the bot's tick if the forecast says it makes it. Late clicks, or bot timings the forecast doesn't trust, are left to the buffer. Not used from a start position. Experimental."
+		},
+		"macro-guide-file": {
+			"type": "file",
+			"name": "Macro guide file",
+			"default": "",
+			"description": "The macro for Macro guide (.gdr or .gdr.json, GDR format from xdBot and most 2.2 bots; GDR2 isn't read). Leave empty to use <level id>.gdr in the Macros folder. A macro made for another level is not used.",
+			"control": {
+				"dialog": "open",
+				"filters": [
+					{
+						"files": [
+							"*.gdr",
+							"*.json"
+						],
+						"description": "GDR macros"
+					}
+				]
+			}
 		},
 		"shortcuts-title": {
 			"type": "title",

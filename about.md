@@ -1,3 +1,15 @@
+# v4.2.0
+
+Built on 4.0.3 Legacy. Everything new is general (no level-specific rules), and wave and ship play exactly as in 4.0.3.
+
+- **Plan ahead** (on by default, a switch on the menu's first page; off = exactly 4.0.3):
+  - A cube or ball jump that lands only counts if what comes next can still be made: from the landing the forecast goes on without clicking, and if it crashes soon, one more tap is tried at a few times before that crash. A click that lands into a dead end (a headhitter or orb chain where no next click gets through) is moved to a timing that leaves you a next click; if there's none, it goes through untouched. A save is checked the same way.
+  - Saves must also work with you half a tick ahead or behind (robust saves), so an assisted click isn't left on the razor edge of its window.
+  - Orbs: later orbs in the forecast are also tried 3 and 6 ticks in (you won't hit every one on its first tick), and a press already inside an orb that would die is moved to the middle of that orb's safe ticks. After a mode portal, or when nothing is fully safe at an orb, a timing your next click can finish counts.
+- **10f and 12f** timing presets (Maximum input delay up to 48 ticks). Wave stays capped at 4f.
+- **Macro guide** (off by default; experimental): pick a GDR macro of the level in the settings (or put `<level id>.gdr` in the Macros folder). When the bot's next click is up to the max delay after yours, your click is moved onto the bot's tick (or one next to it) if the forecast says it makes it. Clicks that are late against the bot, and bot timings the forecast doesn't trust, are left to the buffer. Timing comes from the level time; where the macro has the bot's positions and you aren't where the bot was, it isn't used. Not used from a start position.
+- The log export shows Plan ahead and which guide macro is loaded. New log lines: `PLAN press +Nt` (a dead end avoided), `SAVED ... (plan ahead)`, `MACRO press +Nt bot +Mt`.
+
 # v4.0.3 Legacy recovery
 
 - Restores all 4.0.0 Legacy gameplay source and settings.
