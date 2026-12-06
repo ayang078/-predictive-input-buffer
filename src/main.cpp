@@ -11260,6 +11260,7 @@ namespace online {
     // hold, and swallows your own click if it still comes. Cube, ball, UFO, robot, spider and
     // swing; not wave / ship (constant control) or while dashing.
     void tryAutoClick(PlayLayer* layer, PlayerObject* p1) {
+        buf.orbGoal = false;  // v4.4: only a click's own forecast stops at the next orb
         if (!buf.autoClick || buf.autoReleased || buf.autoClicked || layer->m_isPlatformer) {
             return;
         }
@@ -11326,6 +11327,7 @@ namespace online {
     // follow, animations, followers) already have a known speed when you click, and the forecast
     // puts them where they'll be instead of where they were
     void scoutMovers(PlayLayer* layer, PlayerObject* p1) {
+        buf.orbGoal = false;  // v4.4: only a click's own forecast stops at the next orb
         if (!buf.observeMovers || !buf.ghost1 || buf.simulating || !p1 || p1->m_isDead || layer->m_isPlatformer ||
             tickCount % st(6) != 0 || tickCount - buf.lastAutoPoll < 2 || !buf.queue.empty()) {
             return;
@@ -13602,7 +13604,10 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
             }
             if (buf.orbGoal && buf.goalTick < 0) {
                 bool mine = std::find(buf.pressRings.begin(), buf.pressRings.end(), ring) != buf.pressRings.end();
-                if (buf.simTick <= buf.goalAfter) {
+                // an orb you're still holding into is used by this click's own hold, so it isn't the next click
+                bool first = player == buf.ghost1;
+                bool holding = (first ? buf.held1 : buf.held2) && !(first ? buf.auto1 : buf.auto2);
+                if (buf.simTick <= buf.goalAfter || holding) {
                     if (!mine) {
                         buf.pressRings.push_back(ring);
                     }
