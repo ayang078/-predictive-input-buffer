@@ -1,0 +1,38 @@
+"""Compile the portable policy tests from this source checkout."""
+from pathlib import Path
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+
+root = Path(__file__).resolve().parents[1]
+source = (root / "src/main.cpp").read_text(encoding="utf-8")
+compiler = os.getenv("CXX", "g++")
+
+
+def extract(pattern):
+    parts = re.findall(pattern, source, re.M | re.S)
+    assert parts, pattern
+    return "\n".join(parts) + "\n"
+
+
+with tempfile.TemporaryDirectory(prefix="basu-legacy-") as tmp:
+    temp = Path(tmp)
+    tests = temp / "tests"
+    shutil.copytree(root / "tests", tests)
+    shutil.copytree(root / "src", temp / "src")
+    (tests / "block.inc").write_text(source[source.index("namespace cbfprofile {"):
+        source.index("using namespace geode::prelude;")], encoding="utf-8")
+    (tests / "landing.inc").write_text(extract(r"^inline bool landing(?:Done|AirReady)\(.*?^}"), encoding="utf-8")
+    (tests / "wave_score.inc").write_text(
+        extract(r"^    enum class SimEnd\b[^\n]+") +
+        extract(r"^    constexpr int WAVE_(?:TURN_MARGINS|MIN_TURN|ESCAPE)\b[^\n]+") +
+        extract(r"^    int waveScore\(.*?^    }"), encoding="utf-8")
+    for case in ("settings_test", "landing_test", "wide_harness", "wave_policy_test"):
+        program = temp / case
+        print(f"-- {case} --", flush=True)
+        subprocess.run([compiler, "-std=c++20", "-O2", "-Wall", "-Wextra",
+            str(tests / f"{case}.cpp"), "-o", str(program)], check=True)
+        subprocess.run([str(program)], check=True)
+print("PASS portable tests; native loading and live Geometry Dash still require validation.")

@@ -6,11 +6,11 @@
 		"mac": "2.2091",
 		"ios": "2.2091"
 	},
-	"version": "v3.7.8",
+	"version": "v4.0.3",
 	"id": "basu.input-buffer",
 	"name": "Click Before Frames",
 	"developer": "BASU",
-	"description": "Trajectory-based input buffer: delays early clicks/releases by up to 8+ frames, with orb, pad and portal-aware prediction. github.com/raresdalas1009/-predictive-input-buffer",
+	"description": "BASU 4.0.3 Legacy: restores the 4.0.0 gameplay code and settings.",
 	"settings": {
 		"delay-ticks": {
 			"type": "int",
@@ -80,7 +80,7 @@
 		"bind-toggle": {
 			"type": "keybind",
 			"name": "Key: killswitch (all assistance on/off)",
-			"description": "Turns the whole mod off or back on: buffer, Wide, Rescue and Straight-fly guard. When off, every click goes straight to the game. No sign on screen; it stays that way until you press it again. Default key: 8.",
+			"description": "Toggle assistance. A small green light in the top-left during play means assistance is off.",
 			"category": "gameplay",
 			"default": [
 				"Eight"
@@ -97,7 +97,7 @@
 		"bind-menu": {
 			"type": "keybind",
 			"name": "Key: open the themed menu",
-			"description": "Open the original themed menu with simplified assistance controls and Log. The gear opens Geode settings and explanations. Default key: 7. Existing custom bindings are retained. No gameplay corner indicators are added.",
+			"description": "Open the compact buffer menu. Default key: 7. Keep Up Arrow assigned to jump in the game.",
 			"category": "gameplay",
 			"default": [
 				"Seven"

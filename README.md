@@ -1,7 +1,38 @@
-# Click Before Frames (Geode)
+# BASU 4.0.3 Legacy (Geode)
 
-## Keys
-6 cycle stage | 7 menu | F8 copy the console log | F9 open/close the in-game console | F10 path view | F11 forget this level's memory
+This recovery release ships the **exact 4.0.0 Legacy gameplay source** and
+the same settings. It removes the later orb, cube, wave and Robot prediction
+experiments. The timing presets, compact menu, Off indicator and 4 ms budget
+are the same as in 4.0.0. The unchanged mod ID keeps your saved settings.
+
+- **7** opens the compact menu. **Timing** has the original presets and
+  a link to fine ticks and lookahead.
+- **8** toggles assistance silently. During live gameplay, a small green
+  light with a dark border in the top-left means assistance is off.
+- **F8** copies the log. With Wide on, an alternate jump channel in a
+  classic single-player section reaches the native handler immediately
+  instead of joining a queue that cannot run. This does not rebind Up Arrow
+  or change true two-player controls.
+- Rapid queued wave edges stay distinct. Delayed wave trials cannot use
+  a verified native corridor boundary as a path into empty space. Free
+  mode and rooms without a known wave portal keep the old forecast.
+- Wide accepts a short cube hop once the ghost really leaves the ground,
+  clears the current hazard, and lands. Rescue only matches a possible
+  duplicate press during its first three ticks, not a later spam input.
+
+### Build and install
+
+Extract this ZIP and run **`Build-Windows.cmd`**. The output is
+**`basu.input-buffer-v4.0.3-legacy.geode`**, for **Windows x64,
+Geometry Dash 2.2091, Geode 6.0.0**. With the game closed, replace your
+existing BASU file in `geode/mods`. Keep one `basu.input-buffer` package
+in that folder. This edition has a lower version number than 4.1.x, so
+replace it manually instead of trying to update over 4.1.x.
+
+For GitHub Actions, select **Build BASU 4.0.3 Legacy for Windows** and
+download **BASU-4.0.3-Legacy-Windows-x64**. Run portable checks with
+`python3 tests/run.py`. See [VALIDATION.md](VALIDATION.md) for live checks.
+
 
 Practice use only; do not use for verified or leaderboard runs.
 

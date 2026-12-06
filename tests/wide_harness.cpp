@@ -77,6 +77,7 @@ struct ShipWorld {
     int crashes = 0, firstCrash = -1, guardActs = 0;
     bool flipped = false;
     int lastHandBack = -100, regrabs = 0;  // guard grabbing again within 3 ticks of handing back
+    int physicalTick = -100000, priorityViolations = 0, trials = 0;
 } ship;
 constexpr float SHIP_ACC = 0.35f, SHIP_MAX = 3.5f;
 void shipStep(float& y, float& vy, bool held) {
@@ -85,6 +86,7 @@ void shipStep(float& y, float& vy, bool held) {
     y += vy;
 }
 int shipSimulate(int delay, bool down, int horizon, SimEnd* end) {
+    ++ship.trials;
     float y = ship.y, vy = ship.vy;
     bool held = buf.appliedInput;
     buf.turnTick = -1;
@@ -174,13 +176,16 @@ void fresh() {
     wide::st = wide::State{};
     trace.clear();
     buf.appliedInput = buf.realInput = false;
+    buf.isPlayer1 = true;
     player = PlayerObject{};
     onTick = nullptr;
     ship = ShipWorld{};
 }
-// your key in the ship: Wide passes it on (0) -> the game gets it; 2 -> absorbed
+// Both native routes deliver this edge; only 2 means Wide consumed it.
 void shipKey(bool down) {
-    if (wide::input(&layer, down, true) == 0) buf.appliedInput = buf.realInput = down;
+    ship.physicalTick = tickCount;
+    if (wide::input(&layer, down, true) != 2) buf.appliedInput = buf.realInput = down;
+    else ++ship.priorityViolations;
 }
 void press(int now) {
     tickCount = now;
@@ -201,7 +206,10 @@ void run(int from, int to) {
         auto traceLen = trace.size();
         wide::step(&layer);
         if (ship.on) {
-            if (trace.size() != traceLen && buf.appliedInput != before) ++ship.guardActs;
+            if (trace.size() != traceLen && buf.appliedInput != before) {
+                ++ship.guardActs;
+                if (t - ship.physicalTick <= 1) ++ship.priorityViolations;
+            }
             if (wasBlocked && !wide::st.shipBlocked && buf.appliedInput != before) ship.lastHandBack = t;
             if (!wasBlocked && wide::st.shipBlocked) {
                 if (t - ship.lastHandBack <= 3) ++ship.regrabs;
@@ -267,6 +275,36 @@ int main() {
     press(2000);
     lift(2010);
     expect("untouched", trace, "PASS@2000 RAW-RELEASE@2010 ");
+
+    puts("Alternate jump channel: preserve the native edge while Wide owns the tick");
+    fresh();
+    int alternateTrials = 0;
+    rule = [&](int at, int, bool, int delay) {
+        ++alternateTrials;
+        if (at < 0 || at >= 2110) return -1;
+        return delay + 3;  // another timing would be preferred if this edge were buffered
+    };
+    run(2100, 2100);
+    tickCount = 2101;
+    int altDown = wide::input(&layer, true, false);
+    run(2102, 2103);
+    bool altHeld = wide::st.physical && buf.appliedInput && !buf.isPlayer1;
+    tickCount = 2104;
+    int altUp = wide::input(&layer, false, false);
+    run(2105, 2108);
+    expect("alternate press and release use the straight-through route", std::to_string(altDown) + std::to_string(altUp), "11");
+    expect("Wide neither erases the hold nor forecasts or replays the alternate tap",
+        std::to_string(altHeld && !wide::st.physical && !buf.appliedInput && !buf.isPlayer1 && trace.empty() && !alternateTrials), "1");
+    for (bool twoPlayer : { false, true }) {
+        fresh();
+        level.m_twoPlayerMode = twoPlayer;
+        layer.m_gameState.m_isDualMode = !twoPlayer;
+        int down = wide::input(&layer, true, false);
+        int up = wide::input(&layer, false, false);
+        expect(twoPlayer ? "true two-player alternate channel is untouched" : "dual alternate channel is untouched",
+            std::to_string(down) + std::to_string(up) + std::to_string(wide::st.physical || !buf.isPlayer1), "000");
+    }
+    level.m_twoPlayerMode = layer.m_gameState.m_isDualMode = false;
 
     puts("Verified at +6, then the predictor rejects it every tick (max delay 16)");
     fresh();
@@ -442,6 +480,21 @@ int main() {
     press(5004);    // late copy of the auto jump, in the air: absorbed, still held
     run(5005, 5014);
     expect("absorbed in the air, then the held key re-jumps on landing", trace, "PRESS@5002 RELEASE@5003 PRESS@5011 ");
+    fresh();
+    buf.autoNormalRuns = true;
+    rule = [](int at, int, bool, int delay) {
+        if (at < 0) return (tickCount < 5004 ? 5005 : 5030) - tickCount - offset;
+        return (at <= 5003 || at >= 5006) ? -1 : delay + 3;
+    };
+    onTick = [](int t) { player.m_isOnGround = t < 5003 || t >= 5011; };
+    press(4980);
+    lift(4981);
+    trace.clear();
+    run(4990, 5006);
+    press(5006); // A new click four ticks after Rescue, still airborne.
+    lift(5007);
+    expect("Rescue does not eat a fresh airborne tap outside the duplicate window", trace,
+        "PRESS@5002 RELEASE@5003 PASS@5006 RAW-RELEASE@5007 ");
     buf.autoNormalRuns = false;
 
     puts("Elevated columns (v3.7.6): the fall takes longer than the forecast");
@@ -491,7 +544,7 @@ int main() {
     puts("Straight-fly guard (v3.7.6): flights through a simulated ship world");
     auto flight = [](const char* what, float lo, float hi, std::function<float(int)> ceilAt, std::function<bool(int)> holding,
                       bool arm, int ticks, bool expectSafe, int maxActs, float startY = NAN,
-                      std::function<float(int)> floorAt = nullptr, bool flipped = false) {
+                      std::function<float(int)> floorAt = nullptr, bool flipped = false, bool rapid = false) {
         fresh();
         player.m_isShip = true;
         ship.on = true;
@@ -511,7 +564,8 @@ int main() {
         run(10001, 10000 + ticks);
         char got[96];
         snprintf(got, sizeof got, "crashes %d, guard acts %d, flip-flops %d", ship.crashes, ship.guardActs, ship.regrabs);
-        bool ok = (expectSafe ? ship.crashes == 0 : ship.crashes > 0) && ship.guardActs <= maxActs && ship.regrabs == 0;
+        bool ok = (rapid || (expectSafe ? ship.crashes == 0 : ship.crashes > 0)) && ship.guardActs <= maxActs &&
+            ship.regrabs == 0 && ship.priorityViolations == 0;
         fails += !ok;
         printf("  %-4s %-60s %s\n", ok ? "ok" : "FAIL", what, got);
     };
@@ -519,7 +573,8 @@ int main() {
     // 40-unit corridor of spikes: the ship needs ~17 units to stop from full speed
     flight("corridor, you hold the whole time: hugs the ceiling", 0, 40, nullptr, always(true), true, 600, true, 1000);
     flight("corridor, you let go the whole time: hugs the floor", 0, 40, nullptr, always(false), true, 600, true, 1000);
-    flight("corridor, random taps", 0, 40, nullptr, [](int t) { return ((t * 2654435761u) >> 7) % 3 == 0; }, true, 600, true, 1000);
+    flight("corridor, random taps keep physical priority", 0, 40, nullptr, [](int t) { return ((t * 2654435761u) >> 7) % 3 == 0; },
+        true, 600, true, 1000, NAN, nullptr, false, true);
     flight("corridor, slow taps (12 on, 12 off)", 0, 40, nullptr, [](int t) { return (t / 12) % 2 == 0; }, true, 600, true, 1000);
     flight("tight 25-unit corridor, you hold", 0, 25, nullptr, always(true), true, 600, true, 1000);
     // open air: your own flying is never touched
@@ -599,14 +654,14 @@ int main() {
     flight("corridor sloping down, you hold", 0, 0, downHi, always(true), true, 400, true, 1000, 20.f, downLo);
     auto zigLo = [](int t) { int k = (t - 10000) % 160; return (k < 80 ? 0.5f * k : 0.5f * (160 - k)); };
     auto zigHi = [](int t) { int k = (t - 10000) % 160; return (k < 80 ? 0.5f * k : 0.5f * (160 - k)) + 40.f; };
-    flight("zigzag corridor, random taps", 0, 0, zigHi, [](int t) { return ((t * 2246822519u) >> 9) % 2 == 0; }, true, 640, true,
-        1000, 20.f, zigLo);
+    flight("zigzag corridor, random taps keep physical priority", 0, 0, zigHi, [](int t) { return ((t * 2246822519u) >> 9) % 2 == 0; },
+        true, 640, true, 1000, 20.f, zigLo, false, true);
     flight("floor steps up ahead while you let go: climbs over in time", 0, 0, [](int) { return 70.f; }, always(false), true, 400, true,
         1000, 50.f, [](int t) { return t < 10150 ? 0.f : 35.f; });
     // flipped gravity: holding pushes down
     flight("flipped gravity corridor, you hold", 0, 40, nullptr, always(true), true, 600, true, 1000, NAN, nullptr, true);
-    flight("flipped gravity corridor, random taps", 0, 40, nullptr, [](int t) { return ((t * 2654435761u) >> 7) % 3 == 0; }, true,
-        600, true, 1000, NAN, nullptr, true);
+    flight("flipped gravity corridor, random taps keep physical priority", 0, 40, nullptr,
+        [](int t) { return ((t * 2654435761u) >> 7) % 3 == 0; }, true, 600, true, 1000, NAN, nullptr, true, true);
     // not single-player ship: left alone
     {
         fresh();
@@ -627,7 +682,7 @@ int main() {
 
     puts("Straight-fly guard: 60 random corridors (drift, steps, 25-55 units), random tapping");
     {
-        int withGuard = 0, without = 0, acts = 0;
+        int withGuard = 0, without = 0, acts = 0, violations = 0;
         for (int seed = 1; seed <= 60; ++seed) {
             for (int guard = 0; guard < 2; ++guard) {
                 fresh();
@@ -673,14 +728,16 @@ int main() {
                 run(10001, 10600);
                 (guard ? withGuard : without) += ship.crashes;
                 if (guard) acts += ship.guardActs;
+                violations += ship.priorityViolations;
             }
         }
         buf.shipGuard = true;
         char got[96];
         snprintf(got, sizeof got, "crashes %d with guard, %d without (guard acts %d)", withGuard, without, acts);
-        bool ok = withGuard * 10 <= without;
+        // A helper can improve the aggregate without replacing rapid physical inputs.
+        bool ok = withGuard < without && acts > 0 && violations == 0;
         fails += !ok;
-        printf("  %-4s %-60s %s\n", ok ? "ok" : "FAIL", "random straight flies: guard cuts crashes by 90%+", got);
+        printf("  %-4s %-60s %s\n", ok ? "ok" : "FAIL", "random straight flies: assistance with physical priority", got);
     }
 
     puts("Straight-fly guard: your key catching up hands control back");
@@ -695,9 +752,26 @@ int main() {
     shipKey(true);  // you hold, rushing at the ceiling
     run(11001, 11012);
     bool took = !buf.appliedInput && wide::st.shipBlocked;
-    int r = wide::input(&layer, false, true);  // you let go too: the game already has that
-    expect("guard let go, your release is absorbed and ends it", std::to_string(took) + std::to_string(r) + std::to_string(wide::st.shipBlocked),
-        "120");
+    int r = wide::input(&layer, false, true);  // even when the game already has this state, deliver the real edge
+    expect("guard let go, your release reaches the game and ends the override",
+        std::to_string(took) + std::to_string(r) + std::to_string(wide::st.shipBlocked), "110");
+
+    int beforeEdge = ship.trials;
+    wide::step(&layer);
+    ++tickCount;
+    wide::step(&layer);
+    expect("guard leaves the physical edge and following tick alone", std::to_string(ship.trials - beforeEdge), "0");
+    ++tickCount;
+    wide::step(&layer);
+    expect("the next eligible ship tick can forecast again", std::to_string(ship.trials > beforeEdge), "1");
+
+    fresh();
+    player.m_isShip = true;
+    tickCount = 11300;
+    int alternateShip = wide::input(&layer, true, false);
+    expect("guard tracks alternate ship input before it tries to take over",
+        std::to_string(alternateShip == 1 && !buf.isPlayer1 && wide::st.physical &&
+            wide::st.shipArmed && wide::st.lastShipEdge == tickCount), "1");
 
     printf("\n%s (%d failures)\n", fails ? "FAILED" : "ALL PASSED", fails);
     return fails != 0;

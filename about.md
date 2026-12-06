@@ -1,3 +1,17 @@
+# v4.0.3 Legacy recovery
+
+- Restores all 4.0.0 Legacy gameplay source and settings.
+- Removes the 4.0.1 and 4.0.2 prediction and input changes.
+- Keep the same settings when comparing with 4.0.0.
+
+# v4.0.0 Legacy
+
+- Based on the 3.7.8 predictor. Retains the original motion handling and 4 ms input forecast instead of using the later 4.x engine.
+- Alternate jump input no longer gets stuck behind Wide in single-player; physical ship edges take over from the guard.
+- Short, collision-checked Wide hops can count on headhitters. Rapid wave presses and releases already in the queue are applied on separate physics steps.
+- Candidates that cross a known wave corridor boundary no longer count as safe by steering back from empty space.
+- Compact menu, original timing presets, and the small green Off light.
+
 # v3.7.8
 
 - Wave engine back exactly as in v3.7.6 (the v3.7.7 wave changes are undone): the wave forecast dies on the corridor's floor and ceiling again, "no object" deaths count again, and there's no wave late-crash rule. The v3.7.7 Straight-fly changes (ship only) stay.

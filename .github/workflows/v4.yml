@@ -1,0 +1,61 @@
+name: v4 build
+# Builds the Windows mod on every push to v4. The full compiler log and,
+# on success, the .geode are committed to the ci-results branch under
+# runs/<commit>/ so they can be read without the Actions UI.
+on:
+  workflow_dispatch:
+  push:
+    branches: [v4]
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the mod
+        id: build
+        continue-on-error: true
+        uses: geode-sdk/build-geode-mod@main
+        with:
+          sdk: given
+          cli: latest
+      - name: Collect results
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          OUT="$RUNNER_TEMP/out"
+          echo "outcome=${{ steps.build.outcome }}" > "$OUT/status.txt"
+          echo "commit=${{ github.sha }}" >> "$OUT/status.txt"
+          if [ -d build ]; then
+            cmake --build build --config RelWithDebInfo -- -k 0 > "$OUT/build.log" 2>&1 || true
+          else
+            echo "no build directory: configure or SDK setup failed" > "$OUT/build.log"
+          fi
+          find build -name '*.geode' -exec cp {} "$OUT/" \; 2>/dev/null || true
+          cp "$GITHUB_WORKSPACE"/output/*.geode "$OUT/" 2>/dev/null || true
+          ls -la "$OUT"
+      - name: Publish results to ci-results branch
+        if: always()
+        shell: bash
+        run: |
+          OUT="$RUNNER_TEMP/out"
+          SHA="${{ github.sha }}"
+          git config user.name "ci-results bot"
+          git config user.email "ci-results@users.noreply.github.com"
+          git fetch --depth 1 origin ci-results || true
+          rm -rf "$RUNNER_TEMP/res"
+          if git rev-parse --verify -q origin/ci-results >/dev/null; then
+            git worktree add "$RUNNER_TEMP/res" origin/ci-results
+            cd "$RUNNER_TEMP/res" && git checkout -B ci-results
+          else
+            git worktree add --detach "$RUNNER_TEMP/res"
+            cd "$RUNNER_TEMP/res" && git checkout --orphan ci-results && git rm -rq . || true
+          fi
+          mkdir -p "runs/$SHA" latest
+          cp -r "$OUT"/. "runs/$SHA/"
+          rm -rf latest && mkdir latest && cp -r "$OUT"/. latest/
+          git add -A -f runs latest
+          git commit -qm "results for $SHA (${{ steps.build.outcome }})"
+          git push origin ci-results

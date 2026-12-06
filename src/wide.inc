@@ -40,6 +40,7 @@ namespace wide {
         int tapPress = 0;
 
         bool shipBlocked = false;  // Straight-fly guard has the ship (the game's input differs from your key)
+        int lastShipEdge = -100000;
         int shipOverrideTick = 0;
         bool shipArmed = false;    // you pressed this attempt (the guard only presses for you after that)
 
@@ -105,6 +106,7 @@ namespace wide {
         st.rescueState = st.rescueTick = 0;
         st.lastPressTick = -100000;
         st.rapid = false;
+        st.lastShipEdge = -100000;
         st.shipArmed = false;
         st.engaged = false;
         st.owner = nullptr;
@@ -656,6 +658,7 @@ namespace wide {
     }
 
     void shipControl(PlayLayer* layer, PlayerObject* p) {
+        if (tickCount - st.lastShipEdge <= 1) return;
         bool have = buf.appliedInput, want = st.physical;
         deadline = Clock::now() + std::chrono::microseconds(1000);
         if (have != want) {
@@ -701,15 +704,35 @@ namespace wide {
     // 0 = legacy path (intercept), 1 = straight to the game, 2 = consumed.
     int input(PlayLayer* layer, bool down, bool isPlayer1) {
         if (!layer || buf.simulating || buf.injecting) return 0;
-        if (!isPlayer1) return 0;
+        auto raw = [&] {
+            st.physical = down;
+            buf.isPlayer1 = isPlayer1;
+            buf.realInput = buf.appliedInput = down;
+            return 1;
+        };
+        if (!isPlayer1) {
+            // Wide owns the P1 update while enabled. Sending an alternate
+            // jump channel to the legacy queue here would leave it undrained.
+            bool shared = !layer->m_isPlatformer && !layer->m_gameState.m_isDualMode &&
+                !(layer->m_level && layer->m_level->m_twoPlayerMode);
+            auto* player = layer->m_player1;
+            bool guardedShip = shipGuardOn(layer, player);
+            if (!shared || (!eligible(layer) && !st.shipBlocked && !guardedShip)) return 0;
+            if (st.engaged) cancel(false);
+            resetPending();
+            st.shipBlocked = false;
+            if (player && player->m_isShip) {
+                st.lastShipEdge = tickCount;
+                if (down) st.shipArmed = true;
+            }
+            return raw();
+        }
         bool was = st.physical;
         if (down) st.shipArmed = true;
+        if (layer->m_player1 && layer->m_player1->m_isShip) st.lastShipEdge = tickCount;
         if (st.shipBlocked) {
-            // the guard has the ship: your key catching up with it hands control back (the game
-            // already has that input, so the edge itself is absorbed)
-            st.physical = down;
-            if (down == buf.appliedInput) st.shipBlocked = false;
-            return 2;
+            st.shipBlocked = false;
+            return raw();
         }
         if (!eligible(layer)) {
             st.physical = down;
@@ -726,10 +749,11 @@ namespace wide {
             }
             return 2;
         }
-        if (down && !was && (st.rescueState & 4) && tickCount - st.rescueTick <= std::min(32, delayTicks())) {
+        if (down && !was && (st.rescueState & 4)) {
             // v3.7.5: only while the auto jump is still in the air. Once you've landed, this press
             // is your NEXT jump (spam/headhitters used to lose it here)
-            if (layer->m_player1 && !layer->m_player1->m_isOnGround) {
+            if (tickCount - st.rescueTick <= std::min(3, delayTicks()) &&
+                layer->m_player1 && !layer->m_player1->m_isOnGround) {
                 st.rescueState |= 2;  // this press matches the auto jump: absorb it and its release
                 return 2;
             }
