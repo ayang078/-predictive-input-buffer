@@ -76,7 +76,7 @@
 			"type": "bool",
 			"name": "Plan ahead",
 			"default": true,
-			"description": "Smarter judging. Objects that are moving right now are put where they'll be (not where they were), whatever moves them. Tight spots: of the timings that make it, the one that passes spikes widest is used, not the one that only just scrapes by. Saves are checked with you half a tick ahead or behind (when there's time); later orbs may be hit a little late like you would; wave spam is judged by your own rhythm; a robot save never counts on a shorter hold than you use. After each save the forecast is compared with what really happens; where it was wrong, that spot gets no more saves this session. Off = the 4.0.3 behavior."
+			"description": "Smarter judging. Objects that are moving right now are put where they'll be (not where they were), whatever moves them. Tight spots: of the timings that make it, the one that passes spikes widest is used, not the one that only just scrapes by. A click's forecast ends at the next orb it reaches (that orb is your next click). Saves are checked with you half a tick ahead or behind (when there's time); later orbs may be hit a little late like you would; wave spam is judged by your own rhythm; a robot save never counts on a shorter hold than you use. After each save the forecast is compared with what really happens; where it was wrong, that spot gets no more saves this session. Off = the 4.0.3 behavior."
 		},
 		"macro-guide": {
 			"type": "bool",

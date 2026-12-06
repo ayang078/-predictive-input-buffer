@@ -434,6 +434,12 @@ namespace {
         bool trackClear = false;     // v4.4: measure how close the run passes hazards
         float minClear = 1e9f;       // v4.4: the closest the last run got to a hazard (units, 0 = touching)
         bool trustOrbAligned = false;  // v4.4: the save being checked is an orb alignment (your click is the orb click)
+        // v4.4 (Plan ahead): a forecast for your click ends at the next orb it reaches alive (that
+        // orb is your next click, not this one's job)
+        bool orbGoal = false;
+        int goalAfter = 0;           // orbs touched up to this tick belong to the click itself
+        int goalTick = -1;           // the tick the run reached a new orb
+        std::vector<GameObject*> pressRings;
         bool driftCheck = false;     // v2.4: log how far the real player strays from the prediction
         std::vector<CCPoint>* recordPath = nullptr;  // v2.4: ghost1 positions of the current run
         bool showPath = false;       // v2.11: draw the predicted path (F10)
@@ -1858,36 +1864,6 @@ namespace {
         return t->m_moveOffset.x != 0.f || t->m_moveOffset.y != 0.f;
     }
 
-    // v4.4: objects a running move / rotate trigger moves (the forecast follows those exactly), per tick
-    std::unordered_set<GameObject*> knownMoved;
-    int knownMovedTick = -1;
-    bool movedByKnownTrigger(GameObject* object) {
-        if (knownMovedTick != tickCount) {
-            knownMovedTick = tickCount;
-            knownMoved.clear();
-            auto* layer = GameManager::get()->m_playLayer;
-            float tickLength = buf.tickLength > 0.001f && buf.tickLength < 2.f ? buf.tickLength : TICK;
-            if (layer && buf.predictTriggers && !triggersDistrusted) {
-                for (auto const& [t, at] : firedMoves) {
-                    int elapsed = tickCount - at;
-                    bool rotate = t->m_objectID == 1346;
-                    if (elapsed < 0 || elapsed * tickLength > t->m_duration * 60.f + 1.f || !plainTrigger(t, rotate)) {
-                        continue;
-                    }
-                    if (auto* group = layer->getGroup(t->m_targetGroupID)) {
-                        for (auto* o : CCArrayExt<GameObject*>(group)) {
-                            if (knownMoved.size() > 4000) {
-                                break;
-                            }
-                            knownMoved.insert(o);
-                        }
-                    }
-                }
-            }
-        }
-        return knownMoved.contains(object);
-    }
-
     // v2.85: a spawn trigger the prediction can follow: no random delay, no remapped groups, not ordered
     bool plainSpawn(EffectGameObject* t) {
         auto* s = static_cast<SpawnTriggerGameObject*>(t);
@@ -2055,6 +2031,37 @@ namespace {
     std::vector<TriggerCheck> triggerChecks;
     int checksGood = 0, checksBad = 0, checksUnclear = 0;
     bool triggersDistrusted = false;
+
+    // v4.4: objects a running move / rotate trigger moves (the forecast follows those exactly), per tick
+    std::unordered_set<GameObject*> knownMoved;
+    int knownMovedTick = -1;
+    bool movedByKnownTrigger(GameObject* object) {
+        if (knownMovedTick != tickCount) {
+            knownMovedTick = tickCount;
+            knownMoved.clear();
+            auto* layer = GameManager::get()->m_playLayer;
+            float tickLength = buf.tickLength > 0.001f && buf.tickLength < 2.f ? buf.tickLength : TICK;
+            if (layer && buf.predictTriggers && !triggersDistrusted) {
+                for (auto const& [t, at] : firedMoves) {
+                    int elapsed = tickCount - at;
+                    bool rotate = t->m_objectID == 1346;
+                    if (elapsed < 0 || elapsed * tickLength > t->m_duration * 60.f + 1.f || !plainTrigger(t, rotate)) {
+                        continue;
+                    }
+                    if (auto* group = layer->getGroup(t->m_targetGroupID)) {
+                        for (auto* o : CCArrayExt<GameObject*>(group)) {
+                            if (knownMoved.size() > 4000) {
+                                break;
+                            }
+                            knownMoved.insert(o);
+                        }
+                    }
+                }
+            }
+        }
+        return knownMoved.contains(object);
+    }
+
     int attemptStartTick = 0;  // v2.84.3
     // every trigger with a target group the real game fired lately, and when
     struct TriggerFire {
@@ -3092,6 +3099,9 @@ namespace {
         buf.lastOrbTick = -1;
         buf.laterOrbTick = -1;
         buf.minClear = 1e9f;
+        buf.goalTick = -1;
+        buf.goalAfter = delay + st(2);
+        buf.pressRings.clear();
         buf.laterOrbTouched = false;
         buf.orbUsedTick = -1;
 
@@ -3313,6 +3323,10 @@ namespace {
             }
             if (buf.ghostHitPortal) {
                 safe = tick >= delay;
+                break;
+            }
+            if (buf.goalTick >= 0 && tick >= buf.goalTick + st(3)) {
+                safe = tick >= delay;  // v4.4: reached the next orb alive (and lived 3 ticks in it)
                 break;
             }
             if (buf.ghost1->m_isOnGround) {
@@ -3745,7 +3759,10 @@ namespace {
         buf.skipPress = true;
         buf.orbAfterFirst = false;
         int probeLen = std::min(maxDelay, std::max(window, st(40))) + 2;
+        bool goal = buf.orbGoal;
+        buf.orbGoal = false;  // v4.4: the probe has to see how long you stay in the orb
         simulate(layer, p1, p2, dual, 0, true, probeLen, -1, probeLen, &end);
+        buf.orbGoal = goal;
         buf.skipPress = false;
         buf.orbAfterFirst = true;
         int touch = buf.firstOrbTick;
@@ -4789,6 +4806,7 @@ namespace {
             ~SearchFromReset() {
                 searchFrom = 1;
                 buf.planNow = false;
+                buf.orbGoal = false;
             }
         } searchFromReset;
         if (!resuming) {
@@ -4878,6 +4896,7 @@ namespace {
         bool mini = (p1Wave && p1->m_vehicleSize < 1.f) || (p2 && p2->m_isDart && p2->m_vehicleSize < 1.f);
         // v4.2 plan ahead: cube, ball, UFO, robot, spider and swing clicks (wave and ship stay as they were)
         buf.planNow = buf.planAhead && !anyWave && !anyShip;
+        buf.orbGoal = buf.planNow;  // v4.4
 
         // Wave spam: don't fight fast inputs. Counted for every input, including ones made
         // while a delayed input is waiting (v2.5.1 skipped those, so a spam that started
@@ -13579,6 +13598,17 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
                 buf.laterOrbTouched = true;
                 if (buf.laterOrbTick < 0) {
                     buf.laterOrbTick = buf.simTick;
+                }
+            }
+            if (buf.orbGoal && buf.goalTick < 0) {
+                bool mine = std::find(buf.pressRings.begin(), buf.pressRings.end(), ring) != buf.pressRings.end();
+                if (buf.simTick <= buf.goalAfter) {
+                    if (!mine) {
+                        buf.pressRings.push_back(ring);
+                    }
+                }
+                else if (!mine) {
+                    buf.goalTick = buf.simTick;  // v4.4: a new orb: your next click
                 }
             }
         }
