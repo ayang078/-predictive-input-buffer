@@ -1,3 +1,13 @@
+# v4.4.0
+
+From your 4.3.0 logs and the Tidal Wave screenshot:
+
+- **Moving objects** (Plan ahead): the forecast used to see the level frozen except for the move and rotate triggers it could follow, so it timed clicks for where things used to be (like the moving triangle in Tidal Wave). Every 6 ticks a short look ahead now notes what's moving and how fast, whatever moves it. Spikes, blocks, orbs and pads that are moving at your click are put where they'll be during the forecast (straight, curving, speeding up or slowing down). Moves the forecast already follows exactly are left to that.
+- **Tight gaps** (Plan ahead): the first timing that makes it only just makes it (one tick sooner crashes). A save now takes the timing one or two ticks later if it passes the spikes clearly wider. At orbs (like the Shardscapes red orb into the gap between a spike and a block), it takes the timing that passes widest instead of the middle one.
+- **Fewer wrong assists in a row:** the forecast-vs-reality check now also covers orb clicks (until the next orb). It no longer gives up when you hold a cube jump. Your 62% spot (the same +8 to +14 tick save, then a death, every attempt) would be stopped after the first one.
+- Later-orb timing variants now only run while there's time to spare: in orb-heavy parts they used all the time and the search only got to try one timing ("budget hit at +1").
+- A click that uses up most of its time logs what it cost ("slow click: ..."), so slow spots show up in your logs.
+
 # v4.3.0
 
 From your 4.2.0 logs (Shadow defeated circ, Slaughterhouse, Shardscapes, Nullscapes):

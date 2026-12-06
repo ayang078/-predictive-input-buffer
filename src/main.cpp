@@ -380,6 +380,7 @@ namespace {
         float ghostShiftX = 0.f;     // v2.28: horizontal offset applied to the ghost's start
         int lateCrash = 90;          // v2.27: cube / ball crashes after this many ticks aren't this click's (0 = off)
         bool predictMovers = false;  // v2.27: move objects along their current motion during predictions
+        bool observeMovers = false;  // v4.4 (Plan ahead): the same for objects no known trigger moves
         bool predictTriggers = true; // v2.81: objects that a move trigger ahead will start moving
         int triggersAhead = 0;       // v2.81: move triggers the last prediction looked at (explain log)
         bool shipBuffer = false;     // v2.25: buffer ship inputs too
@@ -429,6 +430,10 @@ namespace {
         bool orbAfterFirst = false;  // v2.78: orb alignment: once your click used an orb, click the later ones too
         bool laterOrbTouched = false;  // v2.78: the run reached another orb after the one your click used
         int orbUsedTick = -1;        // v2.6: first tick the current run actually used an orb
+        int laterOrbTick = -1;       // v4.4: first tick the run touched an orb after the one it used
+        bool trackClear = false;     // v4.4: measure how close the run passes hazards
+        float minClear = 1e9f;       // v4.4: the closest the last run got to a hazard (units, 0 = touching)
+        bool trustOrbAligned = false;  // v4.4: the save being checked is an orb alignment (your click is the orb click)
         bool driftCheck = false;     // v2.4: log how far the real player strays from the prediction
         std::vector<CCPoint>* recordPath = nullptr;  // v2.4: ghost1 positions of the current run
         bool showPath = false;       // v2.11: draw the predicted path (F10)
@@ -894,6 +899,7 @@ namespace {
         buf.wideWindowMs = static_cast<int>(std::clamp<int64_t>(cbfSetting<int64_t>("wide-window-ms"), 100, 1000));
         buf.shipGuard = cbfSetting<bool>("ship-release-help");
         buf.planAhead = cbfSetting<bool>("plan-ahead");  // v4.2
+        buf.observeMovers = buf.planAhead;                // v4.4
         buf.guideOn = cbfSetting<bool>("macro-guide");    // v4.2
         buf.waveV46 = cbfSetting<bool>("wave-v46");
         buf.waveMargin = cbfSetting<bool>("wave-safety-margin");
@@ -1588,14 +1594,20 @@ namespace {
     };
     std::vector<Mover> movers;
 
+    bool movedByKnownTrigger(GameObject* object);
+
     void collectMovers() {
         movers.clear();
-        if (!buf.predictMovers) {
+        if (!buf.predictMovers && !buf.observeMovers) {
             return;
         }
         for (auto* object : movingNow) {
             auto it = watched.find(object);
             if (it == watched.end()) {
+                continue;
+            }
+            // v4.4: a move / rotate trigger the forecast follows exactly moves it already
+            if (!buf.predictMovers && movedByKnownTrigger(object)) {
                 continue;
             }
             auto const& w = it->second;
@@ -1844,6 +1856,36 @@ namespace {
             return t->m_targetModCenterID > 0;  // v3.0 test 31: target mode (to another group's spot)
         }
         return t->m_moveOffset.x != 0.f || t->m_moveOffset.y != 0.f;
+    }
+
+    // v4.4: objects a running move / rotate trigger moves (the forecast follows those exactly), per tick
+    std::unordered_set<GameObject*> knownMoved;
+    int knownMovedTick = -1;
+    bool movedByKnownTrigger(GameObject* object) {
+        if (knownMovedTick != tickCount) {
+            knownMovedTick = tickCount;
+            knownMoved.clear();
+            auto* layer = GameManager::get()->m_playLayer;
+            float tickLength = buf.tickLength > 0.001f && buf.tickLength < 2.f ? buf.tickLength : TICK;
+            if (layer && buf.predictTriggers && !triggersDistrusted) {
+                for (auto const& [t, at] : firedMoves) {
+                    int elapsed = tickCount - at;
+                    bool rotate = t->m_objectID == 1346;
+                    if (elapsed < 0 || elapsed * tickLength > t->m_duration * 60.f + 1.f || !plainTrigger(t, rotate)) {
+                        continue;
+                    }
+                    if (auto* group = layer->getGroup(t->m_targetGroupID)) {
+                        for (auto* o : CCArrayExt<GameObject*>(group)) {
+                            if (knownMoved.size() > 4000) {
+                                break;
+                            }
+                            knownMoved.insert(o);
+                        }
+                    }
+                }
+            }
+        }
+        return knownMoved.contains(object);
     }
 
     // v2.85: a spawn trigger the prediction can follow: no random delay, no remapped groups, not ordered
@@ -3048,6 +3090,8 @@ namespace {
         buf.ghostSolo = false;
         buf.firstOrbTick = -1;
         buf.lastOrbTick = -1;
+        buf.laterOrbTick = -1;
+        buf.minClear = 1e9f;
         buf.laterOrbTouched = false;
         buf.orbUsedTick = -1;
 
@@ -3445,7 +3489,7 @@ namespace {
         // v2.26: some orbs only work when clicked at a specific moment inside them (levels
         // like Orbit). The ghost's orb clicks are also tried 3 and 6 ticks into the orb.
         // v4.2: plan ahead does this too: you won't hit every later orb on its first tick
-        if ((buf.orbTiming || buf.planNow) && best < stopAt && !clickOverTime()) {
+        if ((buf.orbTiming || (buf.planNow && clickMs() < HARD_MS * 0.3)) && best < stopAt && !clickOverTime()) {
             for (int late : { 3, 6 }) {
                 buf.orbClick = true;
                 buf.orbClickDelay = st(late);
@@ -3548,9 +3592,26 @@ namespace {
         // v4.3 trust check: a save (not wave or ship: those are steered input by input) with time to spare
         bool steered = p1->m_isDart || p1->m_isShip || (p2 && (p2->m_isDart || p2->m_isShip));
         if (delay > 0 && buf.planAhead && !steered && clickMs() < HARD_MS * 0.6) {
-            trust.path = recordRun(layer, p1, p2, dual, delay, down, horizon, releaseAfter);
+            // v4.4: recorded the way the save was judged (an orb alignment: your click is the orb
+            // click, later orbs are clicked after it)
+            trust.path.clear();
+            buf.recordPath = &trust.path;
+            bool orbClick = buf.orbClick, orbAfter = buf.orbAfterFirst;
+            buf.orbClick = buf.trustOrbAligned ? false : buf.assumeOrbs;
+            buf.orbAfterFirst = buf.trustOrbAligned;
+            SimEnd re;
+            simulate(layer, p1, p2, dual, delay, down, horizon, releaseAfter, delay + horizon, &re);
+            buf.recordPath = nullptr;
+            buf.orbClick = orbClick;
+            buf.orbAfterFirst = orbAfter;
             int limit = static_cast<int>(trust.path.size());
-            if (buf.firstOrbTick >= 0) {
+            if (buf.orbUsedTick >= 0 && buf.orbUsedTick <= delay + st(2)) {
+                // your click used the orb: compared until the forecast reaches the next orb
+                if (buf.laterOrbTick >= 0) {
+                    limit = std::min(limit, buf.laterOrbTick);
+                }
+            }
+            else if (buf.firstOrbTick >= 0) {
                 limit = std::min(limit, buf.firstOrbTick);  // the forecast hits later orbs by itself; you may not
             }
             if (p1->m_isRobot && releaseAfter > 0) {
@@ -3561,7 +3622,8 @@ namespace {
             trust.index = buf.firstStep < 1.f ? 0 : -1;
             trust.slice = sliceOf(p1);
             trust.delay = delay;
-            trust.release = down && releaseAfter >= 0 ? delay + releaseAfter : -1;
+            // v4.4: only a robot's height depends on the hold (a cube's forecast ends at its landing)
+            trust.release = down && releaseAfter >= 0 && p1->m_isRobot ? delay + releaseAfter : -1;
         }
         if (clickMs() > HARD_MS * 0.75) {
             finishDrift("");  // no time left for the debug runs this click
@@ -3702,6 +3764,11 @@ namespace {
         int from = nowUsed ? 1 : std::max(1, touch - 1);
         int to = std::min(maxDelay, std::max(leave, touch + st(6)));
         int safeStart = -1, safeEnd = -1;
+        std::vector<float> clearAt;  // v4.4 (Plan ahead): how close each safe timing passes a hazard
+        struct ClearReset {
+            ~ClearReset() { buf.trackClear = false; }
+        } clearReset;
+        buf.trackClear = buf.planNow;
         int bestRet = -1, bestK = 0;
         int bestAt = -1;  // v2.78.2: when the best timing crashes, counted from now (k + ret)
         std::string nextNote;  // v2.83: what the next-click check found
@@ -3732,6 +3799,7 @@ namespace {
                     safeStart = k;
                 }
                 safeEnd = k;
+                clearAt.push_back(buf.minClear);
             }
             else if (safeStart >= 0) {
                 break;  // the first safe stretch is over
@@ -3746,9 +3814,24 @@ namespace {
                 bestK = k;
             }
         }
+        buf.trackClear = false;
         if (safeStart >= 0) {
             // the middle of the safe stretch, checked from there outwards for robustness
             int mid = (safeStart + safeEnd) / 2;
+            // v4.4 (Plan ahead): or the timing that passes the hazards widest, when that's clearly
+            // wider (threading a gap between a spike and a block: the middle tick can still graze)
+            if (buf.planNow && static_cast<int>(clearAt.size()) == safeEnd - safeStart + 1) {
+                int widest = mid;
+                float best = std::min(clearAt[mid - safeStart], 60.f);
+                for (int i = 0; i < static_cast<int>(clearAt.size()); ++i) {
+                    float c = std::min(clearAt[i], 60.f);
+                    if (c > best + 1.5f || (c > best - 0.01f && std::abs(safeStart + i - mid) < std::abs(widest - mid))) {
+                        best = c;
+                        widest = safeStart + i;
+                    }
+                }
+                mid = widest;
+            }
             found = mid;
             for (int off = 0; off <= safeEnd - safeStart; ++off) {
                 int k = off % 2 == 0 ? mid + off / 2 : mid - (off + 1) / 2;
@@ -4976,7 +5059,9 @@ namespace {
                     orbLanded < horizon ? fmt::format(" (not a full save: still crashes in {}t)", orbLanded) : std::string());
                 buf.coreDone = true;  // alignOrb already drops a timing it didn't finish in time
                 noteSave(layer, k);
+                buf.trustOrbAligned = true;
                 decided(layer, p1, p2, dual, k, down, horizon, releaseAfter);
+                buf.trustOrbAligned = false;
                 buf.shift = k;
                 queueInput(k - early, down);
                 return true;
@@ -4984,7 +5069,7 @@ namespace {
         }
 
         buf.sawMover = false;
-        buf.trackMovers = buf.avoidMovers || buf.predictMovers;
+        buf.trackMovers = buf.avoidMovers || buf.predictMovers || buf.observeMovers;
         SimEnd end;
         bool cubeStyleWave = anyWave && !buf.waveV46;
         bool robotPress = down && anyRobot && !anyWave && buf.robotSmart;
@@ -5343,6 +5428,39 @@ namespace {
         // out of time without throwing the save away
         buf.coreDone = !buf.simAborted;
         bool planNote = false;
+        // v4.4 (Plan ahead): the first timing that makes it only just makes it (one tick sooner
+        // crashes). If one or two ticks later passes the hazards clearly wider, that one is used,
+        // so a real run a hair off still makes it.
+        if (buf.planNow && !anyWave && !fromMemory && buf.coreDone && clickMs() < HARD_MS * 0.4) {
+            struct ClearReset {
+                ~ClearReset() { buf.trackClear = false; }
+            } clearReset;
+            buf.trackClear = true;
+            int target = needed;
+            SimEnd e0;
+            int r0 = scoreAt(saved, target, &e0);
+            float c0 = std::min(buf.minClear, 60.f);
+            int pick = saved;
+            float pickClear = c0;
+            for (int k = saved + 1; k <= std::min(maxDelay, saved + st(2)) && r0 >= target && !clickOverTime(); ++k) {
+                SimEnd e;
+                int r = scoreAt(k, target, &e);
+                if (e == SimEnd::StopSearch || r < target) {
+                    break;
+                }
+                float c = std::min(buf.minClear, 60.f);
+                if (c > pickClear + 1.5f) {
+                    pick = k;
+                    pickClear = c;
+                    landed = r;
+                }
+            }
+            buf.trackClear = false;
+            if (pick != saved && !buf.simAborted) {
+                saved = pick;
+                planNote = true;
+            }
+        }
         // v2.28 robustness check. A save can work in the exact predicted conditions and still
         // fail for real, because a real run is always a hair off (a fraction of a tick, a bit
         // of float error). So the chosen delay must also survive with you starting slightly
@@ -5405,7 +5523,7 @@ namespace {
         noteSave(layer, saved);
         say("SAVED {}{} +{}t ({:g}f)  {}->{}  [max {}]{}{}", down ? "press" : "release", tickTag, saved, saved * TICK, base, landed, maxDelay,
             resuming ? fmt::format("  (search went on {}t)", resumeEntry.elapsed) : std::string(),
-            planNote ? std::string(robustNote ? "  (plan ahead, robust)" : "  (plan ahead)")
+            planNote ? std::string(robustNote ? "  (wider, robust)" : "  (wider)")
             : robustNote ? std::string("  (robust)")
             : fromMemory ? std::string("  (memory)")
             : cubeStyleWave && marginUsed ? std::string("  +margin")
@@ -11148,8 +11266,10 @@ namespace online {
         buf.sawMover = false;
         buf.skipPress = true;
         buf.orbClick = false;  // no clicks at all in the do-nothing run
+        buf.trackMovers = buf.observeMovers;
         SimEnd end;
         int idle = simulate(layer, p1, p2, dual, 0, true, window, -1, window, &end);
+        buf.trackMovers = false;
         buf.skipPress = false;
         buf.orbClick = buf.assumeOrbs;
         if (buf.simAborted || idle >= window || buf.ghostHitPortal) {
@@ -11182,6 +11302,38 @@ namespace online {
         say("AUTO click: last moment to click (doing nothing dies in {}t), clicked for you (hold {}t)", idle, hold);
     }
 
+    // v4.4 (Plan ahead): every 6 ticks a short do-nothing forecast looks at what's around your path,
+    // so objects that are moving right now (moved by anything: triggers the forecast doesn't
+    // follow, animations, followers) already have a known speed when you click, and the forecast
+    // puts them where they'll be instead of where they were
+    void scoutMovers(PlayLayer* layer, PlayerObject* p1) {
+        if (!buf.observeMovers || !buf.ghost1 || buf.simulating || !p1 || p1->m_isDead || layer->m_isPlatformer ||
+            tickCount % st(6) != 0 || tickCount - buf.lastAutoPoll < 2 || !buf.queue.empty()) {
+            return;
+        }
+        bool twoPlayer = layer->m_level && layer->m_level->m_twoPlayerMode;
+        bool dual = !twoPlayer && layer->m_gameState.m_isDualMode && layer->m_player2;
+        auto* p2 = dual ? layer->m_player2 : nullptr;
+        auto deadline = buf.simDeadline;
+        bool deadlineOn = buf.simDeadlineOn;
+        buf.simDeadline = std::chrono::steady_clock::now() + std::chrono::microseconds(500);
+        buf.simDeadlineOn = true;
+        buf.simAborted = false;
+        buf.skipPress = true;
+        buf.orbClick = false;
+        buf.trackMovers = true;
+        SimEnd e;
+        int len = st(60);
+        simulate(layer, p1, p2, dual, 0, true, len, -1, len, &e);
+        buf.trackMovers = false;
+        buf.skipPress = false;
+        buf.orbClick = buf.assumeOrbs;
+        buf.simDeadline = deadline;
+        buf.simDeadlineOn = deadlineOn;
+        buf.simAborted = false;
+        buf.clickExpired = false;
+    }
+
     // v2.85 no-hitch: the decision for a click whose search ran out of time goes on, from where
     // you are now. No save found: the click goes to the game now.
     void resumeClick(PlayLayer* layer, QueuedInput const& q) {
@@ -11204,7 +11356,7 @@ namespace online {
         if (player->m_isDead) {
             return;
         }
-        if ((buf.avoidMovers || buf.predictMovers) && !watched.empty()) {
+        if ((buf.avoidMovers || buf.predictMovers || buf.observeMovers) && !watched.empty()) {
             updateWatched();
         }
 
@@ -12380,6 +12532,9 @@ class $modify(BufPlayerObject, PlayerObject) {
             }
             driftStep(this);
             trustStep(this);
+            if (buf.enabled && !buf.killed && !autoplay.active) {
+                scoutMovers(layer, this);
+            }
             memoryTick();
             if (autoplay.active) {
                 autoplayTick(layer, this);
@@ -13216,9 +13371,20 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
                         }
                     }
                 }
+                if (buf.trackClear && (bit & HAZARD_TYPES) && isGhost(player)) {
+                    // v4.4: how close this run passes the hazard (the gap between the boxes)
+                    if (!haveRect) {
+                        ghostRect = player->getObjectRect();
+                        haveRect = true;
+                    }
+                    auto const& r = object->getObjectRect();
+                    float dx = std::max({ 0.f, r.getMinX() - ghostRect.getMaxX(), ghostRect.getMinX() - r.getMaxX() });
+                    float dy = std::max({ 0.f, r.getMinY() - ghostRect.getMaxY(), ghostRect.getMinY() - r.getMaxY() });
+                    buf.minClear = std::min(buf.minClear, std::max(dx, dy));
+                }
                 relevant.push_back(object);
-                if (buf.trackMovers && (COLLIDING_TYPES & bit)) {
-                    watchObject(object);
+                if (buf.trackMovers && ((COLLIDING_TYPES | INTERACT_TYPES) & bit)) {
+                    watchObject(object);  // v4.4: orbs and pads too (orbs on moving planets)
                 }
                 continue;
             }
@@ -13373,6 +13539,16 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
                 say("time limit: {} passed through", down ? "press" : "release");
             }
             sweepGhostLayer();
+            {
+                // v4.4: a click that used up most of its time says what it cost (so slow spots show in the log)
+                static int lastSlow = -1000;
+                double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+                if (!buf.perfLog && ms > 3.0 && buf.simRuns > 0 && tickCount - lastSlow > st(60)) {
+                    lastSlow = tickCount;
+                    say("slow click: {:.1f} ms, {} forecasts, {} ghost ticks ({:.1f} us/tick)", ms, buf.simRuns, buf.simTicks,
+                        ms * 1000.0 / static_cast<double>(std::max(1L, buf.simTicks)));
+                }
+            }
             if (buf.perfLog && buf.simRuns > 0) {
                 double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
                 say("perf: {:.2f} ms, {} runs, {} ghost ticks ({:.1f} us/tick)", ms, buf.simRuns, buf.simTicks,
@@ -13401,6 +13577,9 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
             buf.lastOrbTick = buf.simTick;
             if (buf.orbUsedTick >= 0 && !buf.orbsUsed.contains(ring)) {
                 buf.laterOrbTouched = true;
+                if (buf.laterOrbTick < 0) {
+                    buf.laterOrbTick = buf.simTick;
+                }
             }
         }
         GJBaseGameLayer::playerTouchedRing(player, ring);
