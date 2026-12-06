@@ -1,9 +1,9 @@
-# Validation for BASU 4.0.3 Legacy
+# Validation for BASU 4.2.0
 
-All files in `src/` and `resources/` are byte-for-byte identical to the
-shipped 4.0.0 Legacy ZIP. The manifest is identical aside from the version
-and description. The existing portable tests exercise the timing policy;
-they do not run Geometry Dash or verify Windows loading.
+4.2.0 is 4.0.3 Legacy plus Plan ahead, the 10f / 12f presets and the macro
+guide. With Plan ahead and Macro guide off it plays exactly like 4.0.3. The
+portable tests exercise the timing policy and the guide's timing lookup; they
+do not run Geometry Dash.
 
 | Case | Expected result |
 |---|---|
@@ -14,6 +14,8 @@ they do not run Geometry Dash or verify Windows loading.
 | Rapid opposing wave edges after a corrected input | Each edge reaches a separate physics step. An already longer gap stays unchanged. |
 | Bounded wave corridor, then a free-mode wave section | A delayed path cannot cross the known native floor or ceiling to take a shortcut. In free mode, the mod does not invent a route or a wall. |
 | Press 8 twice during a live attempt | Green light appears only while assistance is off. No overlay or sound is added. |
+| Headhitter or orb chain, Plan ahead on, then off | On: `PLAN press` / `SAVED ... (plan ahead)` lines where a landing would leave no next click. Off: none of those lines. |
+| Macro guide on with a GDR macro of the level, from the level start and from a checkpoint | `macro guide: <file>` at the start; `MACRO press +Nt bot +Mt` where your click came a little early. Nothing from a start position. |
 
 Test the same inputs and start position with and without Click Between
 Frames. The alternate-route fix applies to native jump events that reach
