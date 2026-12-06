@@ -29,7 +29,9 @@ with tempfile.TemporaryDirectory(prefix="basu-legacy-") as tmp:
         extract(r"^    enum class SimEnd\b[^\n]+") +
         extract(r"^    constexpr int WAVE_(?:TURN_MARGINS|MIN_TURN|ESCAPE)\b[^\n]+") +
         extract(r"^    int waveScore\(.*?^    }"), encoding="utf-8")
-    for case in ("settings_test", "landing_test", "wide_harness", "wave_policy_test"):
+    start = source.index("    int guideDelay(PlayLayer* layer, PlayerObject* p1, bool down, int maxDelay) {")
+    (tests / "guide.inc").write_text(source[start:source.index("    void fetchOnlineMacro(int levelId);", start)], encoding="utf-8")
+    for case in ("settings_test", "landing_test", "wide_harness", "wave_policy_test", "guide_test"):
         program = temp / case
         print(f"-- {case} --", flush=True)
         subprocess.run([compiler, "-std=c++20", "-O2", "-Wall", "-Wextra",

@@ -3532,9 +3532,9 @@ namespace {
         int hold = std::max(0, releaseAfter);
         for (int m : FOLLOW_TAPS) {
             int at = free - st(m);
-            // the tap is pressed one tick after `at`: from the landing on (a cube may press up to
-            // 4 ticks early and hold into the landing), and after this click's own release
-            if (at < landedAt - st(ball ? 1 : 4) || at <= hold + 1) {
+            // the tap is pressed one tick after `at`, from the touchdown on (landedAt is counted a
+            // few ground ticks after it: 3 for a cube, 9 for a ball), and after this click's release
+            if (at + 2 < landedAt - (st(ball ? 8 : 2) + 1) || at <= hold + 1) {
                 continue;
             }
             if (clickOverTime()) {
@@ -6179,6 +6179,8 @@ namespace online {
             say("macro guide: no macro for this level (pick one in the settings, or put {}.gdr in the Macros folder)", lid);
         }
     }
+
+    double physicsTps();
 
     // ticks from now to the bot's next `down` input when it's up to maxDelay away (0 = the bot's
     // input is now or you're a little late against it), or -1 (no guidance here)
