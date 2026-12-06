@@ -1,3 +1,15 @@
+# v4.3.0
+
+From your 4.2.0 logs (Shadow defeated circ, Slaughterhouse, Shardscapes, Nullscapes):
+
+- **Saves were being thrown away.** Every click has a hard 4 ms limit. 4.2.0's extra checks after a save pushed many clicks past it, and a click over the limit had its save discarded ("time limit: press passed through"). That's why the Slaughterhouse column jumps and the Nullscapes robot jumps felt unassisted. Now a save that was finished in time is always kept. Every internal time limit stays under 4 ms, so searches end cleanly instead of being cut off mid-forecast ("dies in 0t", "quick pass only"). The 4.2.0 dead-end check is gone; it never found anything in your logs and only cost time.
+- **Robot:** a forecast whose robot is already dead before two hold lengths would differ isn't run again for every hold (up to 7 runs saved per click). Presses right after a robot release (double clicks) use your double-click hold lengths. A save never counts on a hold shorter than you actually use.
+- **Wave spam** (Plan ahead): in a fast zigzag every input used to "die" at your next one, so nothing was saved and every input cost a full search. With a steady rhythm (3 gaps of 6 to 24 ticks, all close to each other), the forecast turns where your next input comes. An input that crashes before then is held back the least it takes, and the rest pass at once.
+- **No more repeating the same wrong assist** (Plan ahead): after each save, the forecast is compared with what really happens until your next input. If they part, or you die where it said you'd live, that spot gets no more saves for the rest of the session. This covers things the forecast can't predict, like some moving planets and changing orbs.
+- **Rescue catches late clicks** (Rescue inputs on): it clicks for you at the last moment a click still makes it, if you haven't clicked yet. That covers jumps over spikes, late orbs and late flaps. It used to look only 2 to 6 ticks ahead, so a spike jump was never caught. Your own late press right after is ignored.
+- **The log copies itself** when you leave a level (clipboard + console-export.txt), and every export is also kept in the mod's `logs` folder with the level and time in its name (the last 30).
+- 4.2.0's Plan ahead parts that stay: robust saves (when there's time), orb timing, next-click checks at portals and orbs. Macro guide and the 10f / 12f presets are unchanged.
+
 # v4.2.0
 
 Built on 4.0.3 Legacy. Everything new is general (no level-specific rules), and wave and ship play exactly as in 4.0.3.

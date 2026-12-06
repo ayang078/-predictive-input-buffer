@@ -1,4 +1,4 @@
-# BASU 4.2.0 (Geode)
+# BASU 4.3.0 (Geode)
 
 The 4.0.3 Legacy buffer with **Plan ahead** (cube, ball and orb clicks judged
 with the next click in mind), **10f / 12f** presets and an optional
@@ -9,11 +9,11 @@ keeps your saved settings.
   Plan ahead, Macro guide. **Timing** has the presets (0.5f to 12f).
   **Tools** shows which guide macro is loaded and opens the settings to pick one.
 - **8** toggles assistance. A small green light in the top-left means it's off.
-- **F8** copies the log.
+- **F8** copies the log; it's also copied by itself when you leave a level, and kept in the `logs` folder.
 
 ### Install
 
-Use the prebuilt **`basu.input-buffer-v4.2.0.geode`** (Windows x64,
+Use the prebuilt **`basu.input-buffer-v4.3.0.geode`** (Windows x64,
 Geometry Dash 2.2091, Geode 6.0.0). With the game closed, replace the BASU
 file in `geode/mods`, keeping only one `basu.input-buffer` package there.
 It's built by GitHub Actions (`.github/workflows/v4.yml`), so there's no

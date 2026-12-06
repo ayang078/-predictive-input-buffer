@@ -25,7 +25,7 @@ int main() {
     chk("wide-window live = true", cbfSetting<bool>("wide-window") == true);
     chk("wide-window-ms live = 700", cbfSetting<int64_t>("wide-window-ms") == 700);
     chk("ship-release-help live = false", cbfSetting<bool>("ship-release-help") == false);
-    chk("profile sim-budget-ms = 4", cbfSetting<double>("sim-budget-ms") == 4.0);
+    chk("profile sim-budget-ms = 3.4 (under the 4 ms hard limit)", cbfSetting<double>("sim-budget-ms") == 3.4);
     chk("profile auto-release-normal-runs = rescue", cbfSetting<bool>("auto-release-normal-runs") == true);
     chk("profile orb-align-ticks = min(delay,16) = 8", cbfSetting<int64_t>("orb-align-ticks") == 8);
     chk("profile menu-theme", cbfSetting<std::string>("menu-theme") == "Purple");

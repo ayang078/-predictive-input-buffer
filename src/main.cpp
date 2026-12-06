@@ -101,7 +101,7 @@ namespace cbfprofile {
     }
     inline bool rescue() { return geode::Mod::get()->getSettingValue<bool>("rescue-inputs"); }
     inline double number(std::string_view k) {
-        if (k == "sim-budget-ms") return 4.0;  // v3.6.4+: 4 ms per click (v3.6.3 used 0.65)
+        if (k == "sim-budget-ms") return 3.4;  // v4.3: under the 4 ms hard limit, so searches end cleanly (v3.6.4: 4)
         if (k == "ground-horizon") return static_cast<double>(lookahead());
         if (k == "wave-horizon") return static_cast<double>(std::min<int64_t>(lookahead(), 65));
         if (k == "auto-release-window") return 2;
@@ -320,9 +320,8 @@ namespace {
         // v4.2 plan ahead (cube / ball / orbs, never wave or ship)
         bool planAhead = true;       // the setting
         bool planNow = false;        // on for the click being decided
-        int landedAt = -1;           // ticks after the input the last run's jump came down (-1: it didn't)
-        int landFrom = -1;           // a follow-up tap's run: landings before this tick don't count
         bool guideOn = false;        // v4.2 macro guide: the setting
+        bool coreDone = false;       // v4.3: this click's save was finished in time (extras after it may run over)
         int leftGroundTick = -1;     // v3.7.4: first tick of the last run with the ghost off the ground
         bool killed = false;         // v3.7.5 killswitch: the whole mod hands your input straight to the game
         // v3.7.6 forecast extras (set by Wide / Straight-fly checks, read after simulate)
@@ -1031,7 +1030,7 @@ namespace {
     // v2.29 F8: copy the console to the clipboard (and save it to console-export.txt in the
     // mod's save folder), with the version, level, physics rate and settings on top, so it
     // can be pasted somewhere in one go.
-    void exportConsole() {
+    void exportConsole(bool automatic = false) {
         auto* mod = Mod::get();
         auto* layer = GameManager::get()->m_playLayer;
         std::string text;
@@ -1083,7 +1082,42 @@ namespace {
         std::error_code ec;
         std::filesystem::create_directories(saveDir(), ec);
         std::ofstream(saveDir() / "console-export.txt", std::ios::trunc) << text;
-        say("console {} ({} lines) + saved to console-export.txt", copied ? "copied to clipboard" : "NOT copied", exportLines.size());
+        // v4.3: every export also goes to the logs folder with the level and time in its name (the
+        // last 30 are kept), so an older one can still be found
+        {
+            auto dir = saveDir() / "logs";
+            std::filesystem::create_directories(dir, ec);
+            std::string name = layer && layer->m_level ? std::string(layer->m_level->m_levelName) : std::string("menu");
+            for (auto& c : name) {
+                if (!std::isalnum(static_cast<unsigned char>(c))) {
+                    c = '_';
+                }
+            }
+            std::time_t t = std::time(nullptr);
+            char when[32] = {};
+            if (auto* tm = std::localtime(&t)) {
+                std::strftime(when, sizeof(when), "%Y-%m-%d_%H-%M-%S", tm);
+            }
+            std::ofstream(dir / fmt::format("{}_{}.txt", name.substr(0, 40), when), std::ios::trunc) << text;
+            std::vector<std::filesystem::path> files;
+            for (auto const& e : std::filesystem::directory_iterator(dir, ec)) {
+                if (e.is_regular_file()) {
+                    files.push_back(e.path());
+                }
+            }
+            if (files.size() > 30) {
+                std::sort(files.begin(), files.end(), [](auto const& a, auto const& b) {
+                    std::error_code e1, e2;
+                    return std::filesystem::last_write_time(a, e1) < std::filesystem::last_write_time(b, e2);
+                });
+                for (size_t i = 0; i + 30 < files.size(); ++i) {
+                    std::filesystem::remove(files[i], ec);
+                }
+            }
+        }
+        if (!automatic) {
+            say("console {} ({} lines) + saved to console-export.txt", copied ? "copied to clipboard" : "NOT copied", exportLines.size());
+        }
     }
 
     std::string stageText() {
@@ -1406,6 +1440,12 @@ namespace {
     };
 
     HoldStats tapHold, robotHold;
+    // v4.3: robot presses that come right after your last robot release (double clicks) keep their
+    // own hold lengths: those taps are much shorter than a normal robot jump's hold
+    HoldStats robotQuickHold;
+    int lastRobotRelease = -100000;
+    bool robotQuickPress = false;   // the press being decided came right after a robot release
+    constexpr int ROBOT_QUICK = 40; // ticks
     int tickCount = 0;
 
     enum class InputKind { Tap, Wave, Robot, Other };
@@ -1428,7 +1468,11 @@ namespace {
         if (down) {
             pressTick = tickCount;
             pressKind = kindOf(p1);
+            robotQuickPress = pressKind == InputKind::Robot && tickCount - lastRobotRelease <= st(ROBOT_QUICK);
             return;
+        }
+        if (pressKind == InputKind::Robot) {
+            lastRobotRelease = tickCount;
         }
         if (pressTick < 0) {
             return;
@@ -1440,7 +1484,7 @@ namespace {
         }
         switch (pressKind) {
             case InputKind::Tap: tapHold.add(held); break;
-            case InputKind::Robot: robotHold.add(held); break;
+            case InputKind::Robot: (robotQuickPress ? robotQuickHold : robotHold).add(held); break;
             default: break;
         }
     }
@@ -1452,6 +1496,19 @@ namespace {
 
     int holdEstimate() {
         return tapHold.pick(st(12), 50);  // ~50 ms, a typical tap
+    }
+
+    // v4.3: the robot hold this press most likely gets (a double click's second press: your
+    // double-click holds), and the shortest one you can be counted on for (a quarter of your holds
+    // are shorter): a save may make you hold longer (your release is held back), never shorter
+    HoldStats const& robotStats() {
+        return robotQuickPress && robotQuickHold.count >= 2 ? robotQuickHold : robotHold;
+    }
+    int robotUsual(int fallback) {
+        return robotStats().pick(fallback, 50);
+    }
+    int robotShortest() {
+        return robotStats().pick(0, 25);
     }
 
     // v2.4 moving-object guard: objects the ghost collided with are watched every tick,
@@ -2483,6 +2540,64 @@ namespace {
         ++drift.index;
     }
 
+    // v4.3 trust check (Plan ahead): after a save, where the forecast said you'd go is compared
+    // with where you really go, until your next input. If they part (more than 8 units), or you die
+    // where the forecast said you'd live, the forecast is wrong at that spot (things it can't
+    // predict: some moving or changing objects), and its saves there were wrong assists. For the
+    // rest of this level session, inputs at that spot are left alone instead of the same wrong
+    // assist again every attempt.
+    struct Trust {
+        bool active = false;
+        std::vector<CCPoint> path;
+        int index = 0;
+        int limit = 0;
+        int slice = 0;
+        int delay = 0;
+        int release = -1;  // the forecast lets go here: if the game still holds then, you held longer
+    } trust;
+    std::unordered_map<int, int> untrusted;  // slice -> times a save's forecast was off there
+    int untrustNoted = -100000;
+
+    bool untrustedNear(int slice) {
+        for (int s = slice - 1; s <= slice + 1; ++s) {
+            if (untrusted.contains(s)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void distrust(char const* how, int at) {
+        trust.active = false;
+        ++untrusted[trust.slice];
+        say("plan: the +{}t save's forecast was off ({} at t{}): no more saves at this spot this session", trust.delay, how, at);
+    }
+
+    void trustStep(PlayerObject* real) {
+        if (!trust.active) {
+            return;
+        }
+        if (trust.index >= 0) {
+            if (trust.index >= trust.limit || (trust.release >= 0 && trust.index >= trust.release && buf.appliedInput)) {
+                trust.active = false;  // done, or you held longer than the forecast (a re-jump it didn't model)
+                return;
+            }
+            float err = ccpDistance(real->getPosition(), trust.path[trust.index]);
+            if (err > 8.f) {
+                distrust(fmt::format("{:.0f} units apart", err).c_str(), trust.index);
+                return;
+            }
+        }
+        ++trust.index;
+    }
+
+    void trustDeath() {
+        if (trust.active && trust.index < trust.limit) {
+            distrust("you died, it said you'd live", std::max(trust.index, 0));
+        }
+        trust.active = false;
+    }
+
     // v2.13 level memory. Each level is cut into half-block slices along x. Every buffer
     // decision is remembered at the slice where it was made, and ~0.4 s later it is
     // scored: still alive = it worked, died = it didn't. Over your runs this learns, per
@@ -2925,7 +3040,6 @@ namespace {
         buf.simExtra = 0;
         buf.switchTick = -1;
         buf.turnTick = -1;
-        buf.landedAt = -1;
         buf.simulating = true;
         markLevelNodes(layer);
         buf.ghostDied = false;
@@ -3191,27 +3305,11 @@ namespace {
             }
             // v2.79: after a portal changed the ghost's mode, only surviving the look-ahead counts
             // (the cube's "landed = safe" rule doesn't fit the new mode)
-            if ((flying && !ufoRun) || buf.ghostSwitched) {
-                continue;
-            }
-            if (buf.landFrom >= 0 && tick < buf.landFrom) {
-                // v4.2 plan ahead: a follow-up tap's run, only the tap's own jump can end it
-                airTicks = 0;
-                groundTicks = 0;
+            if ((flying && !ufoRun) || buf.ghostSwitched || buf.fullHorizon) {
                 continue;
             }
 
             bool grounded = buf.ghost1->m_isOnGround && (!second || buf.ghost2->m_isOnGround);
-            if (buf.fullHorizon) {
-                // only surviving the look-ahead counts; v4.2: it notes where the jump first came down
-                if (!grounded) {
-                    ++airTicks;
-                }
-                else if (airTicks >= st(ballRun ? 2 : 6) && buf.landedAt < 0) {
-                    buf.landedAt = survived;
-                }
-                continue;
-            }
             if (grounded && airTicks > 0 && buf.captureKiller) {
                 buf.baseTouchedDown = true;
             }
@@ -3227,7 +3325,6 @@ namespace {
             if (spiderRun) {
                 if (++groundTicks >= st(SPIDER_LAND)) {
                     safe = true;
-                    buf.landedAt = survived;
                     break;
                 }
                 continue;
@@ -3242,7 +3339,6 @@ namespace {
             }
             if (landingDone(groundTicks, tick, buf.landingGoal, st(ballRun ? 8 : 2))) {
                 safe = true;
-                buf.landedAt = survived;
                 break;
             }
             ++groundTicks;
@@ -3298,8 +3394,15 @@ namespace {
 
     // v2.78.4: 1.25x (was 2x): with the searches now sharing the click's time, a whole save
     // stays close to the budget
+    // v4.3: every limit stays under the click's hard 4 ms deadline (handleButton): past it the
+    // forecasts are cut off mid-run, and v4.2 lost whole searches and finished saves to that
+    static constexpr double HARD_MS = 4.0;
+    double capMs(double ms) {
+        return std::min(ms, HARD_MS * 0.9);
+    }
+
     bool clickOverTime() {
-        return clickMs() > buf.budgetMs * 1.25;
+        return clickMs() > capMs(buf.budgetMs * 1.25);
     }
 
     // v2.78.4: what's left of the click's time for a search. Each search used to get the full
@@ -3309,7 +3412,7 @@ namespace {
     // could use all of it, and the normal search then stopped after one delay ("prediction
     // budget hit at +1 ticks" on almost every click near an orb, Heliopolis).
     double searchBudget() {
-        return clickTimed ? std::max(buf.budgetMs - clickMs(), 0.0) : buf.budgetMs;  // v3.6.x: share what is left
+        return clickTimed ? std::max(capMs(buf.budgetMs) - clickMs(), 0.0) : buf.budgetMs;  // v3.6.x: share what is left
     }
 
     struct ClickTimer {
@@ -3330,7 +3433,6 @@ namespace {
         if (buf.manualWaveExitedBounds || !buf.tryBothOrbs || !buf.smart || !buf.touchedOrb || first >= stopAt || clickOverTime()) {
             return first;
         }
-        int landed = buf.landedAt;  // v4.2: where the run that counts came down
         SimEnd firstEnd = *end;
         buf.orbClick = !buf.assumeOrbs;
         int second = simulate(layer, p1, p2, dual, delay, down, horizon, releaseAfter, stopAt, end);
@@ -3338,14 +3440,8 @@ namespace {
         if (firstEnd != SimEnd::StopSearch) {
             *end = SimEnd::Ok;
         }
-        if (buf.manualWaveExitedBounds) {
-            buf.landedAt = landed;
-            return first;
-        }
+        if (buf.manualWaveExitedBounds) return first;
         int best = std::max(first, second);
-        if (second > first) {
-            landed = buf.landedAt;
-        }
         // v2.26: some orbs only work when clicked at a specific moment inside them (levels
         // like Orbit). The ghost's orb clicks are also tried 3 and 6 ticks into the orb.
         // v4.2: plan ahead does this too: you won't hit every later orb on its first tick
@@ -3357,20 +3453,13 @@ namespace {
                 int ret = simulate(layer, p1, p2, dual, delay, down, horizon, releaseAfter, stopAt, &lateEnd);
                 buf.orbClickDelay = 0;
                 buf.orbClick = buf.assumeOrbs;
-                if (buf.manualWaveExitedBounds) {
-                    buf.landedAt = landed;
-                    return best;
-                }
-                if (ret > best) {
-                    landed = buf.landedAt;
-                }
+                if (buf.manualWaveExitedBounds) return best;
                 best = std::max(best, ret);
                 if (best >= stopAt || clickOverTime()) {
                     break;
                 }
             }
         }
-        buf.landedAt = landed;
         return best;
     }
 
@@ -3455,7 +3544,26 @@ namespace {
     // search itself keeps its budget.
     void decided(PlayLayer* layer, PlayerObject* p1, PlayerObject* p2, bool dual, int delay, bool down, int horizon, int releaseAfter) {
         memoryNote(p1, delay);
-        if (clickMs() > buf.budgetMs * 1.5) {
+        trust.active = false;
+        // v4.3 trust check: a save (not wave or ship: those are steered input by input) with time to spare
+        bool steered = p1->m_isDart || p1->m_isShip || (p2 && (p2->m_isDart || p2->m_isShip));
+        if (delay > 0 && buf.planAhead && !steered && clickMs() < HARD_MS * 0.6) {
+            trust.path = recordRun(layer, p1, p2, dual, delay, down, horizon, releaseAfter);
+            int limit = static_cast<int>(trust.path.size());
+            if (buf.firstOrbTick >= 0) {
+                limit = std::min(limit, buf.firstOrbTick);  // the forecast hits later orbs by itself; you may not
+            }
+            if (p1->m_isRobot && releaseAfter > 0) {
+                limit = std::min(limit, delay + releaseAfter);  // your real hold can differ from the forecast's
+            }
+            trust.limit = std::min(limit, st(90));
+            trust.active = !buf.simAborted && trust.limit > delay + st(4);
+            trust.index = buf.firstStep < 1.f ? 0 : -1;
+            trust.slice = sliceOf(p1);
+            trust.delay = delay;
+            trust.release = down && releaseAfter >= 0 ? delay + releaseAfter : -1;
+        }
+        if (clickMs() > HARD_MS * 0.75) {
             finishDrift("");  // no time left for the debug runs this click
             return;
         }
@@ -3497,92 +3605,6 @@ namespace {
             }
         }
         return -1;
-    }
-
-    // v4.2 plan ahead: a jump that lands is only fine if what comes after it can still be made.
-    // From the landing the run goes on without clicking; if it then crashes soon, one more tap is
-    // tried at a few times before that crash, and the tap's own jump has to land too.
-    // 1 = fine (nothing in the way soon, or a tap gets past it), 0 = a dead end (no tap does),
-    // -1 = not checked (no landing, out of time, a portal or a mode change on the way).
-    constexpr int FOLLOW_LEN = 70;     // how far past the landing the free run goes
-    constexpr int FOLLOW_ROOMY = 40;   // a crash this long after the landing leaves time to react
-    constexpr int FOLLOW_TAPS[] = { 8, 12, 5, 16, 22, 30, 3 };  // a tap this many ticks before the crash
-
-    int followUp(PlayLayer* layer, PlayerObject* p1, PlayerObject* p2, bool dual, int delay, bool down, int releaseAfter,
-        int landedAt, bool ball, int* tapAt = nullptr) {
-        if (landedAt < 0 || clickMs() > buf.budgetMs * 0.75) {
-            return -1;
-        }
-        int length = landedAt + st(FOLLOW_LEN);
-        SimEnd e;
-        buf.orbClick = buf.assumeOrbs;
-        bool wasFull = buf.fullHorizon;
-        buf.fullHorizon = true;
-        int free = simulate(layer, p1, p2, dual, delay, down, length, releaseAfter, length, &e);
-        buf.fullHorizon = wasFull;
-        if (free >= length || buf.lastRunSwitched || e == SimEnd::StopSearch) {
-            return 1;
-        }
-        if (free <= landedAt) {
-            return -1;  // didn't come down the same way: not something to judge
-        }
-        if (free - landedAt >= st(FOLLOW_ROOMY)) {
-            return 1;
-        }
-        int hold = std::max(0, releaseAfter);
-        for (int m : FOLLOW_TAPS) {
-            int at = free - st(m);
-            // the tap is pressed one tick after `at`, from the touchdown on (landedAt is counted a
-            // few ground ticks after it: 3 for a cube, 9 for a ball), and after this click's release
-            if (at + 2 < landedAt - (st(ball ? 8 : 2) + 1) || at <= hold + 1) {
-                continue;
-            }
-            if (clickOverTime()) {
-                return -1;
-            }
-            int len = std::min(free + st(60), at + st(100));
-            buf.retapAt = at;
-            buf.landFrom = delay + at + 1;
-            SimEnd te;
-            int r = simulate(layer, p1, p2, dual, delay, down, len, releaseAfter, len, &te);
-            buf.retapAt = -1;
-            buf.landFrom = -1;
-            if (r >= len) {
-                if (tapAt) {
-                    *tapAt = at;
-                }
-                return 1;
-            }
-        }
-        return 0;
-    }
-
-    // v4.2 plan ahead: the smallest delay from `from` on whose jump lands and leaves a next click.
-    // 0 = none (or out of time).
-    int planSearch(PlayLayer* layer, PlayerObject* p1, PlayerObject* p2, bool dual, bool down, int horizon, int releaseAfter,
-        int from, int maxDelay, bool ball, int* landed) {
-        for (int k = from; k <= maxDelay; ++k) {
-            if (clickOverTime()) {
-                return 0;
-            }
-            SimEnd e;
-            int ret = simulateOrbs(layer, p1, p2, dual, k, down, horizon, releaseAfter, horizon, &e);
-            if (e == SimEnd::StopSearch) {
-                return 0;
-            }
-            if (ret < horizon || buf.landedAt < 0) {
-                continue;
-            }
-            int f = followUp(layer, p1, p2, dual, k, down, releaseAfter, buf.landedAt, ball);
-            if (f < 0) {
-                return 0;
-            }
-            if (f > 0) {
-                *landed = ret;
-                return k;
-            }
-        }
-        return 0;
     }
 
     // v2.6 orb alignment: a press made a little before reaching an orb would be wasted
@@ -3685,7 +3707,7 @@ namespace {
         std::string nextNote;  // v2.83: what the next-click check found
         // v2.79: orb clicks get more time (1.75x the budget for the scan, 2x with the robustness
         // check): at 240 fps one frame (~4 ms) only covered about 6 ticks of ORBIT's 20-tick orbs
-        double orbBudget = buf.budgetMs * 1.75;
+        double orbBudget = std::min(buf.budgetMs * 1.75, HARD_MS * 0.4);  // v4.3: leaves time for the rest of the click
         for (int k = from; k <= to; ++k) {
             if (clickMs() > orbBudget) {
                 trace += " (budget)";
@@ -3733,7 +3755,7 @@ namespace {
                 if (k < safeStart || k > safeEnd) {
                     continue;
                 }
-                if (clickMs() > buf.budgetMs * 2.0 || robustAt(k)) {
+                if (clickMs() > std::min(buf.budgetMs * 2.0, HARD_MS * 0.55) || robustAt(k)) {
                     found = k;
                     break;
                 }
@@ -3848,17 +3870,24 @@ namespace {
     bool quickScore = false;
 
     int robotScore(PlayLayer* layer, PlayerObject* p1, PlayerObject* p2, bool dual, int delay, int horizon, int target, SimEnd* end) {
-        int usual = robotHold.pick(st(20), 50);
+        int usual = robotUsual(st(20));
         int best = simulateOrbs(layer, p1, p2, dual, delay, true, horizon, usual, target, end);
+        int first = best;
         robotUsedHold = usual;
         if (best >= target || *end == SimEnd::StopSearch || quickScore) {
             return best;
         }
+        int shortest = delay > 0 && buf.planNow ? robotShortest() : 0;
         int holds[std::size(ROBOT_HOLDS)];
         std::copy(std::begin(ROBOT_HOLDS), std::end(ROBOT_HOLDS), holds);
         std::stable_sort(std::begin(holds), std::end(holds), [&](int a, int b) { return std::abs(st(a) - usual) < std::abs(st(b) - usual); });
         for (int hold : holds) {
             if (std::abs(st(hold) - usual) < st(3)) {
+                continue;
+            }
+            // v4.3: both runs hold until the shorter hold ends, so a crash before then is the same
+            // crash (no need to run it); and a save can't count on a hold shorter than you do
+            if (std::min(st(hold), usual) > first || st(hold) < shortest) {
                 continue;
             }
             if (clickOverTime()) {
@@ -4639,6 +4668,23 @@ namespace {
         return text;
     }
 
+    // v4.3 wave spam: the gaps between your last inputs (newest first), in physics ticks
+    int recentGaps[3] = { 1000, 1000, 1000 };
+    void pushGap(int gap) {
+        recentGaps[2] = recentGaps[1];
+        recentGaps[1] = recentGaps[0];
+        recentGaps[0] = gap;
+    }
+    // your spam rhythm: the last three gaps all 6-24 ticks and close to each other (0 = no rhythm)
+    int waveRhythm() {
+        int lo = std::min({ recentGaps[0], recentGaps[1], recentGaps[2] });
+        int hi = std::max({ recentGaps[0], recentGaps[1], recentGaps[2] });
+        if (lo < st(6) || hi > st(24) || hi * 10 > lo * 17) {
+            return 0;
+        }
+        return (recentGaps[0] + recentGaps[1] + recentGaps[2] + 1) / 3;
+    }
+
     // v4.2 macro guide (defined with the macro reader)
     void guideLoad(PlayLayer* layer, bool force);
     int guideDelay(PlayLayer* layer, PlayerObject* p1, bool down, int maxDelay);
@@ -4765,6 +4811,7 @@ namespace {
             else {
                 buf.rapid = 0;
             }
+            pushGap(buf.sinceInput);  // v4.3
             buf.sinceInput = 0;
         }
         bool anyUfo = p1->m_isBird || (p2 && p2->m_isBird);
@@ -4887,11 +4934,13 @@ namespace {
         bool anyRobot = p1->m_isRobot || (p2 && p2->m_isRobot);
         int releaseAfter = -1;
         if (down && !anyWave && !anyShip) {
-            releaseAfter = anyRobot ? robotHold.pick(-1, 50) : holdEstimate();
+            releaseAfter = anyRobot ? robotUsual(-1) : holdEstimate();
         }
 
+        // v4.3 trust check: a spot where a save's forecast was wrong this session gets no saves
+        bool distrusted = buf.planAhead && !untrusted.empty() && !anyWave && untrustedNear(sliceOf(p1));
         // v4.2 macro guide: the bot's next input of this kind, if it's up to the max delay away
-        int guideK = (buf.guideOn && !resuming && !twoPlayer && !anyShip) ? guideDelay(layer, p1, down, maxDelay) : -1;
+        int guideK = (buf.guideOn && !resuming && !twoPlayer && !anyShip && !distrusted) ? guideDelay(layer, p1, down, maxDelay) : -1;
 
         // On the ground a press is a jump; only move it onto an orb if the setting says so.
         bool grounded = p1->m_isOnGround && (!p2 || p2->m_isOnGround);
@@ -4909,7 +4958,8 @@ namespace {
                     buf.firstOrbTick);
             }
         }
-        if (down && !anyWave && !anyShip && buf.orbAlign && buf.smart && (!grounded || buf.orbAlignGround) && !resuming && guideK <= 0) {
+        if (down && !anyWave && !anyShip && buf.orbAlign && buf.smart && (!grounded || buf.orbAlignGround) && !resuming && guideK <= 0 &&
+            !distrusted) {
             int orbLanded = 0;
             int k = memorySaysSkip(sliceOf(p1)) ? 0 : alignOrb(layer, p1, p2, dual, horizon, releaseAfter, memoryDelay(sliceOf(p1)), maxDelay, &orbLanded);
             if (k > 0 && (buf.clickExpired || std::chrono::steady_clock::now() > buf.simDeadline)) {
@@ -4924,6 +4974,7 @@ namespace {
                 // v2.80.1: says so when it isn't a full save (the orb is used, but a crash still follows)
                 say("ORB {} +{}t ({:g}f) -> {}t{}", buf.orbWasTiming ? "timing" : "press", k, k * TICK, orbLanded,
                     orbLanded < horizon ? fmt::format(" (not a full save: still crashes in {}t)", orbLanded) : std::string());
+                buf.coreDone = true;  // alignOrb already drops a timing it didn't finish in time
                 noteSave(layer, k);
                 decided(layer, p1, p2, dual, k, down, horizon, releaseAfter);
                 buf.shift = k;
@@ -4948,6 +4999,68 @@ namespace {
         bool swingPress = down && anySwing && !anyWave && !anyShip && !ufoPress && buf.swingSmart;
         ufoPress = ufoPress || swingPress;
         bool shipInput = anyShip && !anyWave;  // v2.25: press or release, both steer the ship
+
+        // v4.3 wave spam (Plan ahead): in a fast zigzag every input "died" at your next one (the
+        // normal check wants 16 quiet ticks after a turn), so nothing was ever saved and each input
+        // cost a full search. With a steady rhythm, the forecast now turns where your next input
+        // comes: an input is fine if it lasts until then; one that crashes first (too early) is
+        // held back the least it takes to make it past your next turn.
+        int rhythm = (cubeStyleWave && buf.planAhead && !dual && !resuming && guideK <= 0) ? waveRhythm() : 0;
+        if (rhythm > 0) {
+            struct PlanReset {
+                bool bounds = buf.checkManualWaveBounds;
+                ~PlanReset() {
+                    buf.plan = nullptr;
+                    buf.checkManualWaveBounds = bounds;
+                }
+            } planReset;
+            std::vector<int> turn { rhythm };
+            auto rhythmRun = [&](int k, int target, SimEnd* e) {
+                buf.plan = &turn;
+                buf.checkManualWaveBounds = k > 0 && !buf.offscreenFill;  // no shortcuts through a known wall
+                int r = simulateOrbs(layer, p1, p2, dual, k, down, horizon, -1, target, e);
+                buf.plan = nullptr;
+                if (buf.manualWaveExitedBounds) {
+                    r = 0;
+                }
+                return r;
+            };
+            std::string tag = midTick > 0.f ? fmt::format(" @{:.2f}", midTick) : std::string();
+            int after = std::min(rhythm, st(10));  // how long past your next turn it has to make it
+            SimEnd e0;
+            int now = rhythmRun(0, rhythm + after, &e0);
+            if (now >= rhythm + st(2) || e0 == SimEnd::StopSearch || buf.train) {
+                decided(layer, p1, p2, dual, 0, down, horizon, -1);
+                buf.appliedInput = down;
+                return false;
+            }
+            int last = std::min(maxDelay, rhythm - st(4));
+            for (int k = 1; k <= last && !clickOverTime(); ++k) {
+                SimEnd e;
+                int target = rhythm - k + after;
+                int ret = rhythmRun(k, target, &e);
+                if (e == SimEnd::StopSearch) {
+                    break;
+                }
+                if (ret >= target) {
+                    buf.coreDone = !buf.simAborted;
+                    noteSave(layer, k);
+                    say("SAVED {}{} +{}t ({:g}f)  {}->{}  [spam, your rhythm {}t]", down ? "press" : "release", tag, k, k * TICK, now,
+                        k + ret, rhythm);
+                    decided(layer, p1, p2, dual, k, down, horizon, -1);
+                    buf.shift = k;
+                    queueInput(k - early, down);
+                    return true;
+                }
+            }
+            if (buf.explain) {
+                say("pass {}{}: spam (rhythm {}t), crashes in {}t and no hold-back up to +{}t fixes it", down ? "press" : "release", tag,
+                    rhythm, now, last);
+            }
+            decided(layer, p1, p2, dual, 0, down, horizon, -1);
+            buf.appliedInput = down;
+            return false;
+        }
         buf.captureKiller = true;
         buf.baseTouchedDown = false;
         buf.killerSeen = false;
@@ -4960,7 +5073,6 @@ namespace {
                                  : simulateOrbs(layer, p1, p2, dual, 0, down, horizon, releaseAfter, horizon, &end);
         int baseHold = robotUsedHold;  // v2.82: the hold that made pressing now safe
         bool baseSwitched = buf.lastRunSwitched;
-        int baseLanded = buf.landedAt;  // v4.2: where pressing now comes down (-1: it doesn't)
         buf.captureKiller = false;
         buf.trackMovers = false;
         // v2.83: through a mode portal the ghost never clicks again, so the new mode's first
@@ -5030,6 +5142,7 @@ namespace {
                     if (robotPress) {
                         releaseAfter = robotUsedHold;
                     }
+                    buf.coreDone = !buf.simAborted;
                     noteSave(layer, k);
                     say("MACRO {}{} +{}t ({:g}f)  bot +{}t{}", down ? "press" : "release", tickTag, k, k * TICK, guideK,
                         base >= horizon ? "" : fmt::format(", now dies in {}t", base));
@@ -5080,6 +5193,7 @@ namespace {
                     }
                 }
                 if (bestK > 0 && !buf.train) {
+                    buf.coreDone = !buf.simAborted;
                     noteSave(layer, bestK);
                     say("MORE TIME {}{} +{}t: crash t{} -> {} (died here {}x)", down ? "press" : "release", tickTag, bestK, crash0,
                         bestCrash < 0 ? std::string("none") : fmt::format("t{}", bestCrash), spotAround(sliceOf(p1)).deaths);
@@ -5087,27 +5201,6 @@ namespace {
                     buf.shift = bestK;
                     queueInput(bestK - early, down);
                     return true;
-                }
-            }
-            // v4.2 plan ahead: your jump lands, but right into something no next click gets past
-            // (a headhitter, an orb chain, a spike right after the landing). A timing whose
-            // landing leaves you a next click is used instead; if there's none, the click goes
-            // through as it is.
-            bool cubeLike = down && !anyFlyer && !anyRobot && !anySpider && !anyWave && !anyShip;
-            if (buf.planNow && cubeLike && baseLanded >= 0 && !baseSwitched && !buf.train) {
-                int f = followUp(layer, p1, p2, dual, 0, down, releaseAfter, baseLanded, anyBall);
-                if (f == 0) {
-                    int planLanded = 0;
-                    int k = planSearch(layer, p1, p2, dual, down, horizon, releaseAfter, 1, maxDelay, anyBall, &planLanded);
-                    if (k > 0) {
-                        noteSave(layer, k);
-                        say("PLAN press{} +{}t ({:g}f): now lands where nothing gets past what's next", tickTag, k, k * TICK);
-                        decided(layer, p1, p2, dual, k, down, horizon, releaseAfter);
-                        buf.shift = k;
-                        queueInput(k - early, down);
-                        return true;
-                    }
-                    say("plan: press{} lands into a dead end, no timing up to +{}t gets past it", tickTag, maxDelay);
                 }
             }
             if (buf.explain) {
@@ -5121,7 +5214,7 @@ namespace {
             }
             // v2.82: a robot press that's only safe with a hold unlike your usual one
             if (robotPress && baseHold > 0) {
-                int usual = robotHold.pick(st(20), 50);
+                int usual = robotUsual(st(20));
                 if (std::abs(baseHold - usual) >= st(3)) {
                     if (buf.explain) {
                         say("robot: safe with a {} hold ({}t, you usually hold {}t)", baseHold > usual ? "longer" : "shorter", baseHold,
@@ -5153,6 +5246,15 @@ namespace {
         // v2.13 memory: saves at this spot kept ending in deaths, so the prediction can't be
         // trusted here. Leave the input alone.
         int slice = sliceOf(p1);
+        if (distrusted) {
+            if (tickCount - untrustNoted > st(120)) {
+                untrustNoted = tickCount;
+                say("plan: the forecast was wrong at this spot earlier, input left alone");
+            }
+            decided(layer, p1, p2, dual, 0, down, horizon, releaseAfter);
+            buf.appliedInput = down;
+            return false;
+        }
         if (memorySaysSkip(slice)) {
             say("memory: saves here failed before, input left alone");
             decided(layer, p1, p2, dual, 0, down, horizon, releaseAfter);
@@ -5237,24 +5339,10 @@ namespace {
             return false;
         }
 
-        // v4.2 plan ahead: the save's jump has to leave you a next click too. If it lands into a
-        // dead end, a later timing that doesn't is used (if there's none, the save stays).
+        // v4.3: the save is decided; what follows (robustness, path view) is optional and may run
+        // out of time without throwing the save away
+        buf.coreDone = !buf.simAborted;
         bool planNote = false;
-        if (buf.planNow && groundPress && landed >= horizon && !fromMemory && !buf.train && clickMs() < buf.budgetMs * 0.75) {
-            SimEnd e;
-            int ret = simulateOrbs(layer, p1, p2, dual, saved, down, horizon, releaseAfter, horizon, &e);
-            if (ret >= horizon && buf.landedAt >= 0 &&
-                followUp(layer, p1, p2, dual, saved, down, releaseAfter, buf.landedAt, anyBall) == 0) {
-                int planLanded = 0;
-                int k = planSearch(layer, p1, p2, dual, down, horizon, releaseAfter, saved + 1, maxDelay, anyBall, &planLanded);
-                if (k > 0) {
-                    saved = k;
-                    landed = planLanded;
-                    planNote = true;
-                }
-            }
-        }
-
         // v2.28 robustness check. A save can work in the exact predicted conditions and still
         // fail for real, because a real run is always a hair off (a fraction of a tick, a bit
         // of float error). So the chosen delay must also survive with you starting slightly
@@ -5278,7 +5366,7 @@ namespace {
                 }
                 return true;
             };
-            if (clickMs() < buf.budgetMs && !robust(saved)) {
+            if (clickMs() < HARD_MS * 0.5 && !robust(saved)) {  // v4.3: only with time to spare
                 for (int k = saved + 1; k <= std::min(maxDelay, saved + st(3)) && !clickOverTime(); ++k) {
                     SimEnd e;
                     int ret = scoreAt(k, target, &e);
@@ -11054,8 +11142,9 @@ namespace online {
             return;
         }
 
-        // 1. cheap: does doing nothing crash soon? (v3.6.x: Maximum input delay, 2..6 ticks)
-        int window = st(std::clamp(static_cast<int>(cbfprofile::delayTicks()), 2, 6));
+        // 1. cheap: does doing nothing crash soon? v4.3: up to 24 ticks ahead (it was 2-6, and a
+        // spike has to be jumped well before you reach it, so a late jump was never caught)
+        int window = st(24);
         buf.sawMover = false;
         buf.skipPress = true;
         buf.orbClick = false;  // no clicks at all in the do-nothing run
@@ -11069,19 +11158,28 @@ namespace online {
 
         // 2. a click now, held as long as you usually hold, must be fully safe
         bool flyer = isFlying(p1) || (p2 && isFlying(p2));
-        int horizon = st(flyer ? 48 : std::clamp(buf.groundHorizon, 48, 240));
-        int hold = std::max(1, holdEstimate());
+        int horizon = st(flyer ? 48 : std::clamp(buf.groundHorizon, 48, 120));
+        int hold = std::max(1, p1->m_isRobot ? robotUsual(st(20)) : holdEstimate());
         buf.trackMovers = buf.avoidMovers;
         int press = simulateOrbs(layer, p1, p2, dual, 0, true, horizon, hold, horizon, &end);
         buf.trackMovers = false;
         if (buf.simAborted || press < horizon || (buf.avoidMovers && buf.sawMover)) {
             return;
         }
+        // 3. v4.3: only at the last moment: while a click at the next check (2 ticks on) still
+        // makes it too, your own click still has time to come
+        if (idle > st(2)) {
+            SimEnd later;
+            int next = simulateOrbs(layer, p1, p2, dual, st(2), true, horizon, hold, horizon, &later);
+            if (buf.simAborted || next >= horizon) {
+                return;
+            }
+        }
         buf.autoClicked = true;
         buf.autoClickTick = tickCount;
         sendButton(layer, true);
         queueInput(hold, false);
-        say("AUTO click: doing nothing dies in {}t, clicking now is safe (hold {}t)", idle, hold);
+        say("AUTO click: last moment to click (doing nothing dies in {}t), clicked for you (hold {}t)", idle, hold);
     }
 
     // v2.85 no-hitch: the decision for a click whose search ran out of time goes on, from where
@@ -11148,7 +11246,7 @@ namespace online {
             buf.robotAutoRelease = buf.dashAutoRelease = false;
             if (allow && buf.appliedInput == buf.realInput && tickCount - buf.lastAutoPoll >= 2) {
                 buf.lastAutoPoll = tickCount;
-                buf.simDeadline = std::chrono::steady_clock::now() + std::chrono::microseconds(1000);
+                buf.simDeadline = std::chrono::steady_clock::now() + std::chrono::microseconds(1500);  // v4.3: was 1 ms
                 buf.simDeadlineOn = true;
                 buf.simAborted = false;
                 tryAutoRelease(layer, player);
@@ -11777,6 +11875,7 @@ class $modify(BufPlayLayer, PlayLayer) {
         buf.rapid = 0;
         forgetPress();
         memoryDeath();
+        trustDeath();
         benchFinish();
         refreshHeatmap();
         endAttempt();
@@ -11812,6 +11911,8 @@ class $modify(BufPlayLayer, PlayLayer) {
         benchBestDirty = false;
         benchBestTicks = benchSavedTicks();
         loadProfile();
+        untrusted.clear();      // v4.3 trust check: per level session
+        trust.active = false;
         guideLoad(this, true);  // v4.2 macro guide
         buf.ghost1 = makeGhost(this);
         buf.ghost2 = makeGhost(this);
@@ -11980,6 +12081,10 @@ class $modify(BufPlayLayer, PlayLayer) {
     }
 
     void onQuit() {
+        // v4.3: the log is copied (and saved to the logs folder) by itself when you leave a level
+        if (buf.owner == this && !exportLines.empty()) {
+            exportConsole(true);
+        }
         assist::OffDot::sync(this, true);
         wideForget();
         benchFinish();
@@ -12274,6 +12379,7 @@ class $modify(BufPlayerObject, PlayerObject) {
                 benchStart(layer, this);
             }
             driftStep(this);
+            trustStep(this);
             memoryTick();
             if (autoplay.active) {
                 autoplayTick(layer, this);
@@ -13222,6 +13328,7 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
             auto* p1 = this->m_player1;
             if (down || (p1 && (p1->m_isDart || p1->m_isRobot))) {
                 finishDrift("");
+                trust.active = false;  // v4.3: your next input: the save's forecast is no longer what happens
             }
             recordRealInput(down, p1);
         }
@@ -13252,12 +13359,14 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
             buf.simDeadlineOn = true;
             buf.simAborted = false;
             buf.clickExpired = false;
+            buf.coreDone = false;
             bool held = intercept(this, down, isPlayer1);
             bool expired = buf.clickExpired || std::chrono::steady_clock::now() > buf.simDeadline;
             buf.simDeadlineOn = false;
             buf.simAborted = false;
-            if (held && expired && wasIdle) {
+            if (held && expired && wasIdle && !buf.coreDone) {
                 // v3.6.x final timeout veto: your input goes through instead of an unfinished save
+                // (v4.3: a save that was finished in time is kept)
                 resetPending();
                 buf.realInput = buf.appliedInput = down;
                 held = false;

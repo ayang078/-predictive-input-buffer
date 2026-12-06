@@ -6,11 +6,11 @@
 		"mac": "2.2091",
 		"ios": "2.2091"
 	},
-	"version": "v4.2.0",
+	"version": "v4.3.0",
 	"id": "basu.input-buffer",
 	"name": "Click Before Frames",
 	"developer": "BASU",
-	"description": "BASU 4.2.0: the 4.0.3 Legacy buffer with Plan ahead (holistic cube, ball and orb timing), 10f / 12f stages and an optional macro guide.",
+	"description": "BASU 4.3.0: the 4.0.3 Legacy buffer with Plan ahead, 10f / 12f stages, last-moment Rescue, an optional macro guide and automatic log copies.",
 	"settings": {
 		"delay-ticks": {
 			"type": "int",
@@ -32,7 +32,7 @@
 			"default": 90,
 			"min": 30,
 			"max": 180,
-			"description": "Maximum forecast length after a candidate input. At 240 TPS, 60 ticks are 250 ms and 90 ticks are 375 ms. Longer costs more work and can include obstacles needing another click. Cube and mini-cube Wide checks can finish on the first collision-checked landing after at least 6 airborne ticks and 3 ticks beyond the first predicted no-click death point. A short platform can therefore complete this hop; the following hop still needs its own click. Wave keeps its shorter derived horizon and orb alignment keeps its existing rule. Forecasts share a CPU deadline and may be inconclusive.",
+			"description": "How far each forecast looks after a click. At 240 TPS, 90 ticks are 375 ms. Longer sees more but each click has a hard 4 ms limit, so 180 means fewer timings get tried; 90 to 120 works best.",
 			"control": {
 				"arrows": true,
 				"arrow-step": 10,
@@ -44,7 +44,7 @@
 			"type": "bool",
 			"name": "Rescue inputs",
 			"default": true,
-			"description": "Allows automatic rescue after a fresh eligible P1 press in this attempt. With Wide ON, a grounded cube or mini-cube can receive a verified one-tick jump before your next click: danger is checked up to Maximum input delay, capped at 32 ticks. No jump is generated from proven-safe idle, an unverified candidate or a timeout. A physical press arriving within the short grace window can be matched to that auto jump; that press and its paired release are consumed to prevent a duplicate. Later presses remain normal. This cannot rescue an already-missed first click before arming. It never lets go of a wave hold for you; wave, ship and dual stay manual. Reset, pause and checkpoints clear stale actions. Prediction adds CPU work and is approximate."
+			"description": "After your first press in an attempt, clicks for you at the last moment a click still makes it, when you haven't clicked yet (a late jump over spikes, a late orb, a late flap). Your own late press right after is ignored, so it doesn't jump twice. Cube, ball, UFO, robot, spider and swing; never wave or ship. With Wide on, grounded cubes also get Wide's checks."
 		},
 		"wide-window": {
 			"type": "bool",
@@ -76,7 +76,7 @@
 			"type": "bool",
 			"name": "Plan ahead",
 			"default": true,
-			"description": "Cube, ball and orb clicks are judged with what comes next in mind: a jump that lands where no next click gets past the following obstacle (headhitters, orb chains) is moved to a timing that leaves you one, saves must work with you half a tick ahead or behind, later orbs in the forecast may be hit a little late like you would, and a click inside an orb that dies is moved to the middle of the orb's safe ticks. Wave and ship are not affected. Off = exactly the 4.0.3 behavior."
+			"description": "Smarter judging, wave and ship aside except wave spam. Saves are checked with you half a tick ahead or behind (when there's time). Later orbs in a forecast may be hit a little late like you would, and a click inside an orb that dies moves to the middle of the orb's safe ticks. Wave spam is judged by your own rhythm. A robot save never counts on a shorter hold than you use. After each save the forecast is compared with what really happens; where it was wrong, that spot gets no more saves for the rest of the session (no more repeating the same wrong assist). Off = the 4.0.3 behavior."
 		},
 		"macro-guide": {
 			"type": "bool",
