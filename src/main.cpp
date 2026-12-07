@@ -440,6 +440,17 @@ namespace {
         int goalAfter = 0;           // orbs touched up to this tick belong to the click itself
         int goalTick = -1;           // the tick the run reached a new orb
         std::vector<GameObject*> pressRings;
+        // v4.5 (Plan ahead): the run goes on through that orb without clicking it, to see how long
+        // you're inside it; then the orb is clicked at a few times inside that stretch (separate
+        // runs), and the input only counts as safe if one of those makes it
+        GameObject* goalRing = nullptr;
+        int goalLastTouch = -1;      // last tick the run was inside that orb
+        int goalEnd = -1;            // the run left it (or crashed) after this tick
+        int goalClickAt = -1;        // this run clicks that orb at this tick ...
+        GameObject* branchRing = nullptr;  // ... this orb
+        int goalTap = 12;            // how long that click is held
+        int goalAfterMin = -1;       // orb alignment: orbs touched up to here are the aligned click's own
+        int aheadFails = 0;          // runs that reached the next orb, but no click inside it made it
         bool driftCheck = false;     // v2.4: log how far the real player strays from the prediction
         std::vector<CCPoint>* recordPath = nullptr;  // v2.4: ghost1 positions of the current run
         bool showPath = false;       // v2.11: draw the predicted path (F10)
@@ -3100,8 +3111,12 @@ namespace {
         buf.laterOrbTick = -1;
         buf.minClear = 1e9f;
         buf.goalTick = -1;
-        buf.goalAfter = delay + st(2);
+        buf.goalAfter = std::max({ delay + st(2), buf.goalAfterMin, buf.goalClickAt >= 0 ? buf.goalClickAt + st(2) : 0 });
         buf.pressRings.clear();
+        buf.goalRing = nullptr;
+        buf.goalLastTouch = -1;
+        buf.goalEnd = -1;
+        int goalTapEnd = -1;
         buf.laterOrbTouched = false;
         buf.orbUsedTick = -1;
 
@@ -3275,6 +3290,19 @@ namespace {
                     pressGhost(buf.ghost2, !down);
                 }
             }
+            if (buf.goalClickAt >= 0) {
+                // v4.5: this run clicks the next orb here (let go first if still holding)
+                if (tick == buf.goalClickAt) {
+                    if (buf.held1) {
+                        pressGhost(buf.ghost1, false);
+                    }
+                    pressGhost(buf.ghost1, true);
+                    goalTapEnd = tick + std::max(1, buf.goalTap);
+                }
+                else if (tick == goalTapEnd && buf.held1) {
+                    pressGhost(buf.ghost1, false);
+                }
+            }
             if (buf.plan) {
                 for (int t : *buf.plan) {
                     if (t == tick) {
@@ -3325,9 +3353,18 @@ namespace {
                 safe = tick >= delay;
                 break;
             }
-            if (buf.goalTick >= 0 && tick >= buf.goalTick + st(3)) {
-                safe = tick >= delay;  // v4.4: reached the next orb alive (and lived 3 ticks in it)
-                break;
+            if (buf.goalTick >= 0) {
+                if (buf.goalClickAt >= 0 || !buf.goalRing) {
+                    if (tick >= buf.goalTick + st(3)) {
+                        safe = tick >= delay;  // v4.4: reached the next orb alive (and lived 3 ticks in it)
+                        break;
+                    }
+                }
+                else if (tick > buf.goalLastTouch + 1 || tick >= buf.goalTick + st(40)) {
+                    buf.goalEnd = std::min(tick, buf.goalLastTouch);  // v4.5: out of the orb it didn't click
+                    safe = tick >= delay;
+                    break;
+                }
             }
             if (buf.ghost1->m_isOnGround) {
                 everGround = true;
@@ -3402,6 +3439,13 @@ namespace {
             ++groundTicks;
         }
 
+        if (died && buf.goalTick >= 0 && buf.goalRing && buf.goalClickAt < 0 && tick > buf.goalTick && tick >= delay) {
+            // v4.5: it crashed inside / right after the next orb, which it didn't click: it made it there
+            died = false;
+            buf.ghostDied = false;
+            safe = true;
+            buf.goalEnd = std::max(buf.goalTick, std::min(tick - 1, buf.goalLastTouch));
+        }
         restoreScripted();
         if (!movers.empty()) {
             placeMovers(0);  // back exactly where they were
@@ -3483,17 +3527,110 @@ namespace {
         }
     };
 
+    // v4.5 (Plan ahead): a run that reached your next orb alive only counts if that orb can still
+    // be clicked: it's clicked in the middle of the stretch you're inside it, then a quarter and
+    // three quarters in (each a run of its own). With `all`, every one of those is tried (to score
+    // how easy the orb is), otherwise the first that makes it is enough.
+    struct OrbAhead {
+        int planned = 0;  // click times to try
+        int tried = 0;
+        int made = 0;
+        int span = 0;     // ticks you're inside the orb
+    };
+    OrbAhead lastAhead;
+
+    int orbAhead(PlayLayer* layer, PlayerObject* p1, PlayerObject* p2, bool dual, int delay, bool down, int horizon, int releaseAfter,
+        int stopAt, int ret, bool all) {
+        lastAhead = {};
+        if (ret < stopAt || !buf.orbGoal || buf.goalTick < 0 || !buf.goalRing || buf.goalClickAt >= 0 || (dual && p2) ||
+            buf.recordPath || buf.plan || buf.simFrom || buf.simAborted || clickMs() > HARD_MS * 0.7) {
+            return ret;
+        }
+        int lo = buf.goalTick;
+        int hi = std::max(lo, buf.goalEnd >= 0 ? buf.goalEnd : buf.goalLastTouch);
+        int n = hi - lo;
+        std::vector<int> times;
+        for (int t : { lo + n / 2, lo + n / 4, lo + (3 * n) / 4 }) {
+            if (std::find(times.begin(), times.end(), t) == times.end()) {
+                times.push_back(t);
+            }
+        }
+        lastAhead.planned = static_cast<int>(times.size());
+        lastAhead.span = n + 1;
+
+        // what the callers read about the run stays the plain run's
+        GameObject* ring = buf.goalRing;
+        int goalTick = buf.goalTick, goalEnd = buf.goalEnd, goalLast = buf.goalLastTouch;
+        int orbUsed = buf.orbUsedTick, firstOrb = buf.firstOrbTick, lastOrb = buf.lastOrbTick, laterOrb = buf.laterOrbTick;
+        bool laterTouched = buf.laterOrbTouched, touched = buf.touchedOrb, switched = buf.lastRunSwitched, died = buf.ghostDied;
+        bool portal = buf.ghostHitPortal;
+        int leftGround = buf.leftGroundTick, turn = buf.turnTick;
+        float clear = buf.minClear;
+        bool capture = buf.captureKiller;
+        buf.captureKiller = false;
+        buf.goalTap = std::clamp(holdEstimate(), st(2), st(12));
+
+        int best = -1;
+        for (int t : times) {
+            if (clickMs() > HARD_MS * 0.75 || clickOverTime()) {
+                break;
+            }
+            buf.goalClickAt = t;
+            buf.branchRing = ring;
+            SimEnd e;
+            int r = simulate(layer, p1, p2, dual, delay, down, horizon, releaseAfter, stopAt, &e);
+            buf.goalClickAt = -1;
+            buf.branchRing = nullptr;
+            if (buf.simAborted) {
+                break;
+            }
+            ++lastAhead.tried;
+            best = std::max(best, r);
+            if (r >= stopAt) {
+                ++lastAhead.made;
+                if (!all) {
+                    break;
+                }
+            }
+        }
+
+        buf.captureKiller = capture;
+        buf.goalRing = ring;
+        buf.goalTick = goalTick;
+        buf.goalEnd = goalEnd;
+        buf.goalLastTouch = goalLast;
+        buf.orbUsedTick = orbUsed;
+        buf.firstOrbTick = firstOrb;
+        buf.lastOrbTick = lastOrb;
+        buf.laterOrbTick = laterOrb;
+        buf.laterOrbTouched = laterTouched;
+        buf.touchedOrb = touched;
+        buf.lastRunSwitched = switched;
+        buf.ghostDied = died;
+        buf.ghostHitPortal = portal;
+        buf.leftGroundTick = leftGround;
+        buf.turnTick = turn;
+        buf.minClear = clear;
+        if (lastAhead.made > 0 || lastAhead.tried < lastAhead.planned) {
+            return ret;  // a click inside the orb makes it (or out of time: the plain run stands)
+        }
+        ++buf.aheadFails;
+        return std::min(best, stopAt - 1);  // no click inside the next orb makes it
+    }
+
     int simulateOrbs(PlayLayer* layer, PlayerObject* p1, PlayerObject* p2, bool dual, int delay, bool down, int horizon, int releaseAfter,
         int stopAt, SimEnd* end) {
         buf.orbClick = buf.assumeOrbs;
         buf.touchedOrb = false;
         int first = simulate(layer, p1, p2, dual, delay, down, horizon, releaseAfter, stopAt, end);
+        first = orbAhead(layer, p1, p2, dual, delay, down, horizon, releaseAfter, stopAt, first, false);
         if (buf.manualWaveExitedBounds || !buf.tryBothOrbs || !buf.smart || !buf.touchedOrb || first >= stopAt || clickOverTime()) {
             return first;
         }
         SimEnd firstEnd = *end;
         buf.orbClick = !buf.assumeOrbs;
         int second = simulate(layer, p1, p2, dual, delay, down, horizon, releaseAfter, stopAt, end);
+        second = orbAhead(layer, p1, p2, dual, delay, down, horizon, releaseAfter, stopAt, second, false);
         buf.orbClick = buf.assumeOrbs;
         if (firstEnd != SimEnd::StopSearch) {
             *end = SimEnd::Ok;
@@ -3509,6 +3646,7 @@ namespace {
                 buf.orbClickDelay = st(late);
                 SimEnd lateEnd;
                 int ret = simulate(layer, p1, p2, dual, delay, down, horizon, releaseAfter, stopAt, &lateEnd);
+                ret = orbAhead(layer, p1, p2, dual, delay, down, horizon, releaseAfter, stopAt, ret, false);
                 buf.orbClickDelay = 0;
                 buf.orbClick = buf.assumeOrbs;
                 if (buf.manualWaveExitedBounds) return best;
@@ -3705,6 +3843,7 @@ namespace {
                 buf.orbAfterFirst = false;
                 buf.orbClickDelay = 0;
                 buf.ghostShiftX = 0.f;
+                buf.goalAfterMin = -1;
             }
         } reset;
 
@@ -3716,10 +3855,11 @@ namespace {
             for (int late : { 0, 3, 6, 10 }) {
                 buf.orbClickDelay = st(late);
                 int ret = simulate(layer, p1, p2, dual, k, true, horizon, releaseAfter, horizon, &end);
-                buf.orbClickDelay = 0;
                 if (late == 0) {
                     *used = buf.orbUsedTick >= 0;
                 }
+                ret = orbAhead(layer, p1, p2, dual, k, true, horizon, releaseAfter, horizon, ret, false);  // v4.5: the orb after this one
+                buf.orbClickDelay = 0;
                 best = std::max(best, ret);
                 if (ret >= horizon || buf.orbUsedTick < 0 || !buf.laterOrbTouched || !(buf.orbTiming || buf.planNow) || end == SimEnd::StopSearch) {
                     break;
@@ -3771,6 +3911,7 @@ namespace {
         if (touch < 0 || touch > window) {
             return 0;
         }
+        buf.goalAfterMin = leave;  // v4.5: the orb being aligned is your click's own, the next one isn't
 
         bool nowUsed;
         int now = tryAt(0, &nowUsed);
@@ -5169,6 +5310,7 @@ namespace {
         buf.baseTouchedDown = false;
         buf.killerSeen = false;
         buf.baseEscape = -1;
+        buf.aheadFails = 0;
         int base = cubeStyleWave ? waveScore(layer, p1, p2, dual, 0, down, horizon, horizon, &end)
                  : robotPress    ? robotScore(layer, p1, p2, dual, 0, horizon, horizon, &end)
                  : spiderPress   ? spiderScore(layer, p1, p2, dual, 0, horizon, releaseAfter, horizon, &end)
@@ -5176,6 +5318,7 @@ namespace {
                  : shipInput     ? shipScore(layer, p1, p2, dual, 0, down, horizon, horizon, &end)
                                  : simulateOrbs(layer, p1, p2, dual, 0, down, horizon, releaseAfter, horizon, &end);
         int baseHold = robotUsedHold;  // v2.82: the hold that made pressing now safe
+        bool baseOrbFail = base < horizon && buf.aheadFails > 0;  // v4.5: pressing now gets to the next orb, but can't click it
         bool baseSwitched = buf.lastRunSwitched;
         buf.captureKiller = false;
         buf.trackMovers = false;
@@ -5316,6 +5459,55 @@ namespace {
                     say("pass {}{}: safe now (survives the {}t look-ahead)", down ? "press" : "release", tickTag, horizon);
                 }
             }
+            // v4.5 (Plan ahead): this input is safe and takes you into your next orb. The orb is
+            // clicked at three times inside it (a quarter, half, three quarters in); if waiting one
+            // or two ticks makes more of those work (a jump into a green / red orb that only works
+            // when you click it just right), the input waits.
+            if (buf.planNow && buf.orbGoal && !anyWave && !shipInput && !spiderPress && !ufoPress && !twoPlayer && !dual &&
+                !distrusted && !buf.train && !resuming && guideK <= 0 && buf.baseEscape < 0 && !buf.simAborted &&
+                clickMs() < HARD_MS * 0.3) {
+                int hold = robotPress ? (baseHold > 0 ? baseHold : robotUsual(st(20))) : releaseAfter;
+                auto leadScore = [&](int k, int* made, int* planned) {
+                    SimEnd e;
+                    buf.orbClick = buf.assumeOrbs;
+                    int r = simulate(layer, p1, p2, dual, k, down, horizon, hold, horizon, &e);
+                    if (e == SimEnd::StopSearch || r < horizon || buf.goalTick < 0 || !buf.goalRing) {
+                        return -1;
+                    }
+                    orbAhead(layer, p1, p2, dual, k, down, horizon, hold, horizon, r, true);
+                    if (lastAhead.planned == 0 || lastAhead.tried < lastAhead.planned) {
+                        return -1;  // out of time
+                    }
+                    *made = lastAhead.made;
+                    *planned = lastAhead.planned;
+                    return lastAhead.made;
+                };
+                int made0 = 0, planned0 = 0;
+                int s0 = leadScore(0, &made0, &planned0);
+                if (s0 >= 0 && made0 < planned0) {
+                    int pick = 0, pickMade = made0;
+                    for (int k = 1; k <= std::min(maxDelay, st(2)) && clickMs() < HARD_MS * 0.6; ++k) {
+                        int made = 0, planned = 0;
+                        if (leadScore(k, &made, &planned) >= 0 && made > pickMade) {
+                            pick = k;
+                            pickMade = made;
+                        }
+                    }
+                    if (pick > 0 && !buf.simAborted) {
+                        buf.coreDone = true;
+                        noteSave(layer, pick);
+                        say("SAVED {}{} +{}t ({:g}f)  next orb: {}/{} -> {}/{} click times make it", down ? "press" : "release", tickTag,
+                            pick, pick * TICK, made0, planned0, pickMade, planned0);
+                        if (robotPress) {
+                            robotUsedHold = hold;
+                        }
+                        decided(layer, p1, p2, dual, pick, down, horizon, robotPress ? hold : releaseAfter);
+                        buf.shift = pick;
+                        queueInput(pick - early, down);
+                        return true;
+                    }
+                }
+            }
             // v2.82: a robot press that's only safe with a hold unlike your usual one
             if (robotPress && baseHold > 0) {
                 int usual = robotUsual(st(20));
@@ -5436,8 +5628,9 @@ namespace {
             return true;
         }
         if (saved <= 0) {
-            say("no save: {}{} dies in {}t (max {}t, best +{}t -> {}t of {}){}", down ? "press" : "release", tickTag, base, maxDelay,
-                dbgBestK, dbgBestRet, horizon, !crashFixed ? "" : base < st(30) ? " - too late: waiting only makes it crash sooner" : " - same crash at any timing (next obstacle)");
+            say("no save: {}{} dies in {}t (max {}t, best +{}t -> {}t of {}){}{}", down ? "press" : "release", tickTag, base, maxDelay,
+                dbgBestK, dbgBestRet, horizon, !crashFixed ? "" : base < st(30) ? " - too late: waiting only makes it crash sooner" : " - same crash at any timing (next obstacle)",
+                baseOrbFail ? " | next orb: no click inside it made it" : "");
             decided(layer, p1, p2, dual, 0, down, horizon, releaseAfter);
             buf.appliedInput = down;
             return false;
@@ -13392,7 +13585,7 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
                         }
                     }
                 }
-                if (buf.trackClear && (bit & HAZARD_TYPES) && isGhost(player)) {
+                if (buf.trackClear && (bit & HAZARD_TYPES) && isGhost(player) && !(buf.goalRing && buf.goalClickAt < 0)) {
                     // v4.4: how close this run passes the hazard (the gap between the boxes)
                     if (!haveRect) {
                         ghostRect = player->getObjectRect();
@@ -13604,17 +13797,21 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
             }
             if (buf.orbGoal && buf.goalTick < 0) {
                 bool mine = std::find(buf.pressRings.begin(), buf.pressRings.end(), ring) != buf.pressRings.end();
-                // an orb you're still holding into is used by this click's own hold, so it isn't the next click
-                bool first = player == buf.ghost1;
-                bool holding = (first ? buf.held1 : buf.held2) && !(first ? buf.auto1 : buf.auto2);
-                if (buf.simTick <= buf.goalAfter || holding) {
+                if (buf.simTick <= buf.goalAfter || ring == buf.branchRing) {
                     if (!mine) {
                         buf.pressRings.push_back(ring);
                     }
                 }
                 else if (!mine) {
                     buf.goalTick = buf.simTick;  // v4.4: a new orb: your next click
+                    if (buf.goalClickAt < 0 && player == buf.ghost1) {
+                        buf.goalRing = ring;  // v4.5: followed through without clicking it
+                        buf.goalLastTouch = buf.simTick;
+                    }
                 }
+            }
+            else if (buf.goalRing == ring) {
+                buf.goalLastTouch = buf.simTick;
             }
         }
         GJBaseGameLayer::playerTouchedRing(player, ring);
@@ -13639,6 +13836,9 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
             }
         }
         bool autoOrb = buf.orbClick || (buf.orbAfterFirst && buf.orbUsedTick >= 0 && !buf.orbsUsed.contains(ring));
+        if (buf.simulating && ((buf.goalClickAt >= 0 && ring == buf.branchRing) || (buf.goalClickAt < 0 && ring == buf.goalRing))) {
+            autoOrb = false;  // v4.5: that orb is clicked when the run says (or not at all)
+        }
         if (buf.simulating && autoOrb) {
             bool first = player == buf.ghost1;
             bool& held = first ? buf.held1 : buf.held2;

@@ -1,3 +1,12 @@
+# v4.5.0
+
+From your Shardscapes log (the jumps into the green and red orbs around 70%):
+
+- **A jump into an orb is judged with the orb** (Plan ahead): in 4.4 a jump's forecast stopped as soon as it reached your next orb alive, so the buffer never checked whether that orb could still be clicked after the jump. Now the forecast goes on through the orb without clicking it (to see how long you're inside it), then clicks it a quarter, half and three quarters of the way in. The jump only counts as safe if one of those makes it. If none does, the jump gets searched like any other crash ("next orb: no click inside it made it" in the log).
+- **A safe jump into an orb can wait a tick or two** so the orb is easier: if one or two ticks later makes more of those three orb click times work, the jump waits ("SAVED press +2t ... next orb: 1/3 -> 3/3 click times make it").
+- **Robot jumps into orbs:** the forecast held a robot jump for your usual hold even through your next orb, so it couldn't click that orb until the hold ended (often too late, and the jump looked like a crash). Now it lets go at the orb and clicks it, like you do.
+- Orb clicks (the orb timing) get the same check for the orb after them, so an orb chain (green into red) is judged together.
+
 # v4.4.0
 
 From your 4.3.0 logs and the Tidal Wave screenshot:
