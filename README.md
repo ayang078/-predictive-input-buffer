@@ -1,4 +1,4 @@
-# BASU 4.5.0 (Geode)
+# BASU 4.6.0 (Geode)
 
 The 4.0.3 Legacy buffer with **Plan ahead** (cube, ball and orb clicks judged
 with the next click in mind), **10f / 12f** presets and an optional
@@ -13,7 +13,7 @@ keeps your saved settings.
 
 ### Install
 
-Use the prebuilt **`basu.input-buffer-v4.5.0.geode`** (Windows x64,
+Use the prebuilt **`basu.input-buffer-v4.6.0.geode`** (Windows x64,
 Geometry Dash 2.2091, Geode 6.0.0). With the game closed, replace the BASU
 file in `geode/mods`, keeping only one `basu.input-buffer` package there.
 It's built by GitHub Actions (`.github/workflows/v4.yml`), so there's no

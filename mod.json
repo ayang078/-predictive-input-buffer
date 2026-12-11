@@ -6,11 +6,11 @@
 		"mac": "2.2091",
 		"ios": "2.2091"
 	},
-	"version": "v4.5.0",
+	"version": "v4.6.0",
 	"id": "basu.input-buffer",
 	"name": "Click Before Frames",
 	"developer": "BASU",
-	"description": "BASU 4.5.0: the 4.0.3 Legacy buffer with Plan ahead (moving objects, tight gaps, wave spam), 10f / 12f stages, last-moment Rescue, an optional macro guide and automatic log copies.",
+	"description": "BASU 4.6.0: the 4.0.3 Legacy buffer with Plan ahead (moving objects, tight gaps, wave spam), 10f / 12f stages, last-moment Rescue, an optional macro guide and automatic log copies.",
 	"settings": {
 		"delay-ticks": {
 			"type": "int",
@@ -76,7 +76,7 @@
 			"type": "bool",
 			"name": "Plan ahead",
 			"default": true,
-			"description": "Smarter judging. Objects that are moving right now are put where they'll be (not where they were), whatever moves them. Tight spots: of the timings that make it, the one that passes spikes widest is used, not the one that only just scrapes by. A click that takes you into your next orb only counts as safe if that orb can still be clicked (it's tried a quarter, half and three quarters into the orb); a safe one waits a tick or two if that leaves the orb easier. Saves are checked with you half a tick ahead or behind (when there's time); later orbs may be hit a little late like you would; wave spam is judged by your own rhythm; a robot save never counts on a shorter hold than you use. After each save the forecast is compared with what really happens; where it was wrong, that spot gets no more saves this session. Off = the 4.0.3 behavior."
+			"description": "Smarter judging. Objects that are moving right now are put where they'll be (not where they were), whatever moves them. Tight spots (headhitters, gaps): of the timings that make it, the one that passes spikes widest is used, not the one that only just scrapes by, even when your own timing would make it by a hair. A click that takes you into your next orb only counts as safe if that orb can still be clicked (it's tried a quarter, half and three quarters into the orb); a safe one waits a tick or two if that leaves the orb easier. Saves are checked with you half a tick ahead or behind (when there's time); later orbs may be hit a little late like you would; wave spam is judged by your own rhythm; a robot save never counts on a shorter hold than you use. After each save the forecast is compared with what really happens; where it was wrong, that spot gets no more saves this session. Off = the 4.0.3 behavior."
 		},
 		"macro-guide": {
 			"type": "bool",

@@ -1,3 +1,13 @@
+# v4.6.0
+
+From your Cosmic Cyclone log:
+
+- **Moving blocks are seen where they move to.** GD looks up which objects to check against by the area each one was filed under, and the forecast moved objects without refiling them. A spike on a big block that moved a long way was never checked where the forecast put it, so the ghost went straight through it. Moved objects near the ghost that GD didn't hand over are now checked too.
+- **Forecasts in moving-heavy parts are much cheaper.** Every forecast step moved every moving object fully (sprites and all). In Cosmic Cyclone that made a step take up to 37 microseconds instead of the usual 2-4, so a click ran out of time after 2-6 forecasts and couldn't search at all ("dies in 24t, best +1t -> 0t", "slow click: 4.2 ms, 4 forecasts"). Now each step only moves the objects near the ghost, and only what the collision check reads.
+- **A first-tick forecast error no longer blocks the click.** When the forecast says you crash on its very first tick (the ghost has barely moved) while you're fine, the forecast is wrong about that object right then (usually a moving one), and no timing could dodge a crash that early anyway. That object is now left out for the forecast's first 6 ticks and pressing now is judged again, so the rest of the jump still gets checked and saved. Before, the click went through with no help.
+- **Safe but tight clicks get centered** (headhitters, tight gaps): when pressing now makes it but passes a hazard within 3 units, the input waits 1-3 ticks if that passes clearly wider (by 1.5 units or more). A real click is always a hair off the forecast, and the edge of the window is where that hurts. Log: "SAVED press +2t ... safe but tight: passes hazards by 0.6 -> 3.4 units".
+- "slow click" lines also show how many moving objects the forecast followed and how many it had to add to the collision check.
+
 # v4.5.0
 
 From your Shardscapes log (the jumps into the green and red orbs around 70%):

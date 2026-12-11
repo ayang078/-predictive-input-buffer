@@ -374,6 +374,13 @@ namespace {
         bool killerSeen = false;
         int killerTick = -1;
         int killerId = 0, killerType = -1;
+        GameObject* killerObj = nullptr;  // v4.6
+        // v4.6: an object that hit the ghost on its first tick while you're fine (a forecast error):
+        // left out of this click's forecasts for their first few ticks
+        GameObject* graceObj = nullptr;
+        int graceUntil = 0;
+        long movedAdded = 0;              // v4.6: moved objects added to the ghost's collision check (this click)
+        long movingMax = 0;               // v4.6: most moving objects one forecast of this click followed
         bool killerNoTouch = false, killerDisabled = false;
         CCRect killerRect, ghostDeathRect;
         bool robustSaves = true;     // v2.28: a save must also survive with you slightly off
@@ -1608,8 +1615,23 @@ namespace {
         double rotX = 0.0, rotY = 0.0, vrot = 0.0;  // both axes kept as they were (skewed objects)
         double ax = 0.0, ay = 0.0;  // v2.75: speeding up / slowing down (easing), per step
         int accelSteps = 0;         // v2.75: how long the easing is followed (until it would stop / over 3x speed)
+        bool placed = false;        // v4.6: moved from where it is (put back after the forecast)
+        bool always = false;        // v4.6: a move trigger moves it too (its base position is set every step)
     };
     std::vector<Mover> movers;
+
+    // v4.6: a forecast step only moves the objects near the ghost (the others can't touch it that
+    // step), and only what the collision check reads (position, hitbox), not the sprites. Moving
+    // every object of a big moving structure fully, every step, made forecast steps up to 10x
+    // slower in levels like Cosmic Cyclone, so clicks ran out of time before any search.
+    constexpr double MOVE_NEAR = 400.0;
+    void quickPlace(GameObject* o, double x, double y) {
+        o->cocos2d::CCNode::setPosition({ static_cast<float>(x), static_cast<float>(y) });
+        o->m_positionX = x;
+        o->m_positionY = y;
+        o->setObjectRectDirty(true);
+        o->m_isOrientedBoxDirty = true;
+    }
 
     bool movedByKnownTrigger(GameObject* object);
 
@@ -1657,7 +1679,17 @@ namespace {
     }
 
     void placeMovers(int steps) {
-        for (auto const& m : movers) {
+        bool restore = steps == 0;
+        bool window = !restore && buf.simulating && buf.ghost1;
+        double gx = 0.0, gy = 0.0;
+        if (window) {
+            gx = buf.ghost1->getPositionX();
+            gy = buf.ghost1->getPositionY();
+        }
+        for (auto& m : movers) {
+            if (restore && !m.placed) {
+                continue;  // never moved
+            }
             double x = m.x + m.vx * steps;
             double y = m.y + m.vy * steps;
             if (m.accelSteps > 0 && steps > 0) {
@@ -1675,16 +1707,29 @@ namespace {
                 x = m.x + moved.real();
                 y = m.y + moved.imag();
             }
+            if (window && !m.always) {
+                bool nearNow = std::abs(m.object->m_positionX - gx) < MOVE_NEAR && std::abs(m.object->m_positionY - gy) < MOVE_NEAR;
+                bool nearThen = std::abs(x - gx) < MOVE_NEAR && std::abs(y - gy) < MOVE_NEAR;
+                if (!nearNow && !nearThen) {
+                    continue;  // far from the ghost before and after this step
+                }
+            }
             if (m.vrot != 0.0) {
                 double spun = steps == 0 ? 0.0 : m.vrot * steps;
                 m.object->setRotationX(static_cast<float>(m.rotX + spun));
                 m.object->setRotationY(static_cast<float>(m.rotY + spun));
             }
-            m.object->setPosition({ static_cast<float>(x), static_cast<float>(y) });
-            m.object->m_positionX = x;
-            m.object->m_positionY = y;
-            m.object->setObjectRectDirty(true);
-            m.object->m_isOrientedBoxDirty = true;
+            if (restore) {
+                m.object->setPosition({ static_cast<float>(x), static_cast<float>(y) });
+                m.object->m_positionX = x;
+                m.object->m_positionY = y;
+                m.object->setObjectRectDirty(true);
+                m.object->m_isOrientedBoxDirty = true;
+            }
+            else {
+                quickPlace(m.object, x, y);
+            }
+            m.placed = !restore;
         }
     }
 
@@ -2276,6 +2321,25 @@ namespace {
         }
     }
 
+    // v4.6: which triggered objects are also movers (was a search through all movers per object)
+    void linkScriptedMovers() {
+        if (scriptedObjects.empty()) {
+            return;
+        }
+        static std::unordered_map<GameObject*, size_t> at;
+        at.clear();
+        for (size_t i = 0; i < movers.size(); ++i) {
+            at.emplace(movers[i].object, i);
+        }
+        for (auto& o : scriptedObjects) {
+            auto it = at.find(o.object);
+            o.mover = it != at.end();
+            if (o.mover) {
+                movers[it->second].always = true;
+            }
+        }
+    }
+
     // the triggers this prediction can reach, and the objects they move
     void collectScripted(GJBaseGameLayer* layer, int total) {
         scriptedMoves.clear();
@@ -2376,9 +2440,8 @@ namespace {
                         index.erase(found);
                         continue;
                     }
-                    bool mover = std::any_of(movers.begin(), movers.end(), [&](Mover const& mv) { return mv.object == object; });
                     scriptedObjects.push_back({ object, object->m_positionX, object->m_positionY, object->getPosition(),
-                        object->getRotationX(), object->getRotationY(), mover });
+                        object->getRotationX(), object->getRotationY(), false });  // mover: linkScriptedMovers
                 }
                 scriptedObjects[found->second].moves.push_back(move);
                 any = true;
@@ -2534,12 +2597,19 @@ namespace {
             if (o.placed && !o.mover && x == o.lastX && y == o.lastY && spin == o.lastSpin) {
                 continue;
             }
+            if (!o.mover && buf.simulating && buf.ghost1) {
+                // v4.6: only near the ghost (see quickPlace)
+                double gx = buf.ghost1->getPositionX(), gy = buf.ghost1->getPositionY();
+                bool nearNow = std::abs(o.object->m_positionX - gx) < MOVE_NEAR && std::abs(o.object->m_positionY - gy) < MOVE_NEAR;
+                bool nearThen = std::abs(x - gx) < MOVE_NEAR && std::abs(y - gy) < MOVE_NEAR;
+                if (!nearNow && !nearThen) {
+                    continue;
+                }
+            }
             o.lastX = x;
             o.lastY = y;
             o.lastSpin = spin;
-            o.object->setPosition({ static_cast<float>(x), static_cast<float>(y) });
-            o.object->m_positionX = x;
-            o.object->m_positionY = y;
+            quickPlace(o.object, x, y);
             if (!o.mover && (spin != 0.0 || o.rotated)) {
                 o.object->setRotationX(static_cast<float>(o.rotX + spin));
                 o.object->setRotationY(static_cast<float>(o.rotY + spin));
@@ -3027,7 +3097,66 @@ namespace {
         }
     }
 
+    // v4.6: GD finds the objects to check by the area each one was filed under, and the forecast
+    // moves objects without refiling them, so a spike that moves a long way (a big moving block)
+    // was never checked where the forecast put it, and the ghost went through it. Moved objects
+    // near the ghost that GD didn't hand over are checked too.
+    GameObject* movedCand[32];
+    bool movedSeen[32];
+    int movedN = 0;
+
+    void collectMovedNear(PlayerObject* ghost) {
+        movedN = 0;
+        if (!buf.simulating || (movers.empty() && scriptedObjects.empty())) {
+            return;
+        }
+        double gx = ghost->getPositionX(), gy = ghost->getPositionY();
+        auto add = [&](GameObject* o) {
+            if (movedN >= 32 || std::abs(o->m_positionX - gx) > 120.0 || std::abs(o->m_positionY - gy) > 120.0 ||
+                (o->m_isGroupDisabled && std::find(buf.simEnabled.begin(), buf.simEnabled.end(), o) == buf.simEnabled.end())) {
+                return;
+            }
+            for (int j = 0; j < movedN; ++j) {
+                if (movedCand[j] == o) {
+                    return;
+                }
+            }
+            movedCand[movedN] = o;
+            movedSeen[movedN] = false;
+            ++movedN;
+        };
+        for (auto const& m : movers) {
+            if (m.placed) {
+                add(m.object);
+            }
+        }
+        for (auto const& o : scriptedObjects) {
+            if (o.placed) {
+                add(o.object);
+            }
+        }
+    }
+
+    void injectMoved(PlayLayer* layer, PlayerObject* ghost, float dt) {
+        if (movedN == 0) {
+            return;
+        }
+        static std::vector<GameObject*> extra;
+        extra.clear();
+        for (int j = 0; j < movedN; ++j) {
+            if (!movedSeen[j]) {
+                movedSeen[j] = true;
+                extra.push_back(movedCand[j]);
+            }
+        }
+        if (!extra.empty()) {
+            buf.movedAdded += static_cast<long>(extra.size());
+            layer->collisionCheckObjects(ghost, &extra, static_cast<int>(extra.size()), dt);
+        }
+    }
+
     void checkGhost(PlayLayer* layer, PlayerObject* ghost, float dt) {
+        collectMovedNear(ghost);
         ghost->m_collisionLogTop->removeAllObjects();
         ghost->m_collisionLogBottom->removeAllObjects();
         ghost->m_collisionLogLeft->removeAllObjects();
@@ -3037,6 +3166,10 @@ namespace {
         buf.postCollisionSeen = false;
         layer->checkCollisions(ghost, dt, false);
         buf.inCheck = false;
+        if (!buf.postCollisionSeen && !buf.ghostDied) {
+            injectMoved(layer, ghost, dt);  // v4.6: GD didn't call postCollision in this check
+        }
+        movedN = 0;
         if (buf.simulating && buf.gBounds && !buf.ghostDied && ghost->m_isDart) {
             // test 53: the wave dies on the corridor's floor / ceiling (your "object 0" deaths)
             auto r = ghost->getObjectRect();
@@ -3201,6 +3334,8 @@ namespace {
 
         collectMovers();
         collectScripted(layer, off + total);
+        linkScriptedMovers();
+        buf.movingMax = std::max(buf.movingMax, static_cast<long>(movers.size() + scriptedObjects.size()));
         if (off > 0 && buf.crossPos) {
             // test 27: starting further along the route: triggers between you and the start went
             // off when the route passed them
@@ -4948,6 +5083,7 @@ namespace {
                 searchFrom = 1;
                 buf.planNow = false;
                 buf.orbGoal = false;
+                buf.graceObj = nullptr;  // v4.6: only for this click's own forecasts
             }
         } searchFromReset;
         if (!resuming) {
@@ -5311,12 +5447,16 @@ namespace {
         buf.killerSeen = false;
         buf.baseEscape = -1;
         buf.aheadFails = 0;
-        int base = cubeStyleWave ? waveScore(layer, p1, p2, dual, 0, down, horizon, horizon, &end)
+        buf.killerObj = nullptr;
+        auto runBase = [&]() {
+            return cubeStyleWave ? waveScore(layer, p1, p2, dual, 0, down, horizon, horizon, &end)
                  : robotPress    ? robotScore(layer, p1, p2, dual, 0, horizon, horizon, &end)
                  : spiderPress   ? spiderScore(layer, p1, p2, dual, 0, horizon, releaseAfter, horizon, &end)
                  : ufoPress      ? ufoScore(layer, p1, p2, dual, 0, horizon, releaseAfter, horizon, &end)
                  : shipInput     ? shipScore(layer, p1, p2, dual, 0, down, horizon, horizon, &end)
                                  : simulateOrbs(layer, p1, p2, dual, 0, down, horizon, releaseAfter, horizon, &end);
+        };
+        int base = runBase();
         int baseHold = robotUsedHold;  // v2.82: the hold that made pressing now safe
         bool baseOrbFail = base < horizon && buf.aheadFails > 0;  // v4.5: pressing now gets to the next orb, but can't click it
         bool baseSwitched = buf.lastRunSwitched;
@@ -5362,6 +5502,37 @@ namespace {
             };
             say("  players: P1 {} | P2 {} | dual {} | predicted {}", desc(layer->m_player1), desc(layer->m_player2),
                 layer->m_gameState.m_isDualMode, p1 == layer->m_player1 ? "P1" : "P2");
+        }
+
+        // v4.6: the forecast crashes on its very first tick (the ghost has barely moved) while
+        // you're fine: that's the forecast being wrong about that object right now (usually a
+        // moving one), and no timing could dodge a crash that early anyway. The object is left
+        // out for the forecast's first 6 ticks and pressing now is judged again, so the rest of
+        // the path still gets checked and saved instead of the click passing through unhelped.
+        if (buf.planNow && !anyWave && !shipInput && !dual && !resuming && base <= st(1) && buf.killerSeen && buf.killerObj &&
+            buf.killerType >= 0 && end != SimEnd::StopSearch && !buf.simAborted && clickMs() < HARD_MS * 0.5) {
+            auto* first = buf.killerObj;
+            int firstId = buf.killerId;
+            buf.graceObj = first;
+            buf.graceUntil = st(6);
+            buf.captureKiller = true;
+            buf.killerSeen = false;
+            buf.killerObj = nullptr;
+            buf.aheadFails = 0;
+            int again = runBase();
+            buf.captureKiller = false;
+            buf.trackMovers = false;
+            if (again > base && !buf.simAborted) {
+                say("forecast: obj {} hit the ghost on its first tick while you're fine: left out for {}t ({}t -> {}t)", firstId,
+                    st(6), base, again);
+                base = again;
+                baseHold = robotUsedHold;
+                baseSwitched = buf.lastRunSwitched;
+                baseOrbFail = base < horizon && buf.aheadFails > 0;
+            }
+            else {
+                buf.graceObj = nullptr;
+            }
         }
 
         // v2.36: with CBF, where inside the tick the click landed (0 = on the tick)
@@ -5498,6 +5669,53 @@ namespace {
                         noteSave(layer, pick);
                         say("SAVED {}{} +{}t ({:g}f)  next orb: {}/{} -> {}/{} click times make it", down ? "press" : "release", tickTag,
                             pick, pick * TICK, made0, planned0, pickMade, planned0);
+                        if (robotPress) {
+                            robotUsedHold = hold;
+                        }
+                        decided(layer, p1, p2, dual, pick, down, horizon, robotPress ? hold : releaseAfter);
+                        buf.shift = pick;
+                        queueInput(pick - early, down);
+                        return true;
+                    }
+                }
+            }
+            // v4.6 (Plan ahead): pressing now is safe, but only just: it passes a spike or saw
+            // within 3 units (a headhitter, a tight gap). A real click is a hair off the forecast,
+            // so if waiting 1-3 ticks passes everything clearly wider, the input waits for that.
+            if (buf.planNow && (down || robotRelease) && !anyWave && !shipInput && !spiderPress && !ufoPress && !twoPlayer && !dual &&
+                !distrusted && !buf.train && !resuming && guideK <= 0 && buf.baseEscape < 0 && !buf.simAborted &&
+                clickMs() < HARD_MS * 0.35) {
+                int hold = robotPress ? (baseHold > 0 ? baseHold : robotUsual(st(20))) : releaseAfter;
+                struct ClearReset {
+                    ~ClearReset() { buf.trackClear = false; }
+                } clearReset;
+                auto clearAt = [&](int k, float* c) {
+                    buf.trackClear = true;
+                    SimEnd e;
+                    int r = simulateOrbs(layer, p1, p2, dual, k, down, horizon, hold, horizon, &e);
+                    buf.trackClear = false;
+                    *c = std::min(buf.minClear, 60.f);
+                    return e == SimEnd::StopSearch ? -1 : r;
+                };
+                float c0 = 60.f;
+                if (clearAt(0, &c0) >= horizon && c0 < 3.f) {
+                    int pick = 0;
+                    float pickC = c0;
+                    for (int k = 1; k <= std::min(maxDelay, st(3)) && clickMs() < HARD_MS * 0.6; ++k) {
+                        float c = 0.f;
+                        if (clearAt(k, &c) < horizon) {
+                            break;  // the safe timings end here
+                        }
+                        if (c > pickC + 1.5f) {
+                            pick = k;
+                            pickC = c;
+                        }
+                    }
+                    if (pick > 0 && !buf.simAborted) {
+                        buf.coreDone = true;
+                        noteSave(layer, pick);
+                        say("SAVED {}{} +{}t ({:g}f)  safe but tight: passes hazards by {:.1f} -> {:.1f} units", down ? "press" : "release",
+                            tickTag, pick, pick * TICK, c0, pickC);
                         if (robotPress) {
                             robotUsedHold = hold;
                         }
@@ -12204,6 +12422,7 @@ class $modify(BufPlayLayer, PlayLayer) {
                 buf.killerSeen = true;
                 buf.killerTick = buf.simTick;
                 buf.ghostDeathRect = player->getObjectRect();
+                buf.killerObj = object;
                 if (object) {
                     buf.killerId = object->m_objectID;
                     buf.killerType = static_cast<int>(object->m_objectType);
@@ -12703,6 +12922,9 @@ class $modify(BufPlayerObject, PlayerObject) {
     void postCollision(float dt, bool betweenSteps) {
         if (buf.simulating && buf.inCheck && isGhost(this)) {
             buf.postCollisionSeen = true;
+            if (auto* layer = GameManager::get()->m_playLayer) {
+                injectMoved(layer, this, dt);  // v4.6
+            }
             if (buf.offscreenFill && !buf.objIndex.empty()) {
                 if (auto* layer = GameManager::get()->m_playLayer) {
                     injectOffscreen(layer, this, dt);
@@ -13561,6 +13783,17 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
             if (noteSeen) {
                 buf.seenThisCheck.insert(object);
             }
+            if (movedN > 0) {
+                for (int j = 0; j < movedN; ++j) {
+                    if (movedCand[j] == object) {
+                        movedSeen[j] = true;
+                        break;
+                    }
+                }
+            }
+            if (object == buf.graceObj && buf.simTick < buf.graceUntil) {
+                continue;  // v4.6: a first-tick forecast error (see intercept)
+            }
             auto type = static_cast<unsigned>(object->m_objectType);
             uint64_t bit = type < 64 ? (1ull << type) : 0;
             if (keep & bit) {
@@ -13729,6 +13962,9 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
             // v2.21 performance log: what this click cost, measured around the whole decision.
             buf.simRuns = 0;
             buf.simTicks = 0;
+            buf.movedAdded = 0;
+            buf.movingMax = 0;
+            buf.graceObj = nullptr;
             auto start = std::chrono::steady_clock::now();
             if (isPlayer1 && down && buf.autoNormalRuns) {
                 buf.rescueArmed = true;
@@ -13759,8 +13995,9 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
                 double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
                 if (!buf.perfLog && ms > 3.0 && buf.simRuns > 0 && tickCount - lastSlow > st(60)) {
                     lastSlow = tickCount;
-                    say("slow click: {:.1f} ms, {} forecasts, {} ghost ticks ({:.1f} us/tick)", ms, buf.simRuns, buf.simTicks,
-                        ms * 1000.0 / static_cast<double>(std::max(1L, buf.simTicks)));
+                    say("slow click: {:.1f} ms, {} forecasts, {} ghost ticks ({:.1f} us/tick), {} movers, {} moved objects added", ms,
+                        buf.simRuns, buf.simTicks, ms * 1000.0 / static_cast<double>(std::max(1L, buf.simTicks)), buf.movingMax,
+                        buf.movedAdded);
                 }
             }
             if (buf.perfLog && buf.simRuns > 0) {
