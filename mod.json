@@ -6,11 +6,11 @@
 		"mac": "2.2091",
 		"ios": "2.2091"
 	},
-	"version": "v4.6.0",
+	"version": "v4.7.0",
 	"id": "basu.input-buffer",
 	"name": "Click Before Frames",
 	"developer": "BASU",
-	"description": "BASU 4.6.0: the 4.0.3 Legacy buffer with Plan ahead (moving objects, tight gaps, wave spam), 10f / 12f stages, last-moment Rescue, an optional macro guide and automatic log copies.",
+	"description": "BASU 4.7.0: the 4.0.3 Legacy buffer with Plan ahead (moving objects, tight gaps, wave spam), 10f / 12f stages, last-moment Rescue, an optional macro guide and a full log of every level you play.",
 	"settings": {
 		"delay-ticks": {
 			"type": "int",
@@ -101,6 +101,12 @@
 					}
 				]
 			}
+		},
+		"full-log": {
+			"type": "bool",
+			"default": true,
+			"name": "Full log",
+			"description": "Writes everything the buffer does in a level to the mod's logs/full folder as you play: every input (where you were, what was done with it, what it would have done as you did it, what it cost), every save, death and attempt, and a summary when you leave. One file per level visit; the newest 40 are kept. Tools > Logs folder opens it."
 		},
 		"shortcuts-title": {
 			"type": "title",

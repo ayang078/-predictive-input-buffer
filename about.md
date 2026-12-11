@@ -1,3 +1,8 @@
+# v4.7.0
+
+- **Full log, always on** (setting "Full log", on by default): every level you open gets its own file in the mod's `logs/full` folder, written as you play. It has the settings on top, then every input (where you were in %, x / y, mode, on the ground or not, what was done with it, what it would have done as you did it and what crashed it, how long the decision took and how many forecasts and moving objects it used), every SAVED / no save line, every attempt, every death (where, what killed you, what your last input was and what was done with it), and a summary when you leave (inputs, saves, slow clicks, deaths by %). One file per level visit, the newest 40 kept, up to 16 MB each. The console export (F8 / leaving a level) still only keeps its last 400 lines; this keeps everything.
+- **Tools > Logs folder** opens the logs folder (full logs are in `full`).
+
 # v4.6.0
 
 From your Cosmic Cyclone log:

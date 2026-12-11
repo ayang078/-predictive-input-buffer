@@ -319,6 +319,9 @@ namespace {
         int landingGoal = -1;        // a cube landing only ends a forecast early from this tick on
         // v4.2 plan ahead (cube / ball / orbs, never wave or ship)
         bool planAhead = true;       // the setting
+        bool fullLogOn = true;       // v4.7: the full log setting
+        int lastBase = -2;           // v4.7: what pressing / releasing as you did would do (this click), -2 = not run
+        int lastHorizon = 0;
         bool planNow = false;        // on for the click being decided
         bool guideOn = false;        // v4.2 macro guide: the setting
         bool coreDone = false;       // v4.3: this click's save was finished in time (extras after it may run over)
@@ -618,10 +621,50 @@ namespace {
     std::deque<std::string> exportLines;
     int logClock = 0;  // physics steps since the level started, kept by the update hook
 
+    // v4.7 full log: everything the buffer does in a level, written to logs/full as you play:
+    // every input (where you were, what was done with it, what pressing as-is would have done,
+    // what it cost), every save / no save line, every death and attempt, the settings, and a
+    // summary when you leave. One file per level visit, the newest 40 kept.
+    struct FullLog {
+        std::ofstream out;
+        bool open = false;
+        long bytes = 0;
+        int sinceFlush = 0;
+        int inputs = 0, held = 0, saves = 0, noSaves = 0, slow = 0, timeouts = 0, deaths = 0, attempts = 0, completes = 0;
+        double msSum = 0.0, msMax = 0.0;
+        std::map<int, int> deathPct;  // whole percent -> deaths there
+        int attemptInputs = 0, attemptHeld = 0;
+        int lastInputClock = -1;
+        std::string lastInput;
+    } fullLog;
+    constexpr long FULL_LOG_CAP = 16L * 1024L * 1024L;
+
+    void fullWrite(std::string const& line) {
+        if (!fullLog.open || fullLog.bytes > FULL_LOG_CAP) {
+            return;
+        }
+        fullLog.out << line << '\n';
+        fullLog.bytes += static_cast<long>(line.size()) + 1;
+        if (fullLog.bytes > FULL_LOG_CAP) {
+            fullLog.out << "(log full at 16 MB: nothing more is written)\n";
+        }
+        if (++fullLog.sinceFlush >= 100) {
+            fullLog.out.flush();
+            fullLog.sinceFlush = 0;
+        }
+    }
+
     template <class... Args>
     void say(fmt::format_string<Args...> f, Args&&... args) {
         auto msg = fmt::format(f, std::forward<Args>(args)...);
         exportLines.push_back(fmt::format("[{:>6}] {}", logClock, msg));
+        if (fullLog.open) {
+            fullWrite(exportLines.back());
+            if (msg.starts_with("SAVED")) ++fullLog.saves;
+            else if (msg.starts_with("no save")) ++fullLog.noSaves;
+            else if (msg.starts_with("slow click")) ++fullLog.slow;
+            else if (msg.starts_with("time limit")) ++fullLog.timeouts;
+        }
         while (exportLines.size() > EXPORT_LINES) {
             exportLines.pop_front();
         }
@@ -923,6 +966,7 @@ namespace {
         buf.wideWindowMs = static_cast<int>(std::clamp<int64_t>(cbfSetting<int64_t>("wide-window-ms"), 100, 1000));
         buf.shipGuard = cbfSetting<bool>("ship-release-help");
         buf.planAhead = cbfSetting<bool>("plan-ahead");  // v4.2
+        buf.fullLogOn = cbfSetting<bool>("full-log");     // v4.7
         buf.observeMovers = buf.planAhead;                // v4.4
         buf.guideOn = cbfSetting<bool>("macro-guide");    // v4.2
         buf.waveV46 = cbfSetting<bool>("wave-v46");
@@ -1060,11 +1104,23 @@ namespace {
     // v2.29 F8: copy the console to the clipboard (and save it to console-export.txt in the
     // mod's save folder), with the version, level, physics rate and settings on top, so it
     // can be pasted somewhere in one go.
+    std::string logHeader(PlayLayer* layer, char const* kind);
+    void writeExport(PlayLayer* layer, std::string const& text, bool automatic);
+
     void exportConsole(bool automatic = false) {
-        auto* mod = Mod::get();
         auto* layer = GameManager::get()->m_playLayer;
+        std::string text = logHeader(layer, "console export");
+        for (auto const& line : exportLines) {
+            text += line;
+            text += '\n';
+        }
+        writeExport(layer, text, automatic);
+    }
+
+    std::string logHeader(PlayLayer* layer, char const* kind) {
+        auto* mod = Mod::get();
         std::string text;
-        text += fmt::format("Click Before Frames {} console export\n", mod->getVersion().toVString());
+        text += fmt::format("Click Before Frames {} {}\n", mod->getVersion().toVString(), kind);
         if (layer && layer->m_level) {
             text += fmt::format("Level: {} (id {}){}\n", std::string(layer->m_level->m_levelName), layer->m_level->m_levelID.value(),
                 layer->m_isPracticeMode ? ", practice" : "");
@@ -1103,11 +1159,10 @@ namespace {
             text += "CBF Extrapolate loaded (visual only)\n";
         }
         text += "----\n";
-        for (auto const& line : exportLines) {
-            text += line;
-            text += '\n';
-        }
+        return text;
+    }
 
+    void writeExport(PlayLayer* layer, std::string const& text, bool automatic) {
         bool copied = geode::utils::clipboard::write(text);
         std::error_code ec;
         std::filesystem::create_directories(saveDir(), ec);
@@ -1148,6 +1203,173 @@ namespace {
         if (!automatic) {
             say("console {} ({} lines) + saved to console-export.txt", copied ? "copied to clipboard" : "NOT copied", exportLines.size());
         }
+    }
+
+    std::string safeName(PlayLayer* layer) {
+        std::string name = layer && layer->m_level ? std::string(layer->m_level->m_levelName) : std::string("menu");
+        for (auto& c : name) {
+            if (!std::isalnum(static_cast<unsigned char>(c))) {
+                c = '_';
+            }
+        }
+        return name.substr(0, 40);
+    }
+
+    void fullClose(char const* why) {
+        if (!fullLog.open) {
+            return;
+        }
+        if (why) {
+            fullWrite(fmt::format("---- summary ({})", why));
+            double avg = fullLog.inputs > 0 ? fullLog.msSum / fullLog.inputs : 0.0;
+            fullWrite(fmt::format("inputs {}: {} held back, {} passed | SAVED lines {}, no save lines {} | over 3 ms {}, cut off {} | "
+                                  "avg {:.2f} ms, max {:.2f} ms",
+                fullLog.inputs, fullLog.held, fullLog.inputs - fullLog.held, fullLog.saves, fullLog.noSaves, fullLog.slow,
+                fullLog.timeouts, avg, fullLog.msMax));
+            fullWrite(fmt::format("attempts {}, deaths {}, completed {}", fullLog.attempts, fullLog.deaths, fullLog.completes));
+            std::vector<std::pair<int, int>> spots(fullLog.deathPct.begin(), fullLog.deathPct.end());
+            std::sort(spots.begin(), spots.end(), [](auto const& a, auto const& b) { return a.second > b.second; });
+            std::string list;
+            for (size_t i = 0; i < spots.size() && i < 12; ++i) {
+                list += fmt::format("{}{}% x{}", list.empty() ? "" : ", ", spots[i].first, spots[i].second);
+            }
+            fullWrite("deaths by %: " + (list.empty() ? std::string("none") : list));
+        }
+        fullLog.out.flush();
+        fullLog.out.close();
+        fullLog.open = false;
+    }
+
+    void fullOpen(PlayLayer* layer) {
+        fullClose("level replaced");
+        if (!buf.fullLogOn || !layer || !layer->m_level) {
+            return;
+        }
+        std::error_code ec;
+        auto dir = saveDir() / "logs" / "full";
+        std::filesystem::create_directories(dir, ec);
+        if (ec) {
+            return;
+        }
+        std::vector<std::filesystem::path> files;
+        for (auto const& e : std::filesystem::directory_iterator(dir, ec)) {
+            if (e.is_regular_file()) {
+                files.push_back(e.path());
+            }
+        }
+        if (files.size() >= 40) {
+            std::sort(files.begin(), files.end(), [](auto const& a, auto const& b) {
+                std::error_code e1, e2;
+                return std::filesystem::last_write_time(a, e1) < std::filesystem::last_write_time(b, e2);
+            });
+            for (size_t i = 0; i + 39 < files.size(); ++i) {
+                std::filesystem::remove(files[i], ec);
+            }
+        }
+        std::time_t t = std::time(nullptr);
+        char when[32] = {};
+        if (auto* tm = std::localtime(&t)) {
+            std::strftime(when, sizeof(when), "%Y-%m-%d_%H-%M-%S", tm);
+        }
+        // reset everything but the stream
+        fullLog.bytes = 0;
+        fullLog.sinceFlush = 0;
+        fullLog.inputs = fullLog.held = fullLog.saves = fullLog.noSaves = fullLog.slow = fullLog.timeouts = 0;
+        fullLog.deaths = fullLog.attempts = fullLog.completes = 0;
+        fullLog.msSum = fullLog.msMax = 0.0;
+        fullLog.deathPct.clear();
+        fullLog.attemptInputs = fullLog.attemptHeld = 0;
+        fullLog.lastInputClock = -1;
+        fullLog.lastInput.clear();
+        fullLog.out.open(dir / fmt::format("{}_{}.txt", safeName(layer), when), std::ios::trunc);
+        if (!fullLog.out) {
+            return;
+        }
+        fullLog.open = true;
+        fullWrite(fmt::format("level id {}, {} objects, length {:.0f}", layer->m_level->m_levelID.value(), layer->m_objects ? layer->m_objects->count() : 0,
+            layer->m_levelLength));
+        auto header = logHeader(layer, "full log");
+        if (!header.empty() && header.back() == '\n') {
+            header.pop_back();
+        }
+        fullWrite(header);
+    }
+
+    char const* modeName(PlayerObject* p) {
+        return !p ? "none" : p->m_isDart ? "wave" : p->m_isShip ? "ship" : p->m_isBird ? "ufo" : p->m_isBall ? "ball"
+            : p->m_isRobot ? "robot" : p->m_isSpider ? "spider" : p->m_isSwing ? "swing" : "cube";
+    }
+
+    void fullInput(PlayLayer* layer, bool down, bool isPlayer1, bool held, int shift, double ms, bool checked) {
+        if (!fullLog.open || !layer || !layer->m_player1) {
+            return;
+        }
+        auto* p = (!isPlayer1 && layer->m_player2 && layer->m_gameState.m_isDualMode) ? layer->m_player2 : layer->m_player1;
+        ++fullLog.inputs;
+        ++fullLog.attemptInputs;
+        if (held) {
+            ++fullLog.held;
+            ++fullLog.attemptHeld;
+        }
+        if (checked) {
+            fullLog.msSum += ms;
+            fullLog.msMax = std::max(fullLog.msMax, ms);
+        }
+        std::string what = !checked ? std::string("passed (assistance off)")
+                         : held      ? (shift > 0 ? fmt::format("held back {}t ({:g}f)", shift, shift * TICK) : std::string("held back"))
+                                     : std::string("passed");
+        std::string asIs;
+        if (checked && buf.lastBase >= -1) {
+            if (buf.lastBase >= buf.lastHorizon) {
+                asIs = fmt::format(" | as you did it: safe ({}t)", buf.lastHorizon);
+            }
+            else {
+                asIs = fmt::format(" | as you did it: crash in {}t", std::max(0, buf.lastBase));
+                if (buf.killerSeen && buf.killerType >= 0) {
+                    asIs += fmt::format(" (obj {} type {})", buf.killerId, buf.killerType);
+                }
+            }
+        }
+        std::string cost = checked ? fmt::format(" | {:.2f} ms, {} forecasts, {} ticks", ms, buf.simRuns, buf.simTicks) : std::string();
+        if (checked && buf.movingMax > 0) {
+            cost += fmt::format(", {} moving{}", buf.movingMax, buf.movedAdded > 0 ? fmt::format(" (+{} added)", buf.movedAdded) : std::string());
+        }
+        fullWrite(fmt::format("[{:>6}] input #{}: {}{} at {:.2f}% (x {:.0f}, y {:.0f}, {}{}{}, vy {:.1f}) -> {}{}{}", logClock,
+            fullLog.inputs, down ? "press" : "release", isPlayer1 ? "" : " (P2)", layer->getCurrentPercent(), p->getPositionX(),
+            p->getPositionY(), modeName(p), p->m_isOnGround ? ", on ground" : "", p->m_isUpsideDown ? ", upside down" : "",
+            p->m_yVelocity, what, asIs, cost));
+        fullLog.lastInputClock = logClock;
+        fullLog.lastInput = fmt::format("{} {}", down ? "press" : "release", what);
+    }
+
+    void fullDeath(PlayLayer* layer, PlayerObject* player, GameObject* object) {
+        if (!fullLog.open || !layer || !player) {
+            return;
+        }
+        ++fullLog.deaths;
+        float pct = layer->getCurrentPercent();
+        ++fullLog.deathPct[static_cast<int>(pct)];
+        std::string by = object ? fmt::format("obj {} (type {}) at dx {:.1f} dy {:.1f}", object->m_objectID, static_cast<int>(object->m_objectType),
+                                      object->getPositionX() - player->getPositionX(), object->getPositionY() - player->getPositionY())
+                                : std::string("no object (crushed / out of bounds)");
+        std::string last = fullLog.lastInputClock >= 0
+            ? fmt::format("last input {}t before: {}", logClock - fullLog.lastInputClock, fullLog.lastInput) : std::string("no input yet");
+        fullWrite(fmt::format("[{:>6}] DEATH #{} at {:.2f}% (x {:.0f}, y {:.0f}, {}{}) by {} | {} | this attempt: {} inputs, {} held back",
+            logClock, fullLog.deaths, pct, player->getPositionX(), player->getPositionY(), modeName(player),
+            player == layer->m_player2 ? ", P2" : "", by, last, fullLog.attemptInputs, fullLog.attemptHeld));
+        fullLog.out.flush();
+        fullLog.sinceFlush = 0;
+    }
+
+    void fullAttempt(PlayLayer* layer) {
+        if (!fullLog.open || !layer) {
+            return;
+        }
+        ++fullLog.attempts;
+        fullLog.attemptInputs = fullLog.attemptHeld = 0;
+        fullLog.lastInputClock = -1;
+        fullWrite(fmt::format("[{:>6}] --- attempt {}{} from {:.2f}% | {}", logClock, fullLog.attempts,
+            layer->m_isPracticeMode ? " (practice)" : "", layer->getCurrentPercent(), stageText()));
     }
 
     std::string stageText() {
@@ -5534,6 +5756,9 @@ namespace {
                 buf.graceObj = nullptr;
             }
         }
+
+        buf.lastBase = base;  // v4.7 full log
+        buf.lastHorizon = horizon;
 
         // v2.36: with CBF, where inside the tick the click landed (0 = on the tick)
         std::string tickTag = midTick > 0.f ? fmt::format(" @{:.2f}", midTick) : std::string();
@@ -12132,7 +12357,13 @@ class BufferMenu : public geode::Popup {
                 render(Page::Playback);
             });
             // v4.2 macro guide: which macro it uses, and where to pick one
-            button("Pick guide macro", { Width / 2, 98 }, full, [] { geode::openSettingsPopup(Mod::get()); });
+            button("Pick guide macro", { left, 98 }, half, [] { geode::openSettingsPopup(Mod::get()); });
+            button("Logs folder", { right, 98 }, half, [] {  // v4.7: the full logs are in logs/full
+                std::error_code ec;
+                auto dir = saveDir() / "logs";
+                std::filesystem::create_directories(dir / "full", ec);
+                if (!ec) file::openFolder(toAsp(dir));
+            });
             text(m_pageNode, "Macro guide: " + guideStatus(), { Width / 2, 66 }, 0.36f, full, { 0.5f, 0.5f });
         }
         else {
@@ -12459,6 +12690,7 @@ class $modify(BufPlayLayer, PlayLayer) {
         buf.autoClicked = false;
         buf.rapid = 0;
         forgetPress();
+        fullDeath(this, player, object);  // v4.7 (before the forecast check's own line)
         memoryDeath();
         trustDeath();
         benchFinish();
@@ -12484,6 +12716,7 @@ class $modify(BufPlayLayer, PlayLayer) {
         applyStage();
         exportLines.clear();
         logClock = 0;
+        fullOpen(this);  // v4.7
         loadMemory(level);
         if (statsKey != memoryKey) {
             statsKey = memoryKey;
@@ -12651,6 +12884,7 @@ class $modify(BufPlayLayer, PlayLayer) {
     // forgotten (never touched). The ghosts are let go of the same way (like Android): they
     // still point at the old level, so deleting them isn't safe.
     static void forgetLeftLevel() {
+        fullClose("level replaced");  // v4.7
         benchFinish();
         benchRecording = false;
         saveMemory();
@@ -12670,6 +12904,7 @@ class $modify(BufPlayLayer, PlayLayer) {
         if (buf.owner == this && !exportLines.empty()) {
             exportConsole(true);
         }
+        fullClose("left the level");  // v4.7
         assist::OffDot::sync(this, true);
         wideForget();
         benchFinish();
@@ -12687,6 +12922,11 @@ class $modify(BufPlayLayer, PlayLayer) {
     }
 
     void levelComplete() {
+        if (fullLog.open && !(autoplay.active && autoplay.generating)) {
+            ++fullLog.completes;
+            fullWrite(fmt::format("[{:>6}] LEVEL COMPLETE (attempt {})", logClock, fullLog.attempts));  // v4.7
+            fullLog.out.flush();
+        }
         bool wasGenerating = autoplay.active && autoplay.layer == this && autoplay.generating;
         autoplayFinished(this);
         if (wasGenerating) {
@@ -12745,6 +12985,7 @@ class $modify(BufPlayLayer, PlayLayer) {
         buf.autoClicked = false;
         drift.active = false;
         PlayLayer::resetLevel();
+        fullAttempt(this);  // v4.7
         // v2.85: start every attempt from the game's own button state. A release you made while
         // your icon was dead never reached the mod, so it still thought you were holding and
         // pressed for you as the attempt started (the cube jumped by itself until you clicked).
@@ -13922,6 +14163,9 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
                 wide::st.physical = down;
                 buf.isPlayer1 = isPlayer1;
                 buf.realInput = buf.appliedInput = down;
+                if (auto* pl = GameManager::get()->m_playLayer; fullLog.open && pl && static_cast<GJBaseGameLayer*>(pl) == this) {
+                    fullInput(pl, down, isPlayer1, false, 0, 0.0, false);  // v4.7
+                }
             }
             GJBaseGameLayer::handleButton(down, button, isPlayer1);
             return;
@@ -13965,6 +14209,8 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
             buf.movedAdded = 0;
             buf.movingMax = 0;
             buf.graceObj = nullptr;
+            buf.lastBase = -2;
+            buf.killerSeen = false;
             auto start = std::chrono::steady_clock::now();
             if (isPlayer1 && down && buf.autoNormalRuns) {
                 buf.rescueArmed = true;
@@ -14004,6 +14250,13 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
                 double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
                 say("perf: {:.2f} ms, {} runs, {} ghost ticks ({:.1f} us/tick)", ms, buf.simRuns, buf.simTicks,
                     ms * 1000.0 / static_cast<double>(std::max(1L, buf.simTicks)));
+            }
+            if (fullLog.open) {
+                auto* pl = GameManager::get()->m_playLayer;
+                if (pl && static_cast<GJBaseGameLayer*>(pl) == this) {
+                    double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+                    fullInput(pl, down, isPlayer1, held, held ? buf.shift : 0, ms, true);
+                }
             }
             if (held) {
                 return;
