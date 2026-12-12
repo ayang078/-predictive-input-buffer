@@ -1885,11 +1885,23 @@ namespace {
     void collectMovers();
     void prepareMovers() {
         if (moversBuilt == tickCount && moversBuilt >= 0) {
-            for (auto& m : movers) {
-                m.placed = false;
-                m.always = false;
+            // only while every one of them is still exactly where it was when worked out (the game
+            // may have moved them since, in the same tick): they're put back there afterwards
+            bool same = true;
+            for (auto const& m : movers) {
+                if (m.object->m_positionX != m.x || m.object->m_positionY != m.y ||
+                    (m.vrot != 0.0 && m.object->getRotationX() != m.rotX)) {
+                    same = false;
+                    break;
+                }
             }
-            return;
+            if (same) {
+                for (auto& m : movers) {
+                    m.placed = false;
+                    m.always = false;
+                }
+                return;
+            }
         }
         collectMovers();
         moversBuilt = tickCount;
