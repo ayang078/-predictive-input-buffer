@@ -1,3 +1,16 @@
+# v4.8.0
+
+From your full logs (New Record, Cosmic Cyclone x4, Aerial Gleam x2, Tidal Wave, Sonic Wave, Slaughterhouse):
+
+- **Moving-heavy levels: forecasts are faster.** A forecast step cost 20-70 microseconds in New Record's moving parts (2-3 in Sonic Wave), so a click ran out of time after 2-6 forecasts: 157 clicks hit the 4 ms limit there, and 75 searches were cut off after one timing ("best +1t -> 0t"). Now:
+  - each move trigger's progress is worked out once per step, not once per object it moves (a big moving structure is hundreds of objects sharing a few moves);
+  - the moving objects are worked out once per real tick and shared by that click's forecasts, not again for every forecast;
+  - the collision check only does its extra work for objects that can matter (not decoration), and moving objects are noted every 4th step instead of every step.
+- **When steps are still slow, the look-ahead is shortened** (to no less than 60 ticks) so a search fits in the click's time. Before, the forecast of your click as-is used the whole 4 ms and nothing else was tried.
+- **Wave: more time for your next turn.** Most wave deaths in these logs came after a turn the buffer judged fine as long as your next turn came in time, and that next turn came a little too late. The buffer can't move a click earlier. Now, if waiting 1-6 ticks with a turn pushes the deadline for the next one at least 4 ticks later (or removes the need for it), the turn waits. Log: "SAVED release +3t ... wave: your next turn was needed by t18, now by t27".
+- **Menu anywhere:** the menu key (7) opens the mod menu on any screen, not just in a level or on the main menu. The level page has the menu button too.
+- **Full log:** an input that was only safe if your next one came in time says so ("safe if your next input comes within 18t"), and a death after it says whether that next input came. "Slow click" lines show where the time went (moving objects, hit checks, physics, setup) and when the look-ahead was cut. The level's object count and length are written at the first attempt (they read 0 before).
+
 # v4.7.0
 
 - **Full log, always on** (setting "Full log", on by default): every level you open gets its own file in the mod's `logs/full` folder, written as you play. It has the settings on top, then every input (where you were in %, x / y, mode, on the ground or not, what was done with it, what it would have done as you did it and what crashed it, how long the decision took and how many forecasts and moving objects it used), every SAVED / no save line, every attempt, every death (where, what killed you, what your last input was and what was done with it), and a summary when you leave (inputs, saves, slow clicks, deaths by %). One file per level visit, the newest 40 kept, up to 16 MB each. The console export (F8 / leaving a level) still only keeps its last 400 lines; this keeps everything.

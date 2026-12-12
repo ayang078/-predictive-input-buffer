@@ -27,6 +27,7 @@
 #include <Geode/modify/HardStreak.hpp>
 #include <Geode/modify/LevelEditorLayer.hpp>
 #include <Geode/modify/MenuLayer.hpp>
+#include <Geode/modify/LevelInfoLayer.hpp>
 #include <Geode/ui/TextInput.hpp>
 #include <Geode/modify/PlayLayer.hpp>
 #include <Geode/modify/PauseLayer.hpp>
@@ -322,6 +323,7 @@ namespace {
         bool fullLogOn = true;       // v4.7: the full log setting
         int lastBase = -2;           // v4.7: what pressing / releasing as you did would do (this click), -2 = not run
         int lastHorizon = 0;
+        int lastNeedBy = -1;         // v4.8: safe only if your next input comes within this many ticks (wave)
         bool planNow = false;        // on for the click being decided
         bool guideOn = false;        // v4.2 macro guide: the setting
         bool coreDone = false;       // v4.3: this click's save was finished in time (extras after it may run over)
@@ -384,6 +386,11 @@ namespace {
         int graceUntil = 0;
         long movedAdded = 0;              // v4.6: moved objects added to the ghost's collision check (this click)
         long movingMax = 0;               // v4.6: most moving objects one forecast of this click followed
+        // v4.8: where a click's forecast time went (microseconds): moving objects, collision
+        // checks, the player's own physics, and setting each forecast up
+        double tObjects = 0.0, tCheck = 0.0, tStep = 0.0, tSetup = 0.0;
+        double tickCostUs = 0.0;          // v4.8: recent cost of one forecast step in this level
+        int horizonCut = 0;               // v4.8: the look-ahead this click was cut to (0 = not cut)
         bool killerNoTouch = false, killerDisabled = false;
         CCRect killerRect, ghostDeathRect;
         bool robustSaves = true;     // v2.28: a save must also survive with you slightly off
@@ -635,6 +642,7 @@ namespace {
         std::map<int, int> deathPct;  // whole percent -> deaths there
         int attemptInputs = 0, attemptHeld = 0;
         int lastInputClock = -1;
+        int lastNeedBy = -1;  // v4.8
         std::string lastInput;
     } fullLog;
     constexpr long FULL_LOG_CAP = 16L * 1024L * 1024L;
@@ -1286,8 +1294,6 @@ namespace {
             return;
         }
         fullLog.open = true;
-        fullWrite(fmt::format("level id {}, {} objects, length {:.0f}", layer->m_level->m_levelID.value(), layer->m_objects ? layer->m_objects->count() : 0,
-            layer->m_levelLength));
         auto header = logHeader(layer, "full log");
         if (!header.empty() && header.back() == '\n') {
             header.pop_back();
@@ -1320,7 +1326,10 @@ namespace {
                                      : std::string("passed");
         std::string asIs;
         if (checked && buf.lastBase >= -1) {
-            if (buf.lastBase >= buf.lastHorizon) {
+            if (buf.lastBase >= buf.lastHorizon && buf.lastNeedBy > 0) {
+                asIs = fmt::format(" | as you did it: safe if your next input comes within {}t", buf.lastNeedBy);
+            }
+            else if (buf.lastBase >= buf.lastHorizon) {
                 asIs = fmt::format(" | as you did it: safe ({}t)", buf.lastHorizon);
             }
             else {
@@ -1340,6 +1349,7 @@ namespace {
             p->m_yVelocity, what, asIs, cost));
         fullLog.lastInputClock = logClock;
         fullLog.lastInput = fmt::format("{} {}", down ? "press" : "release", what);
+        fullLog.lastNeedBy = checked ? buf.lastNeedBy : -1;  // counted from your click
     }
 
     void fullDeath(PlayLayer* layer, PlayerObject* player, GameObject* object) {
@@ -1354,6 +1364,11 @@ namespace {
                                 : std::string("no object (crushed / out of bounds)");
         std::string last = fullLog.lastInputClock >= 0
             ? fmt::format("last input {}t before: {}", logClock - fullLog.lastInputClock, fullLog.lastInput) : std::string("no input yet");
+        if (fullLog.lastInputClock >= 0 && fullLog.lastNeedBy > 0) {
+            int gap = logClock - fullLog.lastInputClock;
+            last += gap >= fullLog.lastNeedBy ? fmt::format(" (it needed your next input within {}t, none came)", fullLog.lastNeedBy)
+                                              : fmt::format(" (it needed your next input within {}t)", fullLog.lastNeedBy);
+        }
         fullWrite(fmt::format("[{:>6}] DEATH #{} at {:.2f}% (x {:.0f}, y {:.0f}, {}{}) by {} | {} | this attempt: {} inputs, {} held back",
             logClock, fullLog.deaths, pct, player->getPositionX(), player->getPositionY(), modeName(player),
             player == layer->m_player2 ? ", P2" : "", by, last, fullLog.attemptInputs, fullLog.attemptHeld));
@@ -1366,6 +1381,11 @@ namespace {
             return;
         }
         ++fullLog.attempts;
+        if (fullLog.attempts == 1 && layer->m_level) {
+            // v4.8: here, not when the file opens (the level isn't built yet then: "0 objects, length 0")
+            fullWrite(fmt::format("level id {}, {} objects, length {:.0f}", layer->m_level->m_levelID.value(),
+                layer->m_objects ? layer->m_objects->count() : 0, layer->m_levelLength));
+        }
         fullLog.attemptInputs = fullLog.attemptHeld = 0;
         fullLog.lastInputClock = -1;
         fullWrite(fmt::format("[{:>6}] --- attempt {}{} from {:.2f}% | {}", logClock, fullLog.attempts,
@@ -1779,8 +1799,11 @@ namespace {
     // v2.41: objects that moved on the last step, so predictions don't have to search the
     // whole watch list for them.
     std::vector<GameObject*> movingNow;
+    int moversBuilt = -1;    // v4.8: the real tick the movers were worked out on (see prepareMovers)
+    long moversBuildId = 0;
 
     void updateWatched() {
+        moversBuilt = -1;  // v4.8: the movers change with this
         if (watched.size() > WATCH_LIMIT) {
             watched.clear();
         }
@@ -1856,6 +1879,22 @@ namespace {
     }
 
     bool movedByKnownTrigger(GameObject* object);
+
+    // v4.8: the movers only change once per real tick (when the watch list is updated), so a
+    // click's forecasts share them instead of each working them out again
+    void collectMovers();
+    void prepareMovers() {
+        if (moversBuilt == tickCount && moversBuilt >= 0) {
+            for (auto& m : movers) {
+                m.placed = false;
+                m.always = false;
+            }
+            return;
+        }
+        collectMovers();
+        moversBuilt = tickCount;
+        ++moversBuildId;
+    }
 
     void collectMovers() {
         movers.clear();
@@ -2549,9 +2588,13 @@ namespace {
             return;
         }
         static std::unordered_map<GameObject*, size_t> at;
-        at.clear();
-        for (size_t i = 0; i < movers.size(); ++i) {
-            at.emplace(movers[i].object, i);
+        static long atBuild = -1;
+        if (atBuild != moversBuildId) {
+            at.clear();
+            for (size_t i = 0; i < movers.size(); ++i) {
+                at.emplace(movers[i].object, i);
+            }
+            atBuild = moversBuildId;
         }
         for (auto& o : scriptedObjects) {
             auto it = at.find(o.object);
@@ -2795,22 +2838,44 @@ namespace {
 
     // where the triggered objects are `step` steps into the prediction
     void placeScripted(int step) {
+        // v4.8: how far along each move is this step, worked out once (it was once per object, and a
+        // big moving structure is hundreds of objects sharing the same few moves)
+        static std::vector<double> moveF;
+        static std::vector<char> moveOn;
+        size_t count = scriptedMoves.size();
+        moveF.assign(count, 0.0);
+        moveOn.assign(count, 0);
+        bool anyMove = false;
+        for (size_t i = 0; i < count; ++i) {
+            auto const& m = scriptedMoves[i];
+            if (!m.armed || step <= m.fireStep) {
+                continue;
+            }
+            double f = (m.steps < 0.5 ? 1.0 : easeMove(m.easing, m.rate, (step - m.fireStep) / m.steps)) - m.from;
+            if (f == 0.0) {
+                continue;
+            }
+            moveF[i] = f;
+            moveOn[i] = 1;
+            anyMove = true;
+        }
+        bool window = buf.simulating && buf.ghost1;
+        double gx = window ? buf.ghost1->getPositionX() : 0.0;
+        double gy = window ? buf.ghost1->getPositionY() : 0.0;
         for (auto& o : scriptedObjects) {
+            if (!anyMove && !o.placed) {
+                continue;
+            }
             double x = o.mover ? o.object->m_positionX : o.x;
             double y = o.mover ? o.object->m_positionY : o.y;
             double spin = 0.0;
             bool any = false;
             for (int i : o.moves) {
-                auto const& m = scriptedMoves[i];
-                if (!m.armed || step <= m.fireStep) {
-                    continue;
-                }
-                double f = (m.steps < 0.5 ? 1.0 : easeMove(m.easing, m.rate, (step - m.fireStep) / m.steps)) - m.from;
-                if (f == 0.0) {
+                if (!moveOn[i]) {
                     continue;
                 }
                 any = true;
-                applyMove(m, f, x, y, spin);
+                applyMove(scriptedMoves[i], moveF[i], x, y, spin);
             }
             if (!any && !o.placed) {
                 continue;
@@ -2819,9 +2884,8 @@ namespace {
             if (o.placed && !o.mover && x == o.lastX && y == o.lastY && spin == o.lastSpin) {
                 continue;
             }
-            if (!o.mover && buf.simulating && buf.ghost1) {
+            if (!o.mover && window) {
                 // v4.6: only near the ghost (see quickPlace)
-                double gx = buf.ghost1->getPositionX(), gy = buf.ghost1->getPositionY();
                 bool nearNow = std::abs(o.object->m_positionX - gx) < MOVE_NEAR && std::abs(o.object->m_positionY - gy) < MOVE_NEAR;
                 bool nearThen = std::abs(x - gx) < MOVE_NEAR && std::abs(y - gy) < MOVE_NEAR;
                 if (!nearNow && !nearThen) {
@@ -3554,9 +3618,11 @@ namespace {
         bool died = false;
         bool safe = false;
 
-        collectMovers();
+        auto setupStart = std::chrono::steady_clock::now();
+        prepareMovers();
         collectScripted(layer, off + total);
         linkScriptedMovers();
+        buf.tSetup += std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - setupStart).count();
         buf.movingMax = std::max(buf.movingMax, static_cast<long>(movers.size() + scriptedObjects.size()));
         if (off > 0 && buf.crossPos) {
             // test 27: starting further along the route: triggers between you and the start went
@@ -3595,6 +3661,8 @@ namespace {
                 break;
             }
             second = buf.simSecond;  // v2.84: after a solo portal only P1 goes on (v2.85: after a dual portal both)
+            bool timeIt = (tick & 7) == 0;  // v4.8: every 8th step is timed (x8 in the totals)
+            auto t0 = timeIt ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point {};
             if (!movers.empty()) {
                 placeMovers(off + tick + 1);  // where they'll be after this step
             }
@@ -3602,6 +3670,9 @@ namespace {
                 // v2.81: a move / rotate / toggle trigger the ghost has reached goes off
                 fireScripted(buf.ghost1->getPositionX(), buf.ghost1->getObjectRect(), off + tick);
                 placeScripted(off + tick + 1);
+            }
+            if (timeIt) {
+                buf.tObjects += 8.0 * std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count();
             }
             buf.simTick = tick;
             // v2.26: orb auto-clicks that wait a few ticks into the orb fire here, if the
@@ -3676,6 +3747,7 @@ namespace {
             // step is only the rest of that tick; after it, ghost and game are on the same
             // tick boundaries again.
             float stepDt = tick == 0 ? dt * buf.firstStep : dt;
+            auto t1 = timeIt ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point {};
             advanceGhost(buf.ghost1, stepDt);
             if (second) {
                 advanceGhost(buf.ghost2, stepDt);
@@ -3688,9 +3760,15 @@ namespace {
 
             // v2.36: after a mid-tick (CBF) click the game finishes the tick and then runs its
             // normal collision check with the full step, so the ghost does the same.
+            auto t2 = timeIt ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point {};
             checkGhost(layer, buf.ghost1, dt);
             if (!buf.ghostDied && second) {
                 checkGhost(layer, buf.ghost2, dt);
+            }
+            if (timeIt) {
+                auto t3 = std::chrono::steady_clock::now();
+                buf.tStep += 8.0 * std::chrono::duration<double, std::micro>(t2 - t1).count();
+                buf.tCheck += 8.0 * std::chrono::duration<double, std::micro>(t3 - t2).count();
             }
             if (buf.ghostDied) {
                 died = true;
@@ -3805,8 +3883,7 @@ namespace {
         }
         restoreScripted();
         if (!movers.empty()) {
-            placeMovers(0);  // back exactly where they were
-            movers.clear();
+            placeMovers(0);  // back exactly where they were (v4.8: kept for this tick's other forecasts)
         }
         ++buf.simRuns;
         buf.simTicks += tick + 1;
@@ -5499,6 +5576,17 @@ namespace {
         if (anyWave) {
             horizon = fullWaveHorizon(mini);
         }
+        // v4.8: where forecast steps are slow (big moving structures: New Record, Cosmic Cyclone),
+        // a 120-tick forecast of pressing as you did used the whole click, so no other timing was
+        // ever tried ("best +1t -> 0t"). There the look-ahead is shortened so a search still fits.
+        if (!anyWave && buf.tickCostUs > 8.0) {
+            int fit = static_cast<int>(HARD_MS * 1000.0 * 0.3 / buf.tickCostUs);
+            int cut = std::max(st(60), fit);
+            if (cut < horizon) {
+                horizon = cut;
+                buf.horizonCut = cut;
+            }
+        }
         int maxDelay = st(anyWave ? buf.ticksWave : (anyShip ? std::clamp(buf.shipMaxDelay, 0, 16) : buf.ticksAll));
         if (buf.lowLatency) {
             maxDelay = std::min(maxDelay, st(4));  // at most 1 frame (60 fps) of delay
@@ -5759,6 +5847,7 @@ namespace {
 
         buf.lastBase = base;  // v4.7 full log
         buf.lastHorizon = horizon;
+        buf.lastNeedBy = (cubeStyleWave && base >= horizon && buf.baseEscape >= 0 && buf.baseCrash > 0) ? buf.baseCrash : -1;
 
         // v2.36: with CBF, where inside the tick the click landed (0 = on the tick)
         std::string tickTag = midTick > 0.f ? fmt::format(" @{:.2f}", midTick) : std::string();
@@ -5853,6 +5942,57 @@ namespace {
                 }
                 else {
                     say("pass {}{}: safe now (survives the {}t look-ahead)", down ? "press" : "release", tickTag, horizon);
+                }
+            }
+            // v4.8 wave (Plan ahead): your turn is only safe if you turn again in time (the wave
+            // crashes at tick D if you don't). Most wave deaths in your logs were that next turn
+            // coming a little too late, and the buffer can't move a click earlier. So if waiting
+            // 1-6 ticks with this turn pushes that deadline at least 4 ticks later (or needs no next
+            // turn at all), the turn waits: you get that much more time for the next one.
+            if (buf.planAhead && cubeStyleWave && buf.baseEscape >= 0 && buf.baseCrash > 0 && !twoPlayer && !dual && !distrusted &&
+                !buf.train && !resuming && guideK <= 0 && !buf.simAborted && clickMs() < HARD_MS * 0.4) {
+                struct RestoreBounds {
+                    bool previous = buf.checkManualWaveBounds;
+                    ~RestoreBounds() { buf.checkManualWaveBounds = previous; }
+                } restoreBounds;
+                int deadline0 = buf.baseCrash;
+                int pick = 0, pickDeadline = deadline0;
+                bool pickFree = false;
+                for (int k = 1; k <= std::min(maxDelay, st(6)) && clickMs() < HARD_MS * 0.65; ++k) {
+                    SimEnd e;
+                    buf.checkManualWaveBounds = !buf.offscreenFill;
+                    buf.orbClick = buf.assumeOrbs;
+                    int r = simulateOrbs(layer, p1, p2, dual, k, down, horizon, -1, horizon, &e);
+                    if (e == SimEnd::StopSearch || buf.simAborted) {
+                        break;
+                    }
+                    if (buf.manualWaveExitedBounds) {
+                        continue;
+                    }
+                    if (r >= horizon) {
+                        pick = k;  // no next turn needed for the whole forecast
+                        pickFree = true;
+                        break;
+                    }
+                    if (k + r > pickDeadline) {
+                        pick = k;
+                        pickDeadline = k + r;
+                    }
+                }
+                if (pick > 0 && (pickFree || pickDeadline >= deadline0 + st(4)) && !buf.simAborted) {
+                    SimEnd e;
+                    bool ok = pickFree || waveScore(layer, p1, p2, dual, pick, down, horizon, horizon, &e) >= horizon;
+                    if (ok && !buf.simAborted) {
+                        buf.coreDone = true;
+                        noteSave(layer, pick);
+                        say("SAVED {}{} +{}t ({:g}f)  wave: your next turn was needed by t{}, now {}", down ? "press" : "release", tickTag,
+                            pick, pick * TICK, deadline0, pickFree ? std::string("not needed") : fmt::format("by t{}", pickDeadline));
+                        decided(layer, p1, p2, dual, pick, down, horizon, releaseAfter);
+                        buf.shift = pick;
+                        buf.lastNeedBy = pickFree ? -1 : pickDeadline;
+                        queueInput(pick - early, down);
+                        return true;
+                    }
                 }
             }
             // v4.5 (Plan ahead): this input is safe and takes you into your next orb. The orb is
@@ -12716,6 +12856,8 @@ class $modify(BufPlayLayer, PlayLayer) {
         applyStage();
         exportLines.clear();
         logClock = 0;
+        moversBuilt = -1;      // v4.8
+        buf.tickCostUs = 0.0;  // v4.8
         fullOpen(this);  // v4.7
         loadMemory(level);
         if (statsKey != memoryKey) {
@@ -12949,6 +13091,7 @@ class $modify(BufPlayLayer, PlayLayer) {
     }
 
     void resetLevel() {
+        moversBuilt = -1;  // v4.8: objects go back to their start, the cached movers are stale
         wideForget();
         buf.rescueArmed = false;
         buf.autoReleased = buf.autoClicked = false;
@@ -13466,11 +13609,13 @@ namespace {
         }
         auto* layer = GameManager::get()->m_playLayer;
         if (action == 1) {
-            if (layer) {
-                if (!layer->m_isPaused) layer->pauseGame(true);
-            } else {
-                auto* scene = CCDirector::get()->getRunningScene();
-                if (!scene || !scene->getChildByID("MenuLayer")) return;
+            // v4.8: the menu key works anywhere in the game (it was only in a level or on the main menu)
+            auto* scene = CCDirector::get()->getRunningScene();
+            if (!scene || typeinfo_cast<CCTransitionScene*>(scene)) {
+                return;  // between two screens
+            }
+            if (layer && !layer->m_isPaused && !layer->m_hasCompletedLevel) {
+                layer->pauseGame(true);
             }
             BufferMenu::open();
             return;
@@ -13840,6 +13985,25 @@ class $modify(BufMenuLayer, MenuLayer) {
     }
 };
 
+// v4.8: the level page has the menu button too, so settings can be changed before you play
+// (the menu key, 7 by default, opens it anywhere)
+class $modify(BufLevelInfoLayer, LevelInfoLayer) {
+    bool init(GJGameLevel* level, bool challenge) {
+        if (!LevelInfoLayer::init(level, challenge)) {
+            return false;
+        }
+        if (auto* sprite = cbfIcon(36.f)) {
+            auto* item = CCMenuItemExt::createSpriteExtra(sprite, [](CCMenuItemSpriteExtra*) { BufferMenu::open(); });
+            item->setID("click-before-frames-button"_spr);
+            if (auto* side = this->getChildByID("left-side-menu")) {
+                side->addChild(item);
+                side->updateLayout();
+            }
+        }
+        return true;
+    }
+};
+
 // v2.57 custom TPS: above 240 the level is stepped in 1/tps pieces. update() runs once per
 // step and getModifiedDelta() hands the step through unrounded, so each call is exactly one
 // physics step. (Below 240 the game's own step count would need patching, so 240 is the floor.)
@@ -14024,20 +14188,21 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
             if (noteSeen) {
                 buf.seenThisCheck.insert(object);
             }
-            if (movedN > 0) {
-                for (int j = 0; j < movedN; ++j) {
-                    if (movedCand[j] == object) {
-                        movedSeen[j] = true;
-                        break;
-                    }
-                }
-            }
-            if (object == buf.graceObj && buf.simTick < buf.graceUntil) {
-                continue;  // v4.6: a first-tick forecast error (see intercept)
-            }
             auto type = static_cast<unsigned>(object->m_objectType);
             uint64_t bit = type < 64 ? (1ull << type) : 0;
             if (keep & bit) {
+                // v4.8: these two only for objects that can matter (decoration skips them)
+                if (movedN > 0) {
+                    for (int j = 0; j < movedN; ++j) {
+                        if (movedCand[j] == object) {
+                            movedSeen[j] = true;
+                            break;
+                        }
+                    }
+                }
+                if (object == buf.graceObj && buf.simTick < buf.graceUntil) {
+                    continue;  // v4.6: a first-tick forecast error (see intercept)
+                }
                 // v2.31: a hazard you're touching right now while alive is one the game doesn't
                 // let kill you (a spike made to follow the player, noclip...). Seen in GRIEF:
                 // a spike always sitting exactly on the player killed every wave prediction on
@@ -14071,8 +14236,8 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
                     buf.minClear = std::min(buf.minClear, std::max(dx, dy));
                 }
                 relevant.push_back(object);
-                if (buf.trackMovers && ((COLLIDING_TYPES | INTERACT_TYPES) & bit)) {
-                    watchObject(object);  // v4.4: orbs and pads too (orbs on moving planets)
+                if (buf.trackMovers && (buf.simTick & 3) == 0 && ((COLLIDING_TYPES | INTERACT_TYPES) & bit)) {
+                    watchObject(object);  // v4.4: orbs and pads too (v4.8: every 4th step is plenty)
                 }
                 continue;
             }
@@ -14208,8 +14373,11 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
             buf.simTicks = 0;
             buf.movedAdded = 0;
             buf.movingMax = 0;
+            buf.tObjects = buf.tCheck = buf.tStep = buf.tSetup = 0.0;
+            buf.horizonCut = 0;
             buf.graceObj = nullptr;
             buf.lastBase = -2;
+            buf.lastNeedBy = -1;
             buf.killerSeen = false;
             auto start = std::chrono::steady_clock::now();
             if (isPlayer1 && down && buf.autoNormalRuns) {
@@ -14236,14 +14404,23 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
             }
             sweepGhostLayer();
             {
+                double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+                if (buf.simTicks >= 40) {
+                    double us = ms * 1000.0 / static_cast<double>(buf.simTicks);
+                    buf.tickCostUs = buf.tickCostUs <= 0.0 ? us : buf.tickCostUs * 0.7 + us * 0.3;  // v4.8
+                }
+            }
+            {
                 // v4.4: a click that used up most of its time says what it cost (so slow spots show in the log)
                 static int lastSlow = -1000;
                 double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
                 if (!buf.perfLog && ms > 3.0 && buf.simRuns > 0 && tickCount - lastSlow > st(60)) {
                     lastSlow = tickCount;
-                    say("slow click: {:.1f} ms, {} forecasts, {} ghost ticks ({:.1f} us/tick), {} movers, {} moved objects added", ms,
+                    say("slow click: {:.1f} ms, {} forecasts, {} ghost ticks ({:.1f} us/tick), {} movers, {} moved objects added | "
+                        "objects {:.2f} ms, hit checks {:.2f} ms, physics {:.2f} ms, setup {:.2f} ms{}", ms,
                         buf.simRuns, buf.simTicks, ms * 1000.0 / static_cast<double>(std::max(1L, buf.simTicks)), buf.movingMax,
-                        buf.movedAdded);
+                        buf.movedAdded, buf.tObjects / 1000.0, buf.tCheck / 1000.0, buf.tStep / 1000.0, buf.tSetup / 1000.0,
+                        buf.horizonCut > 0 ? fmt::format(" | look-ahead cut to {}t", buf.horizonCut) : std::string());
                 }
             }
             if (buf.perfLog && buf.simRuns > 0) {
