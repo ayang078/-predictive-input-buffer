@@ -7,7 +7,7 @@ import zipfile
 from pathlib import Path
 
 
-def verify(path, version="v4.9.1"):
+def verify(path, version="v4.10.0"):
     with zipfile.ZipFile(path) as package:
         assert package.testzip() is None, "A package entry fails its ZIP CRC"
         names = package.namelist()
@@ -32,6 +32,6 @@ def verify(path, version="v4.9.1"):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("package", type=Path)
-    parser.add_argument("--version", default="v4.9.1")
+    parser.add_argument("--version", default="v4.10.0")
     args = parser.parse_args()
     verify(args.package, args.version)

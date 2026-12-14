@@ -1,7 +1,7 @@
 # Click Before Frames (BASU input buffer): project overview
 
 This document explains the whole project for someone (a person or another AI) who has the
-source and needs to work on it. It describes v4.9.1. Read it before changing anything.
+source and needs to work on it. It describes v4.10.0. Read it before changing anything.
 
 ## 1. What the mod is
 
@@ -29,7 +29,7 @@ frame). `st(n)` converts a 240-TPS tick count to the current physics rate.
 - v3.7.8: the last version before the branch used today.
 - **v4.0.3 "Legacy"**: a ChatGPT rewrite on top of v3.7.8. Compact menu, fixed profile for most
   old settings. This is the base the current work builds on.
-- **v4.2.0 to v4.9.1**: Claude's work on branch `v4` (see section 11 for each version).
+- **v4.2.0 to v4.10.0**: Claude's work on branch `v4` (see section 11 for each version).
 
 ## 3. Repository layout
 
@@ -187,6 +187,7 @@ menu key 7, then **Tools**, then **Logs folder**.
   (old autoplay with Discord-linked macros).
 - **8** killswitch (a small green dot top-left while assistance is off). **F8** copy log.
 - v4.9.1: no menu icon on screens (pause icon only if turned on in Tools); dark themed menu.
+- v4.10.0: forecast restore guard; full-log causes judged from the input that mattered (fewer false FORECAST WRONG), error histogram; first-tick grace narrowed to 3t; wave next-turn window scoring; opt-in strict Wave wall rescue; web/ and legacy workflows removed; main.cpp split into src/parts.
 
 ## 9. Building and testing
 
@@ -226,6 +227,7 @@ menu key 7, then **Tools**, then **Logs folder**.
 - **4.9.0**: full log classifies every death's cause and checks every forecast against
   reality; speed/mini/game-speed context; summary by cause.
 - **4.9.1**: no on-screen menu icons (key only); restyled menu.
+- **4.10.0**: wave next-turn windows, strict Wave wall rescue (off by default), truer death causes in the full log, code split into parts.
 
 ## 12. What the latest logs showed (before 4.8/4.9)
 

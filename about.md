@@ -1,3 +1,18 @@
+# v4.10.0
+
+Reviewed against your v4.9.1 Cosmic Cyclone full logs, with a second opinion from another model.
+
+- **Wave: room for your next turn.** When a wave turn is held back, the first timing that works can leave the turn after it only a tick or two, and most wave deaths in your logs were that next turn coming a little late. Now the timings up to 3 ticks after it are compared by how wide the window for your next turn is (turns tried every 3 ticks before the wall; each has to survive 16 ticks), and a clearly wider one is used. Ties go to the one passing walls wider. It only runs when the click has time to spare. Log: "wave plan: +2t leaves your next turn a 3t window ... -> +4t".
+- **Wave wall rescue (new switch, off by default).** Turns for you only at the very last moment: doing nothing hits something within 2 ticks, turning right now lives at least 16 ticks (or reaches a portal), and turning one tick later wouldn't make it any more. Your own matching turn right after it is skipped. Every one is a "WAVE RESCUE: turned for you" line in the full log with the object it dodged, and the summary counts them and any death within 30 ticks after one, so you can check it never fires in open space.
+- **Truer death causes in the full log.** About 28 of the ~40 "FORECAST WRONG" deaths in those two logs weren't forecast errors:
+  - cube / ball: the cause was counted from an unjudged release, so a death 75-119 ticks later looked like a wrong forecast. The cause is now judged from the last input that changed anything, and a death past the forecast's look-ahead with no input since is NEXT INPUT LATE;
+  - wave saves: their forecast assumes your next turn ("its own forecast crashed too"). Each input now says where its forecast crashes without another input; dying there or later is NEXT INPUT LATE, dying before it is a real FORECAST WRONG;
+  - a wave / ship / robot release now always ends the last press's forecast check (one that just followed its held press was being compared with a held-button forecast: "38 units off").
+- **Forecast error histogram** in the summary (up to 2, 2-4, 4-8, over 8 units, wave / ship apart), so the trust check's 8-unit limit can be tightened from your data instead of guessed.
+- **First-tick grace narrowed**: an object that hits the forecast on its very first tick is left out for 3 ticks (was 6), and only when the path then clearly goes on past that; "1t -> 2t" / "0t -> 6t" no longer count. Rejected ones are logged.
+- **Safety**: everything a forecast moves in the level (movers, triggered objects, used orbs and pads) is put back on every way out of it.
+- **Cleanup**: the unused web/ folder and old build workflows are gone, and the code is split into focused files (no behavior change).
+
 # v4.9.1
 
 - **No mod icon on your screens**: the button on the main menu and on the level page is gone, and the pause menu icon is off unless you turn it on (Tools > Pause icon). The menu key (7 by default) opens and closes the menu on any screen.
