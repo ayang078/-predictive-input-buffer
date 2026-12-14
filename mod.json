@@ -6,11 +6,11 @@
 		"mac": "2.2091",
 		"ios": "2.2091"
 	},
-	"version": "v4.11.0",
+	"version": "v4.12.0",
 	"id": "basu.input-buffer",
 	"name": "Click Before Frames",
 	"developer": "BASU",
-	"description": "BASU 4.11.0: the 4.0.3 Legacy buffer with Plan ahead (moving objects, tight gaps, wave spam, roomier next wave turns), 10f / 12f stages, last-moment Rescue, an optional macro guide and a full log of every level you play.",
+	"description": "BASU 4.12.0: the 4.0.3 Legacy buffer with Plan ahead (moving objects, tight gaps, wave spam, roomier next wave turns), 10f / 12f stages, last-moment Rescue, an optional macro guide and a full log of every level you play.",
 	"settings": {
 		"delay-ticks": {
 			"type": "int",
@@ -71,6 +71,12 @@
 			"name": "Straight-fly guard (ship)",
 			"default": true,
 			"description": "Single-player ship, tight spots only. When the ship is walled in (switching would run into the other side soon too), it keeps you off the ceiling and floor at the true last moment: only when your input crashes within 24 ticks and one tick later would be too late. Your input steers: holding hugs the ceiling, letting go hugs the floor. With room to correct (open ship parts, big moves) it never touches your input. It gives the ship back once there's room. It only presses for you after you've pressed this attempt, and stays out near portals, in dual and 2-player."
+		},
+		"ship-buffer": {
+			"type": "bool",
+			"name": "Ship assistance",
+			"default": true,
+			"description": "Buffers ship presses and releases like the other modes, with at most 4 ticks (1 frame at 60 fps) of delay: only when your input as you made it crashes even if you steer again in time, and a slightly later one is safe. Off = ship inputs go straight to the game (as in 4.0.3)."
 		},
 		"plan-ahead": {
 			"type": "bool",

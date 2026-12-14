@@ -1,3 +1,15 @@
+# v4.12.0
+
+From your Fiberglass, Shadow KOCMOC, Tidal Wave and Cosmic Cyclone logs:
+
+- **Rescue now works with the key you play with.** Your clicks come in on the alternate (player 2 side) jump key, and Rescue (clicking for you at the last moment when you're late) only armed on the player 1 key, so it never ran for you. In a one-player level both keys are now yours. It's for cube, ball, UFO, robot, spider and swing (not wave or ship), only after your first press of the attempt, and your own late press right after it is skipped so you don't jump twice. It also stays out of a spot where a forecast was already wrong this session, and when the crash is 0-1 ticks away. Each one is an "AUTO click" line in the log. Turn off Rescue inputs if you don't want it. The same fix applies to Wave wall rescue (still off by default).
+- **Wave saves give your next turn more time.** In these logs, a wave save that needed your next turn within 9-14 ticks of the held turn died before your next input 21 times out of 38, against 4 of 39 with 15-24 ticks. The v4.10 fix for this never ran: its switch is never on for the wave. Now, of the timings up to 8 ticks later that also work, the one that needs your next turn latest is used (at least 4 ticks later, and its window not much narrower). Logged as "wave plan: ...".
+- **No more spam saves that bet on your rhythm.** The spam rule held turns 12-15 ticks so that your next turn, at exactly your rhythm, would save you. At Tidal Wave 36.4% that died 4 times in a row (5 of 7 such saves in that log). Now a spam save also has to last 4 ticks past where your rhythm puts your next turn. If none does, the normal wave search decides. The rhythm also starts over each attempt (it was measured across restarts).
+- **Ship assistance (new setting, on).** Ship inputs were never touched (165 of them in Fiberglass, with 15 deaths). They're now buffered with at most 4 ticks (1 frame at 60 fps) of delay, and only when your input crashes even if you steer again in time while a slightly later one is safe. Off in the mod's settings ("Fine ticks & keys" in the menu) gives the 4.0.3 behavior back.
+- **Jumps into a mode portal can be saved.** A forecast never steers the new mode, so every timing that took the portal crashed somewhere after it and none counted (Fiberglass 22%: "best +6t -> 99t", no save). Living 20 ticks in the new mode now counts, like a landing.
+- **Searches that run out of time go on next tick** instead of giving up (11 OUT OF TIME deaths in Fiberglass, 10 in Shadow KOCMOC). The timings tried so far all crashed, so waiting a tick costs nothing, and the continued search keeps the 4 ms limit.
+- **Full log:** wave inputs judged by the spam rule no longer show as "not judged" (those deaths were called UNASSISTED).
+
 # v4.11.0
 
 From your Shadow defeated circ log (the jump at 61.99%) and the Tidal Wave / Shardscapes logs:

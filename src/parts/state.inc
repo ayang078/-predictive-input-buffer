@@ -8,6 +8,8 @@
     // v4.11: a landing only counts as safe once this many more ticks after it are survived (with
     // no input, or with a jump again right at the landing)
     constexpr int LANDING_SETTLE = 6;
+    // v4.12: ticks a run has to live in a new mode after a mode portal to count as made it
+    constexpr int PORTAL_SETTLE = 20;
 
     constexpr uint64_t typeBit(GameObjectType type) {
         return 1ull << static_cast<int>(type);

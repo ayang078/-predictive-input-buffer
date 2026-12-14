@@ -471,6 +471,10 @@ class $modify(BufPlayLayer, PlayLayer) {
 
     void resetLevel() {
         moversBuilt = -1;  // v4.8: objects go back to their start, the cached movers are stale
+        // v4.12: your input rhythm starts over with the attempt (the gap across a restart isn't one)
+        recentGaps[0] = recentGaps[1] = recentGaps[2] = 1000;
+        buf.sinceInput = 999;
+        buf.rapid = 0;
         wideForget();
         buf.rescueArmed = false;
         buf.autoReleased = buf.autoClicked = false;

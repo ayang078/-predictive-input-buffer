@@ -46,9 +46,11 @@
                 q.resume = false;
             }
         }
+        // v4.12: in a one-player level the alternate (P2-side) key is player 1's too
+        bool steersP1 = isPlayer1 || !(layer->m_level && layer->m_level->m_twoPlayerMode);
         // v2.80: the mod already clicked for you here; your own late click (press and its
         // release) is swallowed so it doesn't jump a second time
-        if (buf.autoClicked && isPlayer1 && !resuming) {
+        if (buf.autoClicked && steersP1 && !resuming) {
             if (!down) {
                 buf.autoClicked = false;
             }
@@ -81,7 +83,7 @@
                 return true;
             }
         }
-        if (buf.waveRescued && !resuming && isPlayer1) {
+        if (buf.waveRescued && !resuming && steersP1) {
             // v4.10: the wave rescue already turned this way for you: your own turn has nothing left
             // to do. The opposite input is yours to steer with as usual.
             buf.waveRescued = false;
@@ -392,6 +394,8 @@
             SimEnd e0;
             int now = rhythmRun(0, rhythm + after, &e0);
             if (now >= rhythm + st(2) || e0 == SimEnd::StopSearch || buf.train) {
+                buf.lastBase = now >= rhythm + st(2) ? horizon : now;  // v4.12 full log: judged (fine if you keep your rhythm)
+                buf.lastHorizon = horizon;
                 decided(layer, p1, p2, dual, 0, down, horizon, -1);
                 buf.appliedInput = down;
                 return false;
@@ -405,7 +409,22 @@
                     break;
                 }
                 if (ret >= target) {
+                    // v4.12: and without that next turn it has to last until 4 ticks past it
+                    SimEnd plain;
+                    buf.checkManualWaveBounds = !buf.offscreenFill;
+                    int alone = simulateOrbs(layer, p1, p2, dual, k, down, horizon, -1, rhythm - k + st(4), &plain);
+                    if (buf.simAborted) {
+                        break;
+                    }
+                    if (alone < rhythm - k + st(4) || buf.manualWaveExitedBounds) {
+                        if (buf.explain) {
+                            say("spam +{}t: needs your next turn by t{} (your rhythm {}t), skipped", k, k + alone, rhythm);
+                        }
+                        continue;
+                    }
                     buf.coreDone = !buf.simAborted;
+                    buf.lastBase = now;  // v4.12 full log: this input was judged
+                    buf.lastHorizon = rhythm + after;
                     noteSave(layer, k);
                     say("SAVED {}{} +{}t ({:g}f)  {}->{}  [spam, your rhythm {}t]", down ? "press" : "release", tag, k, k * TICK, now,
                         k + ret, rhythm);
@@ -416,12 +435,15 @@
                 }
             }
             if (buf.explain) {
-                say("pass {}{}: spam (rhythm {}t), crashes in {}t and no hold-back up to +{}t fixes it", down ? "press" : "release", tag,
-                    rhythm, now, last);
+                say("spam (rhythm {}t): {}{} crashes in {}t and no hold-back up to +{}t fixes it with your rhythm", rhythm,
+                    down ? "press" : "release", tag, now, last);
             }
-            decided(layer, p1, p2, dual, 0, down, horizon, -1);
-            buf.appliedInput = down;
-            return false;
+            // v4.12: then the normal wave search gets it (as before v4.3), with whatever time is left
+            if (clickOverTime() || buf.simAborted) {
+                decided(layer, p1, p2, dual, 0, down, horizon, -1);
+                buf.appliedInput = down;
+                return false;
+            }
         }
         buf.captureKiller = true;
         buf.baseTouchedDown = false;
@@ -840,7 +862,8 @@
         // +32t..+40t "saves" that died ~130 ticks later, every time); those clicks now go
         // through untouched instead of being moved by up to 10 frames for nothing.
         // v2.75: robot jumps and UFO / swing flaps too (no more half saves there either)
-        int needed = (groundPress || robotPress || robotRelease || ufoPress) ? horizon : std::min(horizon, base + st(12));
+        // v4.12: ship too (a ship save that only lived 12 ticks longer still crashed)
+        int needed = (groundPress || robotPress || robotRelease || ufoPress || shipInput) ? horizon : std::min(horizon, base + st(12));
         int learned = memoryDelay(slice);
         if (learned >= searchFrom && learned <= maxDelay && !(anyWave && buf.waveV46)) {
             int target = needed;
@@ -865,7 +888,7 @@
                     })
                   : shipInput     ? searchSmallest(horizon, maxDelay, base, &landed, [&](int k, int target, SimEnd* e) {
                         return shipScore(layer, p1, p2, dual, k, down, horizon, target, e);
-                    })
+                    }, searchBudget(), false, true)
                   : ufoPress      ? searchTwoPass(horizon, maxDelay, base, &landed, [&](int k, int target, SimEnd* e) {
                         return ufoScore(layer, p1, p2, dual, k, horizon, releaseAfter, target, e);
                     }, true)
@@ -900,12 +923,15 @@
         // out of time without throwing the save away
         buf.coreDone = !buf.simAborted;
         bool planNote = false;
-        // v4.10 wave (Plan ahead): the first timing that works can leave your NEXT turn only a
-        // tick or two (most wave deaths in your logs: the next turn a little late). Of the timings
-        // up to 3 ticks later that work too, the one whose next-turn window is clearly wider is
-        // used (ties: the one passing walls wider), so the turn after this one has room both ways.
-        if (buf.planNow && cubeStyleWave && !twoPlayer && !dual && !fromMemory && buf.coreDone && !buf.train && guideK <= 0 &&
-            !resuming && clickMs() < HARD_MS * 0.35) {
+        // v4.12 wave (Plan ahead): the first timing that works often needs your NEXT turn within
+        // 9-14 ticks of it (in your last four logs 21 of 38 such saves died before your next input,
+        // against 4 of 39 when it had 15-24 ticks). Of the timings up to 8
+        // ticks later that work too (a next turn that escapes, its window not much narrower), the
+        // one that needs your next turn latest is used, if that's at least 4 ticks later; one that
+        // needs no next turn at all wins outright. (v4.10 meant to do this, but its switch was one
+        // that's never on for the wave, so it never ran.)
+        if (buf.planAhead && cubeStyleWave && !twoPlayer && !dual && !fromMemory && buf.coreDone && !buf.train && guideK <= 0 &&
+            !resuming && !distrusted && clickMs() < HARD_MS * 0.4) {
             struct ClearReset {
                 ~ClearReset() { buf.trackClear = false; }
             } clearReset;
@@ -914,33 +940,40 @@
             int d0 = -1;
             float c0 = 0.f;
             int w0 = waveTurnWindow(layer, p1, p2, dual, saved, down, horizon, target, &d0, &c0);
-            int pick = saved, pickW = w0, pickD = d0;
-            float pickC = c0;
-            for (int k = saved + 1; w0 >= 0 && k <= std::min(maxDelay, saved + st(3)) && clickMs() < HARD_MS * 0.7; ++k) {
-                int d = -1;
-                float c = 0.f;
-                int w = waveTurnWindow(layer, p1, p2, dual, k, down, horizon, target, &d, &c);
-                if (w < 0 || buf.simAborted) {
-                    break;  // crashes before the input, or out of time
+            if (w0 >= 0 && d0 >= 0) {
+                int pick = saved, pickD = d0, pickW = w0;
+                bool free = false;
+                int minW = std::min(w0, st(6));
+                for (int k = saved + 1; k <= std::min(maxDelay, saved + st(8)) && clickMs() < HARD_MS * 0.75; ++k) {
+                    int d = -1;
+                    float c = 0.f;
+                    int w = waveTurnWindow(layer, p1, p2, dual, k, down, horizon, target, &d, &c);
+                    if (w < 0 || buf.simAborted) {
+                        break;  // crashes before the input, or out of time
+                    }
+                    if (d < 0 && w > 0) {
+                        pick = k;  // no next turn needed for the whole forecast
+                        pickW = w;
+                        free = true;
+                        break;
+                    }
+                    if (w == 0 || w < minW) {
+                        continue;  // no next turn escapes, or a much narrower window
+                    }
+                    if (d > pickD) {
+                        pick = k;
+                        pickD = d;
+                        pickW = w;
+                    }
                 }
-                if (w == 0 && d >= 0) {
-                    continue;  // works only if no next turn is needed in time, and it is: skip
-                }
-                if (w >= pickW + st(WAVE_WINDOW_STEP) || (w == pickW && c > pickC + 1.5f)) {
-                    pick = k;
-                    pickW = w;
-                    pickD = d;
-                    pickC = c;
+                if (pick != saved && (free || pickD >= d0 + st(4)) && !buf.simAborted) {
+                    say("wave plan: +{}t needs your next turn by t{} ({}t window), +{}t {} -> +{}t", saved, d0, w0, pick,
+                        free ? std::string("needs none") : fmt::format("by t{} ({}t window)", pickD, pickW), pick);
+                    saved = pick;
+                    planNote = true;
                 }
             }
             buf.trackClear = false;
-            if (pick != saved && !buf.simAborted) {
-                say("wave plan: +{}t leaves your next turn a {}t window{}, +{}t leaves {}t{} -> +{}t", saved, w0,
-                    d0 >= 0 ? fmt::format(" (crash by t{})", d0) : std::string(), pick, pickW,
-                    pickD >= 0 ? fmt::format(" (crash by t{})", pickD) : std::string(" (no next turn needed)"), pick);
-                saved = pick;
-                planNote = true;
-            }
         }
         // v4.4 (Plan ahead): the first timing that makes it only just makes it (one tick sooner
         // crashes). If one or two ticks later passes the hazards clearly wider, that one is used,

@@ -378,6 +378,7 @@
         bool settleOn = !buf.plan && !buf.cpSink && !buf.yBand;
         int settleUntil = -1;
         int landTick = -1;
+        int switchAt = -1;  // v4.12: the tick a mode portal changed the ghost's mode
 
         auto setupStart = std::chrono::steady_clock::now();
         prepareMovers();
@@ -596,6 +597,18 @@
                 else {
                     break;
                 }
+            }
+            // v4.12: through a mode portal the ghost never steers the new mode, so every run that took
+            // the portal crashed somewhere after it and none counted (Fiberglass 22%: cube jumps into
+            // the ship portal, "+6t -> 99t of 120", no save, death). Living PORTAL_SETTLE ticks in the
+            // new mode with no input counts as made it, like a landing: what follows is your next input.
+            if (buf.ghostSwitched && switchAt < 0) {
+                switchAt = tick;
+            }
+            if (settleOn && switchAt >= 0 && tick >= delay && tick >= switchAt + st(PORTAL_SETTLE)) {
+                safe = true;
+                safeWhy = 3;
+                break;
             }
             // v4.11: landed; safe once the next few ticks are survived too (a landing 2 ticks before a
             // wall or a crush used to count: Shadow defeated circ 61.99%, saved 12 times, died every time)

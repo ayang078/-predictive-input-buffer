@@ -108,7 +108,7 @@ namespace cbfprofile {
         if (k == "wave-spam-gap") return 4;
         if (k == "wave-spam-streak") return 12;
         if (k == "cube-late-crash") return 90;
-        if (k == "ship-max-delay") return 0;
+        if (k == "ship-max-delay") return 4;  // v4.12: used when Ship assistance is on (v3.x default)
         if (k == "ship-spam-gap") return 6;
         if (k == "custom-ticks") return static_cast<double>(delayTicks());
         if (k == "custom-wave-ticks" || k == "orb-align-ticks") return static_cast<double>(std::min<int64_t>(delayTicks(), 16));
@@ -120,6 +120,7 @@ namespace cbfprofile {
             "smart-prediction", "predict-through-portals", "orb-assume-hit", "orb-try-both", "orb-align",
             "full-ghost-state", "robot-smart", "spider-smart", "ufo-smart", "ball-smart", "swing-smart",
             "predict-move-triggers", "cbf-sync", "performance-mode",
+            "no-hitch-searches",  // v4.12: a search that ran out of time goes on next tick (v3.x default)
         };
         if (k == "auto-release-normal-runs") return rescue();
         for (auto o : on) {

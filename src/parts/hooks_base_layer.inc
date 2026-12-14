@@ -381,7 +381,8 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
             buf.killerSeen = false;
             logPending = {};  // v4.9: filled by this click's decision
             auto start = std::chrono::steady_clock::now();
-            if (isPlayer1 && down && buf.autoNormalRuns) {
+            // v4.12: the alternate (P2-side) key arms it too in a one-player level
+            if ((isPlayer1 || !(m_level && m_level->m_twoPlayerMode)) && down && buf.autoNormalRuns) {
                 buf.rescueArmed = true;
             }
             // v3.6.x: one 4 ms deadline for this input, checked at every simulated step

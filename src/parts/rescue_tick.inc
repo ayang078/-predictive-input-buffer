@@ -8,7 +8,9 @@
         if (!layer->m_isPracticeMode && !buf.autoNormalRuns) {
             return;
         }
-        if (!buf.queue.empty() || !buf.realInput || !buf.appliedInput || !buf.isPlayer1 || !buf.ghost1) {
+        // v4.12: no P1-only check: in a one-player level the alternate (P2-side) key steers player 1
+        // too, and Rescue never ran for players who use it. Two-player levels are skipped below.
+        if (!buf.queue.empty() || !buf.realInput || !buf.appliedInput || !buf.ghost1) {
             return;
         }
         if (layer->m_level && layer->m_level->m_twoPlayerMode) {
@@ -69,7 +71,7 @@
         if (!layer->m_isPracticeMode && !buf.autoNormalRuns) {
             return;
         }
-        if (!buf.queue.empty() || buf.realInput || buf.appliedInput || !buf.isPlayer1 || !buf.ghost1) {
+        if (!buf.queue.empty() || buf.realInput || buf.appliedInput || !buf.ghost1) {  // v4.12: see tryAutoRelease
             return;
         }
         if (layer->m_level && layer->m_level->m_twoPlayerMode) {
@@ -95,6 +97,11 @@
         buf.skipPress = false;
         buf.orbClick = buf.assumeOrbs;
         if (buf.simAborted || idle >= window || buf.ghostHitPortal) {
+            return;
+        }
+        // v4.12: a crash 0-1 ticks away is either one no click can fix or the forecast being off
+        // (a moving object), and a spot where a forecast was already wrong this session is left alone
+        if (idle < st(2) || (!untrusted.empty() && untrustedNear(sliceOf(p1)))) {
             return;
         }
 
@@ -132,7 +139,7 @@
     // Every turn it makes goes to the full log with the object it dodged.
     void tryWaveRescue(PlayLayer* layer, PlayerObject* p1) {
         buf.orbGoal = false;  // only a click's own forecast stops at the next orb
-        if (!buf.isPlayer1 || !buf.ghost1 || !buf.queue.empty() || p1->m_isDead) {
+        if (!buf.ghost1 || !buf.queue.empty() || p1->m_isDead) {  // v4.12: see tryAutoRelease
             return;
         }
         if (!layer->m_isPracticeMode && !buf.autoNormalRuns) {
@@ -237,7 +244,17 @@
     void resumeClick(PlayLayer* layer, QueuedInput const& q) {
         resumeNow = true;
         resumeEntry = q;
+        // v4.12: the same 4 ms limit as a click (it ran without one)
+        auto deadline = buf.simDeadline;
+        bool deadlineOn = buf.simDeadlineOn;
+        buf.simDeadline = std::chrono::steady_clock::now() + std::chrono::microseconds(4000);
+        buf.simDeadlineOn = true;
+        buf.simAborted = false;
+        buf.coreDone = false;
         bool held = intercept(layer, q.down, buf.isPlayer1);
+        buf.simDeadline = deadline;
+        buf.simDeadlineOn = deadlineOn;
+        buf.simAborted = false;
         resumeNow = false;
         sweepGhostLayer();
         if (!held) {
