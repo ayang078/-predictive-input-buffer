@@ -9,15 +9,6 @@
 | Info | Extracting 'resources\basu.input-buffer\exo2-uhd.fnt' from cache
 | Info | Using cached files
 | Done | Fetched exo2 from cache
-| Info | Fetching font orbitron
-| Info | Extracting 'resources\basu.input-buffer\orbitron.png' from cache
-| Info | Extracting 'resources\basu.input-buffer\orbitron.fnt' from cache
-| Info | Extracting 'resources\basu.input-buffer\orbitron-hd.png' from cache
-| Info | Extracting 'resources\basu.input-buffer\orbitron-hd.fnt' from cache
-| Info | Extracting 'resources\basu.input-buffer\orbitron-uhd.png' from cache
-| Info | Extracting 'resources\basu.input-buffer\orbitron-uhd.fnt' from cache
-| Info | Using cached files
-| Done | Fetched orbitron from cache
 | Info | Fetching font vt323
 | Info | Extracting 'resources\basu.input-buffer\vt323.png' from cache
 | Info | Extracting 'resources\basu.input-buffer\vt323.fnt' from cache
@@ -27,6 +18,15 @@
 | Info | Extracting 'resources\basu.input-buffer\vt323-uhd.fnt' from cache
 | Info | Using cached files
 | Done | Fetched vt323 from cache
+| Info | Fetching font orbitron
+| Info | Extracting 'resources\basu.input-buffer\orbitron.png' from cache
+| Info | Extracting 'resources\basu.input-buffer\orbitron.fnt' from cache
+| Info | Extracting 'resources\basu.input-buffer\orbitron-hd.png' from cache
+| Info | Extracting 'resources\basu.input-buffer\orbitron-hd.fnt' from cache
+| Info | Extracting 'resources\basu.input-buffer\orbitron-uhd.png' from cache
+| Info | Extracting 'resources\basu.input-buffer\orbitron-uhd.fnt' from cache
+| Info | Using cached files
+| Done | Fetched orbitron from cache
 | Info | Copying sprites
 | Info | Zipping
 | Done | Successfully packaged basu.input-buffer.geode
