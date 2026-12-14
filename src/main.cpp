@@ -343,6 +343,11 @@ namespace {
         bool simAborted = false;
         bool clickExpired = false;   // a forecast of this click ran out of time
         bool rescueArmed = false;    // Rescue: a fresh P1 press happened this attempt
+        // v4.10 Wave wall rescue (strict, off by default): see tryWaveRescue
+        bool waveRescue = false;
+        bool waveRescued = false;    // it turned for you; your own matching input is already done
+        bool waveRescueDown = false; // what it turned to (held / let go)
+        int waveRescueClock = -100000;
         int lastAutoPoll = -1000;
         std::chrono::steady_clock::time_point simDeadline{};
         bool wideEnabled = false;
@@ -655,6 +660,7 @@ namespace {
         int lastNo = 0;       // its input number
         int checkNo = 0;      // the input the running forecast check belongs to
         int checks = 0, checksOff = 0;
+        int waveRescues = 0, waveRescueDeaths = 0;  // v4.10
         // v4.10: the input the cause is judged from (an unjudged cube release doesn't move it)
         int lastMatterClock = -1;
         int lastHorizonT = 0;  // its forecast's look-ahead, counted from your click
@@ -725,6 +731,7 @@ namespace {
         if (fullLog.open) {
             fullWrite(exportLines.back());
             if (msg.starts_with("SAVED")) ++fullLog.saves;
+            if (msg.starts_with("WAVE RESCUE: turned")) ++fullLog.waveRescues;
             else if (msg.starts_with("no save")) ++fullLog.noSaves;
             else if (msg.starts_with("slow click")) ++fullLog.slow;
             else if (msg.starts_with("time limit")) ++fullLog.timeouts;
@@ -1031,6 +1038,7 @@ namespace {
         buf.wideWindowMs = static_cast<int>(std::clamp<int64_t>(cbfSetting<int64_t>("wide-window-ms"), 100, 1000));
         buf.shipGuard = cbfSetting<bool>("ship-release-help");
         buf.planAhead = cbfSetting<bool>("plan-ahead");  // v4.2
+        buf.waveRescue = cbfSetting<bool>("wave-rescue");  // v4.10
         buf.fullLogOn = cbfSetting<bool>("full-log");     // v4.7
         buf.observeMovers = buf.planAhead;                // v4.4
         buf.guideOn = cbfSetting<bool>("macro-guide");    // v4.2
@@ -1298,6 +1306,10 @@ namespace {
                 fullLog.inputs, fullLog.held, fullLog.inputs - fullLog.held, fullLog.saves, fullLog.noSaves, fullLog.slow,
                 fullLog.timeouts, avg, fullLog.msMax));
             fullWrite(fmt::format("attempts {}, deaths {}, completed {}", fullLog.attempts, fullLog.deaths, fullLog.completes));
+            if (buf.waveRescue || fullLog.waveRescues > 0) {
+                fullWrite(fmt::format("wave wall rescue: {} turns made for you, {} followed by a death within 30t", fullLog.waveRescues,
+                    fullLog.waveRescueDeaths));
+            }
             std::vector<std::pair<int, int>> spots(fullLog.deathPct.begin(), fullLog.deathPct.end());
             std::sort(spots.begin(), spots.end(), [](auto const& a, auto const& b) { return a.second > b.second; });
             std::string list;
@@ -1372,6 +1384,7 @@ namespace {
         fullLog.causes.clear();
         fullLog.causePct.clear();
         fullLog.checks = fullLog.checksOff = 0;
+        fullLog.waveRescues = fullLog.waveRescueDeaths = 0;
         std::fill(&fullLog.errHist[0][0], &fullLog.errHist[0][0] + 8, 0);
         fullLog.lastMatterClock = -1;
         fullLog.lastKind = fullLog.lastNo = fullLog.checkNo = 0;
@@ -1603,6 +1616,10 @@ namespace {
         std::string check = checkText();
         int kind = 0;
         std::string cause = deathCause(gapM >= 0 ? gapM : 0, check, &kind);
+        if (logClock - buf.waveRescueClock <= st(30)) {
+            ++fullLog.waveRescueDeaths;
+            last += fmt::format(" | {}t after a WAVE RESCUE", logClock - buf.waveRescueClock);
+        }
         fullCheckFinish(true);
         std::string key = cause.substr(0, cause.find_first_of(":("));
         while (!key.empty() && key.back() == ' ') {
@@ -1685,6 +1702,7 @@ namespace {
         buf.rapid = 0;
         buf.autoReleased = false;
         buf.autoClicked = false;
+        buf.waveRescued = false;
         buf.recordPath = nullptr;
         watched.clear();
         forgetMoveTriggers();
@@ -4866,6 +4884,63 @@ namespace {
         return ret;
     }
 
+    // v4.10 wave (Plan ahead): after this input (held back k ticks), how much room your NEXT turn
+    // has. The run with no next turn crashes at r; turns are tried 4, 7, 10 ... ticks before
+    // that, and the window is the stretch of turn times that each survive WAVE_ESCAPE ticks.
+    // Returns its width in ticks (the widest value when no next turn is needed at all), 0 when
+    // no turn escapes, -1 when it couldn't be judged (out of time, crash before the input).
+    // `deadline`: the crash with no next turn, counted from your click (-1 = none).
+    constexpr int WAVE_WINDOW_STEP = 3;
+    constexpr int WAVE_WINDOW_PROBES = 6;
+    int waveTurnWindow(PlayLayer* layer, PlayerObject* p1, PlayerObject* p2, bool dual, int k, bool down, int horizon,
+        int target, int* deadline, float* clear) {
+        struct RestoreWaveBounds {
+            bool previous = buf.checkManualWaveBounds;
+            ~RestoreWaveBounds() { buf.checkManualWaveBounds = previous; }
+        } restore;
+        *deadline = -1;
+        *clear = 0.f;
+        buf.checkManualWaveBounds = k > 0 && !dual && !buf.offscreenFill;
+        SimEnd e;
+        int r = simulateOrbs(layer, p1, p2, dual, k, down, horizon, -1, horizon, &e);
+        *clear = std::min(buf.minClear, 60.f);
+        if (e == SimEnd::StopSearch || buf.simAborted || buf.manualWaveExitedBounds) {
+            return -1;
+        }
+        int widest = st(WAVE_WINDOW_STEP * WAVE_WINDOW_PROBES);
+        if (r >= horizon) {
+            return widest;
+        }
+        *deadline = k + r;
+        int latest = -1, earliest = -1;
+        for (int i = 0; i < WAVE_WINDOW_PROBES; ++i) {
+            int turnAt = r - st(4 + WAVE_WINDOW_STEP * i);
+            if (turnAt < st(WAVE_MIN_TURN)) {
+                break;
+            }
+            if (clickMs() > HARD_MS * 0.8) {
+                return -1;  // not judged fully: never picked over the search's own choice
+            }
+            int length = std::min(horizon, turnAt + st(WAVE_ESCAPE));
+            SimEnd te;
+            int turned = simulateOrbs(layer, p1, p2, dual, k, down, length, turnAt, length, &te);
+            bool ok = te == SimEnd::Ok && !buf.manualWaveExitedBounds && !buf.simAborted && turned >= length;
+            if (ok) {
+                if (latest < 0) {
+                    latest = turnAt;
+                }
+                earliest = turnAt;
+            }
+            else if (latest >= 0 || i >= 3) {
+                break;  // the window ended (or no turn within 13 ticks of the crash escapes)
+            }
+        }
+        if (latest < 0) {
+            return r >= target ? 0 : -1;  // no escape turn: only valid if it lives long enough anyway
+        }
+        return std::min(widest, latest - earliest + st(WAVE_WINDOW_STEP));
+    }
+
     // v2.7 wave search, same rules as the cube: the smallest delay that is safe (or
     // clearly better than now) wins, so turns are only held back as long as needed.
     // v2.12 robot scoring. A robot press is a jump whose height you set by when you let go,
@@ -5760,6 +5835,18 @@ namespace {
                 return true;
             }
         }
+        if (buf.waveRescued && !resuming && isPlayer1) {
+            // v4.10: the wave rescue already turned this way for you: your own turn has nothing left
+            // to do. The opposite input is yours to steer with as usual.
+            buf.waveRescued = false;
+            if (down == buf.waveRescueDown && buf.appliedInput == down) {
+                say("WAVE RESCUE: your own {} came {}t after it (already done)", down ? "press" : "release",
+                    logClock - buf.waveRescueClock);
+                buf.shift = 0;
+                buf.lastBase = -2;  // not judged
+                return true;
+            }
+        }
         if (!buf.enabled || layer->m_levelEndAnimationStarted) {
             buf.appliedInput = down;
             return false;
@@ -6567,6 +6654,48 @@ namespace {
         // out of time without throwing the save away
         buf.coreDone = !buf.simAborted;
         bool planNote = false;
+        // v4.10 wave (Plan ahead): the first timing that works can leave your NEXT turn only a
+        // tick or two (most wave deaths in your logs: the next turn a little late). Of the timings
+        // up to 3 ticks later that work too, the one whose next-turn window is clearly wider is
+        // used (ties: the one passing walls wider), so the turn after this one has room both ways.
+        if (buf.planNow && cubeStyleWave && !twoPlayer && !dual && !fromMemory && buf.coreDone && !buf.train && guideK <= 0 &&
+            !resuming && clickMs() < HARD_MS * 0.35) {
+            struct ClearReset {
+                ~ClearReset() { buf.trackClear = false; }
+            } clearReset;
+            buf.trackClear = true;
+            int target = std::min(horizon, base + st(12));
+            int d0 = -1;
+            float c0 = 0.f;
+            int w0 = waveTurnWindow(layer, p1, p2, dual, saved, down, horizon, target, &d0, &c0);
+            int pick = saved, pickW = w0, pickD = d0;
+            float pickC = c0;
+            for (int k = saved + 1; w0 >= 0 && k <= std::min(maxDelay, saved + st(3)) && clickMs() < HARD_MS * 0.7; ++k) {
+                int d = -1;
+                float c = 0.f;
+                int w = waveTurnWindow(layer, p1, p2, dual, k, down, horizon, target, &d, &c);
+                if (w < 0 || buf.simAborted) {
+                    break;  // crashes before the input, or out of time
+                }
+                if (w == 0 && d >= 0) {
+                    continue;  // works only if no next turn is needed in time, and it is: skip
+                }
+                if (w >= pickW + st(WAVE_WINDOW_STEP) || (w == pickW && c > pickC + 1.5f)) {
+                    pick = k;
+                    pickW = w;
+                    pickD = d;
+                    pickC = c;
+                }
+            }
+            buf.trackClear = false;
+            if (pick != saved && !buf.simAborted) {
+                say("wave plan: +{}t leaves your next turn a {}t window{}, +{}t leaves {}t{} -> +{}t", saved, w0,
+                    d0 >= 0 ? fmt::format(" (crash by t{})", d0) : std::string(), pick, pickW,
+                    pickD >= 0 ? fmt::format(" (crash by t{})", pickD) : std::string(" (no next turn needed)"), pick);
+                saved = pick;
+                planNote = true;
+            }
+        }
         // v4.4 (Plan ahead): the first timing that makes it only just makes it (one tick sooner
         // crashes). If one or two ticks later passes the hazards clearly wider, that one is used,
         // so a real run a hair off still makes it.
@@ -6698,6 +6827,7 @@ namespace {
         // A delayed input that was waiting is dropped; the game gets what you're really
         // holding now (otherwise, with the buffer switched off, it never would).
         auto* layer = GameManager::get()->m_playLayer;
+        buf.waveRescued = false;
         if (layer && !buf.autoReleased && buf.appliedInput != buf.realInput) {
             sendButton(layer, buf.realInput);
         }
@@ -12442,6 +12572,81 @@ namespace online {
         say("AUTO click: last moment to click (doing nothing dies in {}t), clicked for you (hold {}t)", idle, hold);
     }
 
+    // v4.10 Wave wall rescue (strict, off by default). Unlike the old wave auto-release (removed in
+    // 3.7.8: it let go into open space), it only acts when ALL of these hold:
+    //  1. doing nothing hits something within 2 ticks (a wall you can't miss any more),
+    //  2. turning right now lives at least 16 ticks (or reaches a portal),
+    //  3. turning one tick later would no longer make it (so your own turn had every chance).
+    // Every turn it makes goes to the full log with the object it dodged.
+    void tryWaveRescue(PlayLayer* layer, PlayerObject* p1) {
+        buf.orbGoal = false;  // only a click's own forecast stops at the next orb
+        if (!buf.isPlayer1 || !buf.ghost1 || !buf.queue.empty() || p1->m_isDead) {
+            return;
+        }
+        if (!layer->m_isPracticeMode && !buf.autoNormalRuns) {
+            return;
+        }
+        if ((layer->m_level && layer->m_level->m_twoPlayerMode) || layer->m_gameState.m_isDualMode) {
+            return;
+        }
+        if (logClock - buf.waveRescueClock < st(8)) {
+            return;
+        }
+        bool now = buf.appliedInput;
+        // 1. doing nothing
+        int soon = st(2);
+        buf.skipPress = true;
+        buf.orbClick = false;
+        buf.captureKiller = true;
+        buf.killerSeen = false;
+        buf.killerObj = nullptr;
+        SimEnd e;
+        int idle = simulate(layer, p1, nullptr, false, 0, now, soon + 1, -1, soon + 1, &e);
+        buf.captureKiller = false;
+        buf.skipPress = false;
+        bool killed = buf.ghostDied && !buf.ghostHitPortal;
+        bool seen = buf.killerSeen;
+        int killerId = buf.killerId, killerType = buf.killerType;
+        CCRect killerRect = buf.killerRect;
+        if (buf.simAborted || !killed || idle > soon) {
+            buf.orbClick = buf.assumeOrbs;
+            return;
+        }
+        // 2. turning now
+        int need = st(16);
+        SimEnd te;
+        int turned = simulate(layer, p1, nullptr, false, 0, !now, need, -1, need, &te);
+        bool portal = buf.ghostHitPortal;
+        if (buf.simAborted || turned < need) {
+            buf.orbClick = buf.assumeOrbs;
+            if (!buf.simAborted) {
+                say("WAVE RESCUE: no turn (doing nothing crashes in {}t, turning now lives only {}t)", idle, std::max(0, turned));
+            }
+            return;
+        }
+        // 3. the last moment only
+        if (idle >= st(1)) {
+            SimEnd le;
+            int later = simulate(layer, p1, nullptr, false, st(1), !now, need, -1, need, &le);
+            if (buf.simAborted || later >= need) {
+                buf.orbClick = buf.assumeOrbs;
+                return;  // a turn on the next tick still makes it: that one is yours
+            }
+        }
+        buf.orbClick = buf.assumeOrbs;
+        buf.waveRescued = true;
+        buf.waveRescueDown = !now;
+        buf.waveRescueClock = logClock;
+        sendButton(layer, !now);
+        auto real = p1->getObjectRect();
+        say("WAVE RESCUE: turned for you ({}) at {:.2f}% (x {:.0f}, y {:.0f}) | doing nothing crashes in {}t into {} | turning now lives {}t{}",
+            now ? "let go" : "pressed", layer->getCurrentPercent(), p1->getPositionX(), p1->getPositionY(), idle,
+            seen ? fmt::format("obj {} (type {}) at dx {:.1f} dy {:.1f}", killerId, killerType, killerRect.getMidX() - real.getMidX(),
+                       killerRect.getMidY() - real.getMidY())
+                 : std::string("no object (floor / ceiling / bounds)"),
+            need, portal ? " (reaches a portal)" : "");
+    }
+
     // v4.4 (Plan ahead): every 6 ticks a short do-nothing forecast looks at what's around your path,
     // so objects that are moving right now (moved by anything: triggers the forecast doesn't
     // follow, animations, followers) already have a known speed when you click, and the forecast
@@ -12516,14 +12721,30 @@ namespace online {
         if (buf.autoReleased && !buf.autoDash && !autoMode) {
             buf.autoReleased = false;
         }
+        if (buf.waveRescued && !player->m_isDart) {
+            buf.waveRescued = false;  // v4.10: left the wave: the game goes back to what you're holding
+        }
 
         // v2.80: an auto-click you never followed up on ends after a while
         if (buf.autoClicked && !buf.realInput && tickCount - buf.autoClickTick > st(30)) {
             buf.autoClicked = false;
         }
         if (buf.queue.empty()) {
-            if (buf.appliedInput != buf.realInput && !buf.autoReleased && !buf.autoClicked) {
+            if (buf.appliedInput != buf.realInput && !buf.autoReleased && !buf.autoClicked && !buf.waveRescued) {
                 sendButton(layer, buf.realInput);
+            }
+            // v4.10 Wave wall rescue (its own switch), every physics tick with a 1 ms limit
+            if (buf.waveRescue && buf.rescueArmed && !layer->m_isPlatformer && player->m_isDart && !player->m_isDashing &&
+                !layer->m_levelEndAnimationStarted && !buf.waveRescued && buf.appliedInput == buf.realInput) {
+                auto deadline = buf.simDeadline;
+                bool deadlineOn = buf.simDeadlineOn;
+                buf.simDeadline = std::chrono::steady_clock::now() + std::chrono::microseconds(1000);
+                buf.simDeadlineOn = true;
+                buf.simAborted = false;
+                tryWaveRescue(layer, player);
+                buf.simDeadline = deadline;
+                buf.simDeadlineOn = deadlineOn;
+                buf.simAborted = false;
             }
             // v3.6.x Rescue outside Wide: wave auto-release / missed-click help after a fresh press
             // this attempt, polled every second physics tick with a 1 ms limit
@@ -12721,12 +12942,12 @@ class BufferMenu : public geode::Popup {
     Page m_page = Page::Buffer;
     CCNode* m_pageNode = nullptr;
     CCMenu* m_controls = nullptr;
-    std::array<CCLabelBMFont*, 6> m_states{};
+    std::array<CCLabelBMFont*, 7> m_states{};
     std::array<CCLabelBMFont*, TimingLabels.size()> m_presets{};
     CCLabelBMFont* m_delayStatus = nullptr;
     // v4.9.1 look: the ON / OFF pills and side bars of the switches, the timing chips, the header pill
-    std::array<CCNode*, 6> m_pills{};
-    std::array<CCNode*, 6> m_bars{};
+    std::array<CCNode*, 7> m_pills{};
+    std::array<CCNode*, 7> m_bars{};
     std::array<CCNode*, TimingLabels.size()> m_chips{};
     CCNode* m_headPill = nullptr;
     CCLabelBMFont* m_headPillText = nullptr;
@@ -12867,17 +13088,18 @@ class BufferMenu : public geode::Popup {
             static constexpr Option options[] = {
                 { "Wide early clicks", "wide-window" }, { "Rescue inputs", "rescue-inputs" },
                 { "Straight-fly guard", "ship-release-help" }, { "Plan ahead", "plan-ahead" },
-                { "Macro guide", "macro-guide" }
+                { "Macro guide", "macro-guide" }, { "Wave wall rescue", "wave-rescue" }
             };
-            for (int i = 0; i < 5; ++i) {
+            // v4.10: six switches, 30.5 apart (was five, 34 apart)
+            for (int i = 0; i < 6; ++i) {
                 auto key = options[i].key;
-                button(options[i].label, { Width / 2, 145.f + Top - 34.f * i }, full, [key] {
+                button(options[i].label, { Width / 2, 145.f + Top - 30.5f * i }, full, [key] {
                     auto* mod = Mod::get();
                     mod->setSettingValue<bool>(key, !mod->getSettingValue<bool>(key));
                 }, i + 1);
             }
-            button("Timing", { left, 30 }, half, [this] { render(Page::Timing); });
-            button("Tools", { right, 30 }, half, [this] { render(Page::Tools); });
+            button("Timing", { left, 25 }, half, [this] { render(Page::Timing); });
+            button("Tools", { right, 25 }, half, [this] { render(Page::Tools); });
             refreshStates();
             handleTouchPriority(this);
             return;
@@ -13053,8 +13275,8 @@ public:
             return;
         }
         if (s_open->m_page != Page::Buffer) return;
-        bool values[] = { assistanceOn(), buf.wideEnabled, buf.autoNormalRuns, buf.shipGuard, buf.planAhead, buf.guideOn };
-        for (int i = 0; i < 6; ++i) {
+        bool values[] = { assistanceOn(), buf.wideEnabled, buf.autoNormalRuns, buf.shipGuard, buf.planAhead, buf.guideOn, buf.waveRescue };
+        for (int i = 0; i < 7; ++i) {
             if (auto* state = s_open->m_states[i]) {
                 state->setString(values[i] ? "ON" : "OFF");
                 state->setColor(s_open->m_pills[i] ? ccColor3B{ 255, 255, 255 }
@@ -13291,6 +13513,7 @@ class $modify(BufPlayLayer, PlayLayer) {
         buf.appliedInput = false;
         buf.autoReleased = false;
         buf.autoClicked = false;
+        buf.waveRescued = false;
         buf.rapid = 0;
         forgetPress();
         fullDeath(this, player, object);  // v4.7 (before the forecast check's own line)
@@ -13558,6 +13781,7 @@ class $modify(BufPlayLayer, PlayLayer) {
         wideForget();
         buf.rescueArmed = false;
         buf.autoReleased = buf.autoClicked = false;
+        buf.waveRescued = false;
         // v3.0 test 9: an attempt that ended in a real death (the game restarts with you dead)
         // test 81: or player 2 died in a dual part (player 1 isn't dead then)
         bool p2Died = m_gameState.m_isDualMode && m_player2 && m_player2->m_isDead;
@@ -13589,6 +13813,7 @@ class $modify(BufPlayLayer, PlayLayer) {
         }
         buf.autoReleased = false;
         buf.autoClicked = false;
+        buf.waveRescued = false;
         drift.active = false;
         PlayLayer::resetLevel();
         fullAttempt(this);  // v4.7
@@ -14047,7 +14272,7 @@ namespace {
             readSettings();
             refreshAssistanceDisplay();
         });
-        for (auto* key : { "wide-window", "rescue-inputs", "ship-release-help", "plan-ahead", "macro-guide" }) {
+        for (auto* key : { "wide-window", "rescue-inputs", "ship-release-help", "plan-ahead", "macro-guide", "wave-rescue" }) {
             listenForSettingChanges<bool>(key, [](bool) {
                 readSettings();
                 if (auto* layer = GameManager::get()->m_playLayer; layer && layer == buf.owner) {

@@ -78,6 +78,12 @@
 			"default": true,
 			"description": "Smarter judging. Objects that are moving right now are put where they'll be (not where they were), whatever moves them. Tight spots (headhitters, gaps): of the timings that make it, the one that passes spikes widest is used, not the one that only just scrapes by, even when your own timing would make it by a hair. A click that takes you into your next orb only counts as safe if that orb can still be clicked (it's tried a quarter, half and three quarters into the orb); a safe one waits a tick or two if that leaves the orb easier. Saves are checked with you half a tick ahead or behind (when there's time); later orbs may be hit a little late like you would; wave spam is judged by your own rhythm; a wave turn that's only safe if you turn again soon waits a few ticks when that gives you clearly more time for the next turn; a robot save never counts on a shorter hold than you use. After each save the forecast is compared with what really happens; where it was wrong, that spot gets no more saves this session. Off = the 4.0.3 behavior."
 		},
+		"wave-rescue": {
+			"type": "bool",
+			"name": "Wave wall rescue (strict)",
+			"default": false,
+			"description": "Off by default. In the wave, turns for you only at the very last moment before a wall you can no longer miss: doing nothing hits something within 2 ticks, turning right now lives at least 16 ticks (or reaches a portal), and turning one tick later would no longer make it. Your own matching turn right after it is skipped (already done). Follows the Rescue inputs rule for normal runs. Every turn it makes is written to the full log (WAVE RESCUE lines, with the object it dodged)."
+		},
 		"macro-guide": {
 			"type": "bool",
 			"name": "Macro guide",
