@@ -51,11 +51,56 @@
         // v2.80: the mod already clicked for you here; your own late click (press and its
         // release) is swallowed so it doesn't jump a second time
         if (buf.autoClicked && steersP1 && !resuming) {
-            if (!down) {
+            // v4.13: only a press within RESCUE_COPY ticks of the auto click is your late copy of it
+            // (and then its release too); a later press is a new click of yours. The auto click's own
+            // hold ends there (robot keeps it: its height is in the hold) and your press is decided
+            // as usual.
+            // Your late copy no longer gets dropped either: while the auto click is still held, its
+            // planned release is cancelled and it stays held as long as you hold (holding through a
+            // landing jumps again, as without the mod; in v4.12 the auto release let go under your
+            // held key, so that next jump never came).
+            int since = tickCount - buf.autoClickTick;
+            bool copy = down ? since <= st(RESCUE_COPY) || (layer->m_player1->m_isRobot && !layer->m_player1->m_isOnGround)
+                             : buf.autoSwallowing;
+            if (copy) {
+                buf.realInput = down;
+                if (down) {
+                    buf.autoSwallowing = true;
+                    if (!buf.queue.empty() && !buf.queue.back().down && buf.appliedInput) {
+                        buf.queue.clear();
+                        buf.autoHoldYours = true;
+                        say("AUTO click: your press {}t after it is its late copy: it stays held while you hold", since);
+                    }
+                    else {
+                        say("AUTO click: your own press ignored ({}t after it: already clicked for you)", since);
+                    }
+                    return true;
+                }
                 buf.autoClicked = false;
+                buf.autoSwallowing = false;
+                if (buf.autoHoldYours) {
+                    buf.autoHoldYours = false;
+                    buf.appliedInput = false;
+                    say("AUTO click: let go with your release");
+                    return false;  // your release lets it go
+                }
+                say("AUTO click: your own release ignored (already let go)");
+                return true;
             }
-            say("AUTO click: your own {} ignored (already clicked for you)", down ? "press" : "release");
-            return true;
+            buf.autoClicked = false;
+            buf.autoSwallowing = false;
+            buf.autoHoldYours = false;
+            autoWatch.active = false;  // what happens now is your own click's
+            if (down) {
+                if (!buf.queue.empty() && !buf.queue.back().down && buf.appliedInput) {
+                    buf.queue.clear();  // the auto click's release: let go now, your press comes next
+                    sendButton(layer, false);
+                }
+                say("AUTO click: your press {}t after it is a new click, decided as usual", since);
+            }
+            else {
+                return true;  // a release with no swallowed press: nothing of yours to let go of
+            }
         }
 
         auto* level = layer->m_level;
@@ -73,6 +118,7 @@
             buf.realInput = down;
             if (down) {
                 saveWatch.active = false;  // v4.11
+                autoWatch.active = false;  // v4.13
             }
         }
         if (buf.autoReleased && !resuming) {
@@ -460,6 +506,7 @@
                                  : simulateOrbs(layer, p1, p2, dual, 0, down, horizon, releaseAfter, horizon, &end);
         };
         int base = runBase();
+        bool baseCut = buf.simAborted;  // v4.13: out of time before its end (not a crash at that tick)
         int baseHold = robotUsedHold;  // v2.82: the hold that made pressing now safe
         bool baseOrbFail = base < horizon && buf.aheadFails > 0;  // v4.5: pressing now gets to the next orb, but can't click it
         bool baseSwitched = buf.lastRunSwitched;
@@ -479,7 +526,8 @@
         // v2.30 diagnostics: a ghost that dies within a few ticks while you live means the
         // prediction doesn't match you there. Log what killed it and how both hitboxes compare.
         if (buf.killerSeen && (base <= st(3) || (buf.deathLog && base < horizon))) {
-            auto real = p1->getObjectRect();
+            // v4.13: measured from the player whose ghost died
+            auto real = (buf.killerGhost2 && p2 ? p2 : p1)->getObjectRect();
             auto const& g = buf.ghostDeathRect;
             if (buf.killerType >= 0) {
                 auto const& k = buf.killerRect;
@@ -490,7 +538,8 @@
             else {
                 say("ghost killed at t{} by no object (crushed / out of bounds / slope)", buf.killerTick);
             }
-            say("  hitbox ghost {:.1f}x{:.1f} vs you {:.1f}x{:.1f}, ghost moved dx {:.1f} dy {:.1f}{}{}", g.size.width, g.size.height,
+            say("  hitbox ghost{} {:.1f}x{:.1f} vs you {:.1f}x{:.1f}, ghost moved dx {:.1f} dy {:.1f}{}{}",
+                buf.killerGhost2 && p2 ? " (P2)" : "", g.size.width, g.size.height,
                 real.size.width, real.size.height, g.getMidX() - real.getMidX(), g.getMidY() - real.getMidY(),
                 buf.predictMovers ? " (moving objects predicted)" : "",
                 buf.triggersAhead > 0 ? fmt::format(" ({} move triggers ahead predicted)", buf.triggersAhead) : std::string());
@@ -545,6 +594,7 @@
         }
 
         buf.lastBase = base;  // v4.7 full log
+        buf.lastBaseCut = baseCut && base < horizon;
         buf.lastHorizon = horizon;
         buf.lastNeedBy = (cubeStyleWave && base >= horizon && buf.baseEscape >= 0 && buf.baseCrash > 0) ? buf.baseCrash : -1;
 
@@ -899,8 +949,10 @@
         // one tick and the search goes on from there with fresh time (the delays it already
         // tried all crashed, so waiting a tick loses nothing), instead of giving up.
         int resumes = resuming ? resumeEntry.resumes : 0;
+        // v4.13: only while later timings can still matter: a timing at or past the crash can't
+        // (the ghost dies before the input fires), and a crash this close leaves nothing to search
         if (saved <= 0 && buf.noHitch && budgetCutK > 0 && budgetCutK < maxDelay && resumes < MAX_RESUMES &&
-            !(anyWave && buf.waveV46)) {
+            budgetCutK + st(2) < base && base >= st(6) && !(anyWave && buf.waveV46)) {
             QueuedInput next { std::max(0, 1 - early), down, true, budgetCutK, (resuming ? resumeEntry.elapsed : 0) + 1, resumes + 1 };
             if (buf.explain) {
                 say("search goes on next tick (tried up to +{}t of {}t)", budgetCutK + (resuming ? resumeEntry.elapsed : 0),

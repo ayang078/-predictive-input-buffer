@@ -376,6 +376,7 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
             buf.horizonCut = 0;
             buf.graceObj = nullptr;
             buf.lastBase = -2;
+            buf.lastBaseCut = false;
             buf.lastNeedBy = -1;
             buf.searchCut = false;
             buf.killerSeen = false;

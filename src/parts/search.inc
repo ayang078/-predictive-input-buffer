@@ -258,7 +258,7 @@
             if (clickMs() > HARD_MS * 0.55 || buf.simAborted) {
                 // v4.11: no time to record the path, but this click's own run for this timing says
                 // until when it vouched for you (so a death after that isn't called a wrong forecast)
-                if (delay >= 0 && delay < static_cast<int>(buf.safeWhyByDelay.size()) && buf.safeWhyByDelay[delay] >= -1) {
+                if (delay >= 0 && delay < static_cast<int>(buf.safeWhyByDelay.size()) && (buf.safeWhyByDelay[delay] >= -1 || buf.safeWhyByDelay[delay] == -3)) {
                     logPending.safeWhy = buf.safeWhyByDelay[delay];
                     logPending.safeAt = buf.safeAtByDelay[delay];
                     logPending.steered = p1->m_isDart || p1->m_isShip || (dual && p2 && (p2->m_isDart || p2->m_isShip));
@@ -269,16 +269,19 @@
                 return;  // no time left: this input's path isn't checked
             }
             buf.recordPath = &logPending.path;
+            buf.recordNotes = &logPending.notes;
             bool orbClick = buf.orbClick, orbAfter = buf.orbAfterFirst;
             buf.orbClick = buf.trustOrbAligned ? false : buf.assumeOrbs;
             buf.orbAfterFirst = buf.trustOrbAligned;
             SimEnd re;
             simulate(layer, p1, p2, dual, delay, down, horizon, releaseAfter, delay + horizon, &re);
             buf.recordPath = nullptr;
+            buf.recordNotes = nullptr;
             buf.orbClick = orbClick;
             buf.orbAfterFirst = orbAfter;
             if (buf.simAborted) {
                 logPending.path.clear();
+                logPending.notes.clear();
                 return;
             }
             int limit = static_cast<int>(logPending.path.size());
@@ -355,7 +358,7 @@
             saveWatch.delay = delay;
             saveWatch.clickTick = tickCount;
             saveWatch.safeAt = buf.safeAtByDelay[delay];
-            saveWatch.until = buf.safeAtByDelay[delay] + st(LANDING_SETTLE);
+            saveWatch.until = buf.safeAtByDelay[delay];  // v4.13: not past it (a landing's includes its settle)
         }
         if (fullLog.open) {
             recordLogCheck(layer, p1, p2, dual, delay, down, horizon, releaseAfter, trust.active);  // v4.9
@@ -632,7 +635,10 @@
     // set while a search is going on from a previous tick
     bool resumeNow = false;
     QueuedInput resumeEntry {};
-    constexpr int MAX_RESUMES = 4;
+    // v4.13: 1 (was 4). In your v4.12 logs every resumed search that found a save found it on the
+    // first extra tick (11 of 12; one on the second), while the ones that went on 2-4 ticks found
+    // nothing and your click went through that much late.
+    constexpr int MAX_RESUMES = 1;
 
     // v2.7 wave scoring, the wave version of the cube's "landed safely". A wave never
     // lands, so a run that keeps going one way eventually hits a wall even in a normal
@@ -762,9 +768,15 @@
         int holds[std::size(ROBOT_HOLDS)];
         std::copy(std::begin(ROBOT_HOLDS), std::end(ROBOT_HOLDS), holds);
         std::stable_sort(std::begin(holds), std::end(holds), [&](int a, int b) { return std::abs(st(a) - usual) < std::abs(st(b) - usual); });
+        int tried = 0;
         for (int hold : holds) {
             if (std::abs(st(hold) - usual) < st(3)) {
                 continue;
+            }
+            // v4.13: the 4 holds nearest yours at most (Shardscapes: 1,200-1,600 forecast ticks per
+            // click on robot holds; a save that needs a hold far from how you hold isn't one you'd do)
+            if (tried >= 4) {
+                break;
             }
             // v4.3: both runs hold until the shorter hold ends, so a crash before then is the same
             // crash (no need to run it); and a save can't count on a hold shorter than you do
@@ -775,6 +787,7 @@
                 break;
             }
             SimEnd e;
+            ++tried;
             int ret = simulateOrbs(layer, p1, p2, dual, delay, true, horizon, st(hold), target, &e);
             if (ret > best) {
                 best = ret;

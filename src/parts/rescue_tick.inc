@@ -79,7 +79,12 @@
         }
         bool dual = layer->m_gameState.m_isDualMode && layer->m_player2;
         auto* p2 = dual ? layer->m_player2 : nullptr;
-        auto skipMode = [](PlayerObject* p) { return p && (p->m_isDart || p->m_isShip || p->m_isDashing); };
+        // v4.13: not UFO or swing either: there every press is its own flap, so your press right after
+        // an auto flap is a second flap, not a late copy of it (Fiberglass 45%: auto flap, your flap
+        // ignored, death, 8 attempts in a row)
+        auto skipMode = [](PlayerObject* p) {
+            return p && (p->m_isDart || p->m_isShip || p->m_isDashing || p->m_isBird || p->m_isSwing);
+        };
         if (p1->m_isDead || skipMode(p1) || skipMode(p2)) {
             return;
         }
@@ -104,6 +109,16 @@
         if (idle < st(2) || (!untrusted.empty() && untrustedNear(sliceOf(p1)))) {
             return;
         }
+        if (!autoUntrusted.empty()) {  // v4.13
+            int s = sliceOf(p1);
+            if (autoUntrusted.contains(s - 1) || autoUntrusted.contains(s) || autoUntrusted.contains(s + 1)) {
+                return;
+            }
+        }
+        // v4.13: only when the crash is close enough that your own click is really late
+        if (idle > st(RESCUE_MAX_IDLE)) {
+            return;
+        }
 
         // 2. a click now, held as long as you usually hold, must be fully safe
         bool flyer = isFlying(p1) || (p2 && isFlying(p2));
@@ -112,6 +127,7 @@
         buf.trackMovers = buf.avoidMovers;
         int press = simulateOrbs(layer, p1, p2, dual, 0, true, horizon, hold, horizon, &end);
         buf.trackMovers = false;
+        int pressSafeAt = buf.runSafeWhy >= 0 ? buf.runSafeAt : horizon;
         if (buf.simAborted || press < horizon || (buf.avoidMovers && buf.sawMover)) {
             return;
         }
@@ -125,9 +141,15 @@
             }
         }
         buf.autoClicked = true;
+        buf.autoSwallowing = false;
+        buf.autoHoldYours = false;
         buf.autoClickTick = tickCount;
         sendButton(layer, true);
         queueInput(hold, false);
+        autoWatch.active = true;  // v4.13
+        autoWatch.slice = sliceOf(p1);
+        autoWatch.clickTick = tickCount;
+        autoWatch.safeAt = pressSafeAt;
         say("AUTO click: last moment to click (doing nothing dies in {}t), clicked for you (hold {}t)", idle, hold);
     }
 
@@ -259,6 +281,14 @@
         sweepGhostLayer();
         if (!held) {
             sendButton(layer, q.down);
+            // v4.13: the full log logged this click as held back (it waited for the search); it wasn't
+            // saved, so its death is judged as an unsaved click's, not "FORECAST WRONG (after a save)"
+            if (fullLog.open && fullLog.lastKind == 4) {
+                fullLog.lastKind = 3;
+                fullLog.lastCut = fullLog.lastCrash < 0;  // no crash tick known: it ran out of time
+                say("search went on {}t and found no save: your {} went through {}t late", q.elapsed, q.down ? "press" : "release",
+                    q.elapsed);
+            }
         }
     }
 
@@ -297,6 +327,8 @@
         // v2.80: an auto-click you never followed up on ends after a while
         if (buf.autoClicked && !buf.realInput && tickCount - buf.autoClickTick > st(30)) {
             buf.autoClicked = false;
+            buf.autoSwallowing = false;
+            buf.autoHoldYours = false;
         }
         if (buf.queue.empty()) {
             if (buf.appliedInput != buf.realInput && !buf.autoReleased && !buf.autoClicked && !buf.waveRescued) {

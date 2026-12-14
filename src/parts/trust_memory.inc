@@ -48,6 +48,7 @@
         int release = -1;  // the forecast lets go here: if the game still holds then, you held longer
     } trust;
     std::unordered_map<int, int> untrusted;  // slice -> times a save's forecast was off there
+    std::unordered_map<int, int> autoUntrusted;  // v4.13: slice -> deaths after an auto click there
     // v4.11: a save made without time to record its forecast (slow clicks skip the trust check):
     // a death before its forecast's safe end (+ the settle ticks) with no new press since still
     // counts against the spot. At Shadow defeated circ 61.99% the same failing save was made 12
@@ -60,6 +61,15 @@
         int until = 0;   // ticks after the click
         int safeAt = 0;
     } saveWatch;
+    // v4.13: the same for an AUTO click (Rescue): dying before its forecast's safe end, with no
+    // press of yours since that it didn't take as its copy, takes the spot off auto clicks and saves.
+    // Fiberglass 45% (UFO): the same wrong auto click 8 times in a row.
+    struct AutoWatch {
+        bool active = false;
+        int slice = 0;
+        int clickTick = 0;
+        int safeAt = 0;
+    } autoWatch;
     int untrustNoted = -100000;
 
     bool untrustedNear(int slice) {
@@ -96,11 +106,22 @@
     }
 
     void saveWatchDeath() {
+        if (autoWatch.active) {
+            autoWatch.active = false;
+            int at = tickCount - autoWatch.clickTick;
+            if (at >= 0 && at <= autoWatch.safeAt) {
+                ++autoUntrusted[autoWatch.slice];  // auto clicks only: your own clicks' saves here are judged as before
+                say("AUTO click: you died {}t after it (its forecast said fine until t{}): no more auto clicks at this spot this session",
+                    at, autoWatch.safeAt);
+            }
+        }
         if (!saveWatch.active) {
             return;
         }
         saveWatch.active = false;
         int at = tickCount - saveWatch.clickTick;
+        // v4.13: only a death the forecast vouched against (it said fine until safeAt) counts; a death
+        // after that, even 1 tick (Shardscapes: "fine until t125", died at t126), is a later obstacle
         if (at >= 0 && at <= saveWatch.until) {
             ++untrusted[saveWatch.slice];
             say("plan: you died {}t after the +{}t save here (its forecast said fine until t{}): no more saves at this spot this session",

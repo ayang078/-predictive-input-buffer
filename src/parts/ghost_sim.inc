@@ -542,6 +542,9 @@
             }
             if (buf.recordPath) {
                 buf.recordPath->push_back(buf.ghost1->getPosition());
+                if (buf.recordNotes) {
+                    buf.recordNotes->push_back(playerNote(buf.ghost1));
+                }
             }
             if (buf.cpSink && buf.cpEvery > 0 && (tick + 1) % buf.cpEvery == 0) {
                 buf.cpSink(tick + 1, buf.ghost1, buf.held1);  // test 27: a route state to go on from
@@ -681,7 +684,11 @@
         }
         if (buf.goalClickAt < 0) {
             // v4.9 (full log): why this run counted as safe, and when
-            buf.runSafeWhy = safe ? (safeWhy == 2 && buf.goalTick >= 0 ? 2 : safeWhy) : (died ? -1 : 0);
+            // v4.13: -3 = it stopped before its look-ahead was over (a search's shorter target, or out
+            // of time), so it says nothing past that tick ("crash in 0t | fine whole look-ahead (t0)")
+            buf.runSafeWhy = safe ? (safeWhy == 2 && buf.goalTick >= 0 ? 2 : safeWhy)
+                : died ? -1
+                : (survived >= horizon && !buf.simAborted) ? 0 : -3;
             buf.runSafeAt = safeWhy == 2 && buf.goalTick >= 0 ? buf.goalTick : tick;
             if (delay >= 0 && delay < static_cast<int>(buf.safeAtByDelay.size()) && buf.ghostShiftX == 0.f && buf.retapAt < 0 &&
                 !buf.recordPath) {
@@ -730,6 +737,7 @@
     int simulate(PlayLayer* layer, PlayerObject* p1, PlayerObject* p2, bool dual, int delay, bool down, int horizon, int releaseAfter,
         int stopAt, SimEnd* end) {
         size_t mark = buf.recordPath ? buf.recordPath->size() : 0;
+        size_t markNotes = buf.recordNotes ? buf.recordNotes->size() : 0;
         int ret = simulateOnce(layer, p1, p2, dual, delay, down, horizon, releaseAfter, stopAt, end);
         int land = buf.settleLand;
         if (land < 0 || buf.simAborted || buf.retapAt >= 0 || buf.goalClickAt >= 0 || buf.plan || buf.cpSink || land - delay - 1 < 0) {
@@ -738,6 +746,9 @@
         auto rewind = [&] {
             if (buf.recordPath && buf.recordPath->size() > mark) {
                 buf.recordPath->resize(mark);
+            }
+            if (buf.recordNotes && buf.recordNotes->size() > markNotes) {
+                buf.recordNotes->resize(markNotes);
             }
         };
         rewind();

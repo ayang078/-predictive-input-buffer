@@ -171,6 +171,7 @@ class $modify(BufPlayLayer, PlayLayer) {
                 buf.killerSeen = true;
                 buf.killerTick = buf.simTick;
                 buf.ghostDeathRect = player->getObjectRect();
+                buf.killerGhost2 = player == buf.ghost2;
                 buf.killerObj = object;
                 if (object) {
                     buf.killerId = object->m_objectID;
@@ -206,6 +207,8 @@ class $modify(BufPlayLayer, PlayLayer) {
         buf.appliedInput = false;
         buf.autoReleased = false;
         buf.autoClicked = false;
+        saveWatch.active = false;  // v4.13
+        autoWatch.active = false;
         buf.waveRescued = false;
         buf.rapid = 0;
         forgetPress();
@@ -251,6 +254,7 @@ class $modify(BufPlayLayer, PlayLayer) {
         benchBestTicks = benchSavedTicks();
         loadProfile();
         untrusted.clear();      // v4.3 trust check: per level session
+        autoUntrusted.clear();  // v4.13
         trust.active = false;
         guideLoad(this, true);  // v4.2 macro guide
         buf.ghost1 = makeGhost(this);

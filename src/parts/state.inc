@@ -10,6 +10,12 @@
     constexpr int LANDING_SETTLE = 6;
     // v4.12: ticks a run has to live in a new mode after a mode portal to count as made it
     constexpr int PORTAL_SETTLE = 20;
+    // v4.13 Rescue: it only clicks for you when doing nothing crashes within this many ticks (it
+    // used to from 24, ahead of your own click: in your v4.12 logs your press came 2-14 ticks after
+    // it and the auto click's jump died), and only your press within RESCUE_COPY ticks after it
+    // counts as your late copy of it (it ignored every press for 30 ticks)
+    constexpr int RESCUE_MAX_IDLE = 16;
+    constexpr int RESCUE_COPY = 6;
 
     constexpr uint64_t typeBit(GameObjectType type) {
         return 1ull << static_cast<int>(type);
@@ -181,9 +187,11 @@
         bool fullLogOn = true;       // v4.7: the full log setting
         int lastBase = -2;           // v4.7: what pressing / releasing as you did would do (this click), -2 = not run
         int lastHorizon = 0;
+        bool lastBaseCut = false;    // v4.13: lastBase is where it ran out of time, not a crash
         int lastNeedBy = -1;         // v4.8: safe only if your next input comes within this many ticks (wave)
         // v4.9: why the last forecast counted as safe (0 whole look-ahead, 1 landed / settled,
-        // 2 reached the next orb, 3 a portal, -1 crashed) and at which tick (from now)
+        // 2 reached the next orb, 3 a portal, -1 crashed; v4.13: -3 stopped early, alive at runSafeAt)
+        // and at which tick (from now). safeWhyByDelay uses -2 for "no run for this delay".)
         int runSafeWhy = -1;
         int runSafeAt = 0;
         bool searchCut = false;      // v4.9: this click's search ran out of time
@@ -224,6 +232,8 @@
         bool autoReleased = false;   // v2.4: we released for you; your real release is swallowed
         bool autoClick = false;      // v2.80: click for you at the last moment when you didn't
         bool autoClicked = false;    // v2.80: we clicked for you; your own late click is swallowed
+        bool autoSwallowing = false; // v4.13: your press was taken as its copy, so its release is too
+        bool autoHoldYours = false;  // v4.13: ...and the auto click stays held until that release
         int autoClickTick = 0;       // v2.80: when that was
         PlayLayer* owner = nullptr;  // v2.86: the level the mod has set up (null while one loads)
         int spamGap = 16;            // v2.5.2: inputs closer than this (ticks) count toward wave spam
@@ -261,6 +271,7 @@
         int horizonCut = 0;               // v4.8: the look-ahead this click was cut to (0 = not cut)
         bool killerNoTouch = false, killerDisabled = false;
         CCRect killerRect, ghostDeathRect;
+        bool killerGhost2 = false;   // v4.13: the ghost that died was player 2's
         bool robustSaves = true;     // v2.28: a save must also survive with you slightly off
         float ghostShiftX = 0.f;     // v2.28: horizontal offset applied to the ghost's start
         int lateCrash = 90;          // v2.27: cube / ball crashes after this many ticks aren't this click's (0 = off)
@@ -338,6 +349,7 @@
         int aheadFails = 0;          // runs that reached the next orb, but no click inside it made it
         bool driftCheck = false;     // v2.4: log how far the real player strays from the prediction
         std::vector<CCPoint>* recordPath = nullptr;  // v2.4: ghost1 positions of the current run
+        std::vector<std::array<float, 3>>* recordNotes = nullptr;  // v4.13: and its state (LogCheck::notes)
         bool showPath = false;       // v2.11: draw the predicted path (F10)
         CCDrawNode* pathNode = nullptr;  // v2.11: owned by the level's object layer
         // v3.0 test 26: spots where autoplay really died although the ghost thought it was safe
@@ -546,7 +558,19 @@
         int safeAt = 0;     // ticks after your click (with a crash: the tick it crashes)
         bool recorded = false;
         bool steered = false;  // v4.10: wave / ship (the forecast assumes no next input)
+        // v4.13: the ghost's state at each recorded tick (vy, mode, size, gravity), and yours and
+        // the forecast's where it first went off, so a check line says what differed
+        std::vector<std::array<float, 3>> notes;  // vy, mode code, flags (1 upside down, 2 mini)
+        std::array<float, 3> offYou {}, offGhost {};
+        CCPoint offYouPos, offGhostPos;
     } logCheck, logPending;  // the running check, and the one this click just recorded
+
+    std::array<float, 3> playerNote(PlayerObject* p) {
+        float mode = p->m_isDart ? 1.f : p->m_isShip ? 2.f : p->m_isBird ? 3.f : p->m_isBall ? 4.f : p->m_isRobot ? 5.f
+            : p->m_isSpider ? 6.f : p->m_isSwing ? 7.f : 0.f;
+        float flags = (p->m_isUpsideDown ? 1.f : 0.f) + (p->m_vehicleSize < 0.9f ? 2.f : 0.f);
+        return { static_cast<float>(p->m_yVelocity), mode, flags };
+    }
 
     void logCheckStep(PlayerObject* real) {
         if (!logCheck.active) {
@@ -561,6 +585,12 @@
             logCheck.maxErr = std::max(logCheck.maxErr, err);
             if (err > 8.f && logCheck.offAt < 0) {
                 logCheck.offAt = logCheck.index;
+                logCheck.offYou = playerNote(real);
+                logCheck.offYouPos = real->getPosition();
+                logCheck.offGhostPos = logCheck.path[logCheck.index];
+                if (logCheck.index < static_cast<int>(logCheck.notes.size())) {
+                    logCheck.offGhost = logCheck.notes[logCheck.index];
+                }
             }
             ++logCheck.compared;
         }

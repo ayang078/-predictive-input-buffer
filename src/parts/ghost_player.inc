@@ -38,6 +38,7 @@
         buf.autoClicked = false;
         buf.waveRescued = false;
         buf.recordPath = nullptr;
+        buf.recordNotes = nullptr;
         watched.clear();
         forgetMoveTriggers();
         drift.active = false;
@@ -279,6 +280,22 @@
         ghost->m_platformXMove = real->m_platformXMove;
         ghost->m_hasPlatformMomentum = real->m_hasPlatformMomentum;
         ghost->m_platformMomentum = real->m_platformMomentum;
+
+        // v4.13: the rest of the player's physics state. Until now these kept whatever the ghost had
+        // at the end of its previous forecast (a stale "started falling" / "landed since flip" /
+        // "mode changed at" from another run), a likely part of the drift right after robot
+        // releases and mode / size / gravity portals. Each is copied only if this game version has it.
+#define BASU_COPY(field) [](auto* g, auto* r) { if constexpr (requires { g->field = r->field; }) { g->field = r->field; } }(ghost, real)
+        BASU_COPY(m_hasStartedFalling); BASU_COPY(m_statePreJump); BASU_COPY(m_decreaseBoostSlide); BASU_COPY(m_touchingGround);
+        BASU_COPY(m_wasTouchingGround); BASU_COPY(m_ringJumpedSincePress); BASU_COPY(m_landedSinceFlip); BASU_COPY(m_gameModeChangedTime);
+        BASU_COPY(m_usedRingThisStep); BASU_COPY(m_touchedCustomRing); BASU_COPY(m_specialGroundHit); BASU_COPY(m_isOnIce);
+        BASU_COPY(m_isSliding); BASU_COPY(m_reverseCooldown); BASU_COPY(m_reverseSyncStep); BASU_COPY(m_fallStartY);
+        BASU_COPY(m_lastGroundXDeltaTime); BASU_COPY(m_collidingBetweenSteps); BASU_COPY(m_slopeIsDownhill); BASU_COPY(m_slopeResnapped);
+        BASU_COPY(m_stateNoWallPush); BASU_COPY(m_wasCollidingTopOrBottom); BASU_COPY(m_slopeJumpCount); BASU_COPY(m_slopeJumpResetTime);
+        BASU_COPY(m_hasEverJumped); BASU_COPY(m_hasEverHitRing); BASU_COPY(m_wasTeleported); BASU_COPY(m_diagonalYStep);
+        BASU_COPY(m_forcedSlopeSlide); BASU_COPY(m_slopeSpeedBonus); BASU_COPY(m_platformRideTime); BASU_COPY(m_maybeIsColliding);
+        BASU_COPY(m_maybeCanRunIntoBlocks);
+#undef BASU_COPY
     }
 
     // Your recent input timings, so predictions model what you actually do instead of

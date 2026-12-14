@@ -1,7 +1,7 @@
 # Click Before Frames (BASU input buffer): project overview
 
 This document explains the whole project for someone (a person or another AI) who has the
-source and needs to work on it. It describes v4.12.0. Read it before changing anything.
+source and needs to work on it. It describes v4.13.0. Read it before changing anything.
 
 ## 1. What the mod is
 
@@ -30,7 +30,7 @@ frame). `st(n)` converts a 240-TPS tick count to the current physics rate.
 - v3.7.8: the last version before the branch used today.
 - **v4.0.3 "Legacy"**: a ChatGPT rewrite on top of v3.7.8. Compact menu, fixed profile for most
   old settings. This is the base the current work builds on.
-- **v4.2.0 to v4.12.0**: Claude's work on branch `v4` (see section 11 for each version).
+- **v4.2.0 to v4.13.0**: Claude's work on branch `v4` (see section 11 for each version).
 
 ## 3. Repository layout
 
@@ -88,7 +88,10 @@ All of this runs inside one click and must finish in time (section 6).
    - **Ship** (v4.12, setting `ship-buffer`, on): ship inputs are searched up to 4 ticks with
      `shipScore` (safe if a recovery input 8/16/24 ticks before the crash works); only full saves.
    - **Ran out of time** (`no-hitch-searches`, on since v4.12): the click waits one tick and the
-     search goes on from where it stopped (`resumeClick`, with its own 4 ms limit).
+     search goes on from where it stopped (`resumeClick`, with its own 4 ms limit). Since v4.13
+     only once (`MAX_RESUMES` 1) and only while the crash is more than 2 ticks past where it
+     stopped (and at least 6 ticks away); one that still finds nothing is logged as "search went
+     on Nt and found no save" and judged as an unsaved click in the full log.
    - **SAVED / no save**: logged; on a save the click is queued for `delay - early` ticks.
 3. **`decided()`** runs after a decision: memory note, the **trust check** (records a save's
    forecast path and compares it with what really happens; if more than 8 units off, that spot
@@ -141,12 +144,20 @@ All of this runs inside one click and must finish in time (section 6).
 
 ### Rescue (`tryAutoClick`) and Wave wall rescue (`tryWaveRescue`)
 
-When you're about to crash in a cube-like mode (doing nothing crashes within 24 ticks) and
-haven't clicked, Rescue checks for the last moment a click (held your usual time) is fully safe
-and clicks then. **Your own press in the next 30 ticks is then swallowed** ("AUTO click: your own
-press ignored") so it doesn't jump twice. It needs a press of yours first each attempt. Until
-v4.12 it only armed on the P1 key, so it **never ran for this player** (alternate key); v4.12 is
-the first version where it does. v4.12 also skips distrusted spots and crashes 0-1 ticks away.
+When you're about to crash in cube / ball / robot / spider (since v4.13 not UFO or swing, where
+every press is its own flap) and haven't clicked, Rescue checks for the last moment a click (held
+your usual time) is fully safe and clicks then, only when doing nothing crashes within
+`RESCUE_MAX_IDLE` (16) ticks. It needs a press of yours first each attempt. Until v4.12 it only
+armed on the P1 key, so it **never ran for this player** (alternate key); v4.12 was the first
+version where it did, and it swallowed every press for 30 ticks after an auto click, which killed
+runs (v4.12 logs: Fiberglass 45% UFO 8 times, Verdant cube / ball / UFO). Since v4.13:
+- only your press within `RESCUE_COPY` (6) ticks of it counts as its late copy (a robot's also
+  while it's still in the air). While the auto click is still held, the copy cancels its planned
+  release, so it stays held as long as you hold and your release lets go;
+- a later press is a new click: the auto click's hold ends and your press is decided as usual;
+- `autoWatch`: dying before the auto click's forecast safe end, with no new press since, takes
+  that spot off auto clicks (`autoUntrusted`, separate from the saves' `untrusted`).
+It also skips distrusted spots and crashes 0-1 ticks away.
 
 Wave wall rescue (v4.10, off by default) turns the wave only when doing nothing hits something
 within 2 ticks, turning now lives 16 ticks, and turning a tick later wouldn't.
@@ -261,10 +272,11 @@ menu key 7, then **Tools**, then **Logs folder**.
 - **4.10.0**: wave next-turn windows, strict Wave wall rescue (off by default), truer death causes in the full log, code split into parts.
 - **4.11.0**: a landing only counts as safe if the next 6 ticks are survived (or a jump right at landing makes it); saves made without time for a trust check are still watched by their forecast's safe end.
 - **4.12.0**: Rescue works with the alternate jump key; wave saves leave the next turn more time (the v4.10 scoring now actually runs); spam saves need slack; Ship assistance (setting, on); runs through mode portals can count; searches that run out of time go on next tick.
+- **4.13.0**: Rescue tightened (no UFO / swing, crash within 16 ticks, your press is only its copy within 6 ticks and then holds it, a spot it failed at gets no more auto clicks); a search that went on finds a save on its first extra tick or lets your click through, logged as no save; save watch no longer blames deaths past the forecast's safe end; ghost copies 33 more player fields; full-log fixes (forecasts cut short, dual P2 deaths, what differed where a forecast went off); robot hold tries capped at 4.
 
 ## 12. What the logs showed
 
-See `RECENT_CHANGES.md` for the v4.10-4.12 logs (Dec 13-14) and what each change was based on.
+See `RECENT_CHANGES.md` for the v4.10-4.13 logs (Dec 13-14) and what each change was based on.
 
 Earlier (before 4.8/4.9):
 
@@ -287,8 +299,9 @@ Slaughterhouse:
   damage.
 - Per-tick cost in dense / moving-heavy levels is still the main constraint on how much the
   buffer can search.
-- **The user reports v4.12 feels worse** ("this sucks"); see `RECENT_CHANGES.md`, section
-  "Suspects", for what v4.12 changed that they had never experienced before.
+- **The user reported v4.12 felt worse** ("this sucks"); v4.13 fixes what another model found in
+  the v4.12 logs (see `RECENT_CHANGES.md`, "v4.13.0"). Physics drift after robot releases and
+  mode / size / gravity portals isn't fixed: v4.13 copies more state and logs what differed.
 - Untested assumptions to keep in mind: GD's step order for moved objects vs player, whether
   holding the button activates an orb, how GD's collision areas work. They are inferred from
   behavior, not confirmed in-game.

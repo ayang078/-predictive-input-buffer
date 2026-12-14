@@ -1,3 +1,14 @@
+# v4.13.0
+
+From another model's review of your v4.12 logs (Fiberglass, Verdant Landscape, Shardscapes, Cosmic Cyclone):
+
+- **Rescue stops taking over your clicks.** In v4.12 it clicked for you and then ignored every press of yours for 30 ticks; in Fiberglass 45% (UFO) that killed you 8 times in a row, and in Verdant the same happened in cube, ball and UFO. Now it never clicks in UFO or swing (every press there is its own flap), only clicks when the crash is at most 16 ticks away, and only your press within 6 ticks of it counts as your late copy of it. That copy now holds it for as long as you hold (before, it let go under your finger, so holding into a landing never jumped again). A later press is your own click, judged as usual. A spot where you died right after an auto click gets no more auto clicks this session.
+- **A search that runs out of time goes on 1 tick at most** (it was up to 4), and only while there's still room before the crash. In your logs every one that found a save found it on that first tick; the others only made your click late. When it finds nothing the log now says so ("search went on Nt and found no save"), and that death no longer shows as FORECAST WRONG after a save.
+- **A save isn't blamed for a death after its forecast ended.** Shardscapes: "fine until t125", you died at t126, and the spot lost its saves. Now only a death at or before the forecast's end counts.
+- **Forecasts start from more of your real state.** 33 more of the game's player values are copied into the forecast (it kept some from its previous run). This may help the drift after robot releases and mode / size / gravity portals; it isn't confirmed.
+- **Full log:** when a forecast goes off, the check line says where you and the forecast were and in what mode, size and gravity, so the next logs show what's drifting. Forecasts that stopped early no longer say "fine whole look-ahead". In dual, the "ghost killed" lines compare the ghost that died with its own player.
+- **Faster robot clicks:** at most 4 other hold lengths are tried (the ones nearest how you hold).
+
 # v4.12.0
 
 From your Fiberglass, Shadow KOCMOC, Tidal Wave and Cosmic Cyclone logs:

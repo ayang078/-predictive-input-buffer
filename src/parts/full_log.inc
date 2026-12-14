@@ -44,9 +44,13 @@
             buf.wideWindowMs, (layer && layer->m_level && layer->m_level->m_twoPlayerMode) ? " (2-player level: not used)" : "",
             buf.shipGuard ? "on" : "off", buf.autoNormalRuns ? "on" : "off", buf.killed ? "OFF (all assistance off)" : "ready");
         text += fmt::format("plan ahead {} | macro guide: {}\n", buf.planAhead ? "on" : "off", guideStatus());  // v4.2
-        text += fmt::format("auto-release: wave {} robot {} dash {} | auto-click {} | normal runs {} window {} | movers: avoid {} predict {}\n",
-            buf.autoRelease, buf.robotAutoRelease, buf.dashAutoRelease, buf.autoClick, buf.autoNormalRuns, buf.autoWindow, buf.avoidMovers,
-            buf.predictMovers);
+        // v4.13: auto clicks are Rescue's (on with Rescue after your first press, cube/ball/robot/spider
+        // only, within {} ticks of a crash); the old "auto-click false" here was a setting Rescue
+        // overrides every tick
+        text += fmt::format("auto clicks: {} | movers: avoid {} predict {}\n",
+            buf.autoNormalRuns ? fmt::format("Rescue on (cube/ball/robot/spider, a crash within {}t, your press within {}t is its copy)",
+                RESCUE_MAX_IDLE, RESCUE_COPY) : std::string("off"),
+            buf.avoidMovers, buf.predictMovers);
         text += fmt::format("debug: drift check {} | path view {} | perf log {} | death log {} | ignore touching {}\n", buf.driftCheck,
             buf.showPath, buf.perfLog, buf.deathLog, buf.ignoreTouching);
         text += fmt::format("explain inputs {} | low latency {} | cbf sync {}{}\n", buf.explain, buf.lowLatency, buf.cbfSync,
@@ -247,8 +251,25 @@
             return {};
         }
         if (logCheck.offAt >= 0) {
-            return fmt::format("forecast was off: {:.0f} units at t{} (matched for {}t before)", logCheck.maxErr, logCheck.offAt,
-                logCheck.offAt);
+            // v4.13: and how the forecast and you differed there (portal / size / gravity / robot
+            // drift: which one it is shows here)
+            static const char* modeName[] = { "cube", "wave", "ship", "UFO", "ball", "robot", "spider", "swing" };
+            auto state = [&](const std::array<float, 3>& n, CCPoint at) {
+                int mode = std::clamp(static_cast<int>(n[1]), 0, 7);
+                int flags = static_cast<int>(n[2]);
+                return fmt::format("y {:.0f} vy {:.2f} {}{}{}", at.y, n[0], modeName[mode], flags & 2 ? " mini" : "",
+                    flags & 1 ? " upside down" : "");
+            };
+            std::string where;
+            if (logCheck.offAt < static_cast<int>(logCheck.notes.size())) {
+                where = fmt::format(" | there: you {} (x {:.0f}) / forecast {} (x {:.0f})", state(logCheck.offYou, logCheck.offYouPos),
+                    logCheck.offYouPos.x, state(logCheck.offGhost, logCheck.offGhostPos), logCheck.offGhostPos.x);
+                if (logCheck.offYou[1] != logCheck.offGhost[1] || logCheck.offYou[2] != logCheck.offGhost[2]) {
+                    where += " (mode/size/gravity differ)";
+                }
+            }
+            return fmt::format("forecast was off: {:.0f} units at t{} (matched for {}t before){}", logCheck.maxErr, logCheck.offAt,
+                logCheck.offAt, where);
         }
         if (logCheck.compared > 0) {
             return fmt::format("forecast matched for {}t (within {:.1f} units)", logCheck.compared, logCheck.maxErr);
@@ -301,6 +322,9 @@
             else if (buf.lastBase >= buf.lastHorizon) {
                 asIs = fmt::format(" | as you did it: safe ({}t)", buf.lastHorizon);
             }
+            else if (buf.lastBaseCut) {
+                asIs = fmt::format(" | as you did it: alive at {}t, out of time before the end", std::max(0, buf.lastBase));  // v4.13
+            }
             else {
                 asIs = fmt::format(" | as you did it: crash in {}t", std::max(0, buf.lastBase));
                 if (buf.killerSeen && buf.killerType >= 0) {
@@ -313,6 +337,9 @@
             static char const* whyName[] = { "whole look-ahead", "until it lands", "until your next orb", "until a portal" };
             if (logPending.safeWhy >= 0 && logPending.safeWhy <= 3) {
                 asIs += fmt::format(" | forecast: fine {} (t{})", whyName[logPending.safeWhy], logPending.safeAt);
+            }
+            else if (logPending.safeWhy == -3) {
+                asIs += fmt::format(" | forecast: alive at t{}, not followed further", logPending.safeAt);  // v4.13
             }
             else {
                 asIs += fmt::format(" | forecast: crashes at t{} without another input", logPending.safeAt);
@@ -341,15 +368,16 @@
         bool matters = down || judged || logPending.recorded || holdMode;
         if (matters) {
             fullCheckFinish(false);
+            bool recorded = logPending.recorded;
             if (logPending.recorded) {
                 logCheck = std::move(logPending);
                 logPending = {};
                 fullLog.checkNo = fullLog.inputs;
             }
             fullLog.lastNo = fullLog.inputs;
-            fullLog.lastKind = !checked ? 1 : held && (judged || logPending.recorded) ? 4 : !judged ? 1 : buf.lastBase >= buf.lastHorizon ? 2 : 3;
-            fullLog.lastCrash = judged && buf.lastBase < buf.lastHorizon ? std::max(0, buf.lastBase) : -1;
-            fullLog.lastCut = buf.searchCut || buf.simAborted;
+            fullLog.lastKind = !checked ? 1 : held && (judged || recorded) ? 4 : !judged ? 1 : buf.lastBase >= buf.lastHorizon ? 2 : 3;
+            fullLog.lastCrash = judged && buf.lastBase < buf.lastHorizon && !buf.lastBaseCut ? std::max(0, buf.lastBase) : -1;
+            fullLog.lastCut = buf.searchCut || buf.simAborted || buf.lastBaseCut;
             fullLog.lastNeedBy = checked ? buf.lastNeedBy : -1;  // counted from your click
             fullLog.lastMatterClock = logClock;
             fullLog.lastHorizonT = checked && judged ? buf.lastHorizon + (held ? shift : 0) : 0;
@@ -372,6 +400,9 @@
         if (k == 3) {
             if (fullLog.lastCut) {
                 *kindOut = 2;
+                if (fullLog.lastCrash < 0) {  // v4.13
+                    return std::string("OUT OF TIME: the forecast of what you did ran out of time before its end, so no save was searched");
+                }
                 return fmt::format("OUT OF TIME: as you did it crashes in {}t, and the search ran out of time", fullLog.lastCrash);
             }
             if (fullLog.lastCrash <= st(12)) {
@@ -397,7 +428,7 @@
         }
         // v4.10: the forecast only vouches for its look-ahead; a death well after it, with no input
         // since, is a later obstacle you didn't click for (these were "FORECAST WRONG ... 119t after")
-        int lookAhead = checkedRun && logCheck.safeWhy == 0 ? logCheck.safeAt : fullLog.lastHorizonT;
+        int lookAhead = checkedRun && (logCheck.safeWhy == 0 || logCheck.safeWhy == -3) ? logCheck.safeAt : fullLog.lastHorizonT;
         if (lookAhead > 0 && gap > lookAhead + st(4)) {
             *kindOut = 5;
             return fmt::format("NEXT INPUT LATE{}: the forecast looks {}t ahead and you died {}t after the click with no input since",
@@ -405,7 +436,7 @@
         }
         // v4.10: a wave / ship / ufo forecast assumes you turn again; without that it crashes at
         // safeAt. A death there or after it is your next input coming too late, not a wrong forecast.
-        if (checkedRun && logCheck.safeWhy < 0 && gap + st(1) >= logCheck.safeAt) {
+        if (checkedRun && logCheck.safeWhy == -1 && gap + st(1) >= logCheck.safeAt) {
             *kindOut = 5;
             return fmt::format("NEXT INPUT LATE{}: without another input its forecast crashes at t{}, and you died at t{}", after,
                 logCheck.safeAt, gap);
@@ -414,7 +445,7 @@
         if (checkedRun && logCheck.offAt >= 0) {
             return fmt::format("FORECAST WRONG{}: {}", after, check);
         }
-        if (checkedRun && logCheck.safeWhy < 0) {
+        if (checkedRun && logCheck.safeWhy == -1) {
             return fmt::format("FORECAST WRONG{}: you died at t{}, before the t{} crash its forecast had (and it matched within {:.1f} units)",
                 after, gap, logCheck.safeAt, logCheck.maxErr);
         }

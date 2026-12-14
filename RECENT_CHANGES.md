@@ -1,8 +1,8 @@
-# Recent changes (v4.9.1 → v4.12.0) and a brief for diagnosing them
+# Recent changes (v4.9.1 → v4.13.0) and a brief for diagnosing them
 
 Read `PROJECT_OVERVIEW.md` first for how the mod works. This file covers what changed since
-v4.9.1, what each change was based on, and what to suspect now that the player says v4.12 feels
-worse. Nothing here was tested in the game: CI only compiles and checks the package. Every
+v4.9.1, what each change was based on, and what to suspect. v4.13 answers the player's "v4.12 sucks"
+with another model's review of the v4.12 logs (section "v4.13.0"). Nothing here was tested in the game: CI only compiles and checks the package. Every
 behavior claim comes from the player's full logs.
 
 ## What the player has been reporting
@@ -111,7 +111,57 @@ TOO LATE 53 (43 wave), UNASSISTED 34 (16 ship), OUT OF TIME 10.
    resumed search now gets its own 4 ms `simDeadline` (it had none).
 7. Full log: spam-judged wave inputs set `lastBase` (they showed "not judged" → UNASSISTED).
 
-## Suspects for "v4.12 sucks" (most likely first)
+## v4.13.0 (another model's review of the v4.12 logs, Dec 14)
+
+Logs: Fiberglass 10-57-42, Verdant Landscape 10-54-15, Shardscapes 10-50-50, Cosmic Cyclone
+10-47-31 (v4.12) and 10-42-57 (v4.11). The review's 9 items, and what was done:
+
+1. **Rescue auto clicks killed runs** (checked: AUTO click lines Fiberglass 23, Verdant 29,
+   Cosmic 6, Shardscapes 6; 0 in v4.11). Fiberglass 45% UFO: 8 auto flaps "doing nothing dies in
+   22-23t", the player's own flap 7-24t later ignored, death. Verdant 7.4% / 9.2% / 26% / 50.6%:
+   the same with cube mini, ball, UFO, cube. Fixed in `tryAutoClick` / `intercept`:
+   - not UFO or swing (every press is its own flap there);
+   - only when doing nothing crashes within `RESCUE_MAX_IDLE` = 16 ticks (it was 24);
+   - your press counts as its copy only within `RESCUE_COPY` = 6 ticks (robot: also while still
+     airborne). The copy cancels the auto click's planned release while it's still held, so it
+     stays held while you hold (v4.12's auto release let go under your held key, so a held jump
+     into a landing never jumped again). A later press is your own click, decided as usual;
+   - `autoWatch`: a death before the auto click's forecast safe end, with no press since but
+     its copy, marks the spot in `autoUntrusted` (auto clicks only, saves unaffected);
+   - the log header no longer shows the stale "auto-click false".
+2. **Searches that went on (no-hitch) without a save** (checked: resumed saves came on the first
+   extra tick in 11 of 12; the no-saves ran 1-4 extra ticks and then the click went through late,
+   and their deaths were logged "FORECAST WRONG (after a save)"). `MAX_RESUMES` 4 → 1; it only
+   goes on while the crash is more than 2 ticks past where it stopped and at least 6 ticks away;
+   one that finds nothing logs "search went on Nt and found no save" and is judged as a crash
+   kind (OUT OF TIME / TOO LATE / NO TIMING WORKED), never as a save.
+3. **Save watch off by one** (Shardscapes: died t126 after "fine until t125"; also 77 vs t74,
+   31 vs t27). The watch now only blames a death at or before the forecast's safe end (the 6
+   settle ticks were added on top; a landing's safe end already includes them).
+4. **Dual diagnostics mixed P1 / P2** ("hitbox ghost 10x10 vs you 30x30, dy 148.5"). The
+   ghost-death capture records which ghost died (`killerGhost2`) and the "ghost killed" lines
+   measure from that player, marked "(P2)". The forecast check (`logCheckStep`) still follows
+   player 1 only.
+5-7. **Drift after ship teleport / size / gravity portals, robot releases, wave portals.** Not
+   reproducible from the logs alone. Two changes: `copyState` now copies 33 more physics fields
+   the ghost kept stale from its previous forecast (`m_hasStartedFalling`, `m_statePreJump`,
+   `m_decreaseBoostSlide`, `m_touchingGround`, `m_gameModeChangedTime`, `m_landedSinceFlip`,
+   `m_reverseCooldown`, ...; each only if the bindings have it, via `requires`), and a
+   "forecast was off" check line now ends with "there: you y vy mode / forecast y vy mode",
+   plus "(mode/size/gravity differ)" when they do (`LogCheck::notes`, recorded per tick
+   alongside the path). The next logs should say which of these it is.
+8. **Contradictory lines** ("crash in 0t | forecast: fine whole look-ahead (t0)"). A run that
+   stopped before its look-ahead (a search's shorter target, out of time) was reported as safe
+   reason 0; it's now -3, printed "alive at tN, not followed further". A base run that ran out
+   of time says "alive at Nt, out of time before the end", not "crash in Nt". Also fixed: the
+   held-back kind read `logPending` after it was moved.
+9. **Performance.** Only the robot hold branching was changed (at most the 4 holds nearest the
+   player's usual hold; Shardscapes spent 1,200-1,600 forecast ticks per click there). Hit
+   checks (70-85% of slow clicks) are GD's own collision checks in each forecast tick, and the
+   moved-object injection is what keeps forecasts right with moving objects; cutting either
+   would trade accuracy for time, so they were left alone.
+
+## Suspects for "v4.12 sucks" (most likely first, written before the v4.12 logs)
 
 These are behaviors the player had **never experienced** before 4.12:
 
