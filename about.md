@@ -1,3 +1,8 @@
+# v4.9.1
+
+- **No mod icon on your screens**: the button on the main menu and on the level page is gone, and the pause menu icon is off unless you turn it on (Tools > Pause icon). The menu key (7 by default) opens and closes the menu on any screen.
+- **New menu look**: a dark panel with a colored header and frame, the version and a big ON / OFF pill for assistance at the top, switches as rows with a colored side bar and an ON / OFF pill, blue page buttons, and timing presets as chips (the active one green).
+
 # v4.9.0
 
 The full log, rebuilt around what's needed to improve the buffer: telling apart *why* each death happened.

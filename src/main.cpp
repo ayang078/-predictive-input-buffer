@@ -27,7 +27,6 @@
 #include <Geode/modify/HardStreak.hpp>
 #include <Geode/modify/LevelEditorLayer.hpp>
 #include <Geode/modify/MenuLayer.hpp>
-#include <Geode/modify/LevelInfoLayer.hpp>
 #include <Geode/ui/TextInput.hpp>
 #include <Geode/modify/PlayLayer.hpp>
 #include <Geode/modify/PauseLayer.hpp>
@@ -12639,8 +12638,8 @@ namespace {
 class BufferMenu : public geode::Popup {
     enum class Page { Buffer, Timing, Tools, Playback };
     static inline BufferMenu* s_open = nullptr;
-    static constexpr float Width = 300.f, Height = 300.f;
-    static constexpr float Top = Height - 238.f;  // v4.2: taller window, pages keep their layout from the top
+    static constexpr float Width = 300.f, Height = 310.f;
+    static constexpr float Top = Height - 246.f;  // v4.2: pages keep their layout from the top (v4.9.1: room for the header)
     static constexpr std::array TimingLabels { "0.5f", "1f", "2f", "4f", "6f", "8f", "10f", "12f", "Off" };
 
     static constexpr int64_t timingTicks(size_t i) {
@@ -12652,6 +12651,70 @@ class BufferMenu : public geode::Popup {
     std::array<CCLabelBMFont*, 6> m_states{};
     std::array<CCLabelBMFont*, TimingLabels.size()> m_presets{};
     CCLabelBMFont* m_delayStatus = nullptr;
+    // v4.9.1 look: the ON / OFF pills and side bars of the switches, the timing chips, the header pill
+    std::array<CCNode*, 6> m_pills{};
+    std::array<CCNode*, 6> m_bars{};
+    std::array<CCNode*, TimingLabels.size()> m_chips{};
+    CCNode* m_headPill = nullptr;
+    CCLabelBMFont* m_headPillText = nullptr;
+
+    static inline ccColor3B const ColorOn { 72, 190, 110 };
+    static inline ccColor3B const ColorOff { 82, 86, 104 };
+    static inline ccColor3B const ColorRow { 36, 40, 66 };
+    static inline ccColor3B const ColorPlain { 50, 56, 94 };
+    static inline ccColor3B const ColorNav { 88, 101, 242 };
+    static inline ccColor3B const ColorMuted { 165, 170, 200 };
+
+    // a rounded panel in any color (scaled so small ones keep round corners)
+    static CCNode* rounded(CCSize size, ccColor3B color, GLubyte opacity = 255) {
+        auto* sprite = CCScale9Sprite::create("square02b_001.png");
+        if (!sprite) {
+            sprite = CCScale9Sprite::create("GJ_square07.png");
+        }
+        if (!sprite) {
+            return nullptr;
+        }
+        float scale = std::min(1.f, size.height / 60.f);
+        sprite->setContentSize({ size.width / scale, size.height / scale });
+        sprite->setScale(scale);
+        sprite->setColor(color);
+        sprite->setOpacity(opacity);
+        auto* holder = CCNode::create();
+        holder->setContentSize(size);
+        holder->setAnchorPoint({ 0.5f, 0.5f });
+        sprite->setPosition({ size.width / 2.f, size.height / 2.f });
+        holder->addChild(sprite);
+        holder->setTag(1);
+        return holder;
+    }
+
+    static void tint(CCNode* panel, ccColor3B color) {
+        if (!panel) return;
+        if (auto* children = panel->getChildren(); children && children->count() > 0) {
+            if (auto* sprite = typeinfo_cast<CCScale9Sprite*>(children->objectAtIndex(0))) {
+                sprite->setColor(color);
+            }
+        }
+    }
+
+    void header(std::string const& title, std::string const& sub, bool statusPill) {
+        auto* name = CCLabelBMFont::create(title.c_str(), "goldFont.fnt");
+        name->limitLabelWidth(statusPill ? 190.f : 230.f, 0.72f, 0.2f);
+        name->setAnchorPoint({ 0.f, 0.5f });
+        name->setPosition({ 44.f, Height - 20.f });
+        m_pageNode->addChild(name);
+        auto* line = text(m_pageNode, sub, { 44.f, Height - 39.f }, 0.3f, statusPill ? 180.f : 225.f, { 0.f, 0.5f });
+        line->setColor(ColorMuted);
+        m_headPill = nullptr;
+        m_headPillText = nullptr;
+        if (statusPill) {
+            if ((m_headPill = rounded({ 52.f, 22.f }, ColorOff))) {
+                m_headPill->setPosition({ Width - 42.f, Height - 28.f });
+                m_pageNode->addChild(m_headPill);
+                m_headPillText = text(m_headPill, "OFF", { 26.f, 11.f }, 0.42f, 44.f, { 0.5f, 0.5f });
+            }
+        }
+    }
 
     CCLabelBMFont* text(CCNode* parent, std::string const& value, CCPoint at,
                         float scale, float maxWidth, CCPoint anchor) {
@@ -12663,17 +12726,40 @@ class BufferMenu : public geode::Popup {
         return label;
     }
 
+    // v4.9.1: switches are dark rows with a colored side bar and an ON / OFF pill; page buttons
+    // are blue; the rest are plain
+    enum class Look { Plain, Nav, Chip };
+
     template <class Callback>
-    CCLabelBMFont* button(char const* title, CCPoint at, float width, Callback callback, int stateIndex = -1) {
+    CCLabelBMFont* button(char const* title, CCPoint at, float width, Callback callback, int stateIndex = -1, Look look = Look::Plain) {
         constexpr float h = 29.f;
-        auto* face = CCScale9Sprite::create("GJ_square07.png");
-        face->setContentSize({ width, h });
-        face->setOpacity(180);
+        bool nav = look == Look::Nav || (look == Look::Plain && (std::string_view(title) == "Back" || std::string_view(title) == "Timing" ||
+                                                                 std::string_view(title) == "Tools" || std::string_view(title) == "Playback"));
+        ccColor3B color = stateIndex >= 0 ? ColorRow : nav ? ColorNav : ColorPlain;
+        CCNode* face = rounded({ width, h }, color);
+        if (!face) {
+            auto* fallback = CCScale9Sprite::create("GJ_square07.png");
+            fallback->setContentSize({ width, h });
+            fallback->setOpacity(180);
+            face = fallback;
+        }
         CCLabelBMFont* label;
         if (stateIndex >= 0) {
-            label = text(face, title, { 12.f, h / 2.f }, 0.46f, width - 70.f, { 0.f, 0.5f });
-            m_states[stateIndex] = text(face, "OFF", { width - 12.f, h / 2.f },
-                                        0.43f, 45.f, { 1.f, 0.5f });
+            if (auto* bar = rounded({ 4.f, h - 10.f }, ColorOff)) {
+                bar->setPosition({ 8.f, h / 2.f });
+                face->addChild(bar);
+                m_bars[stateIndex] = bar;
+            }
+            label = text(face, title, { 17.f, h / 2.f }, 0.44f, width - 80.f, { 0.f, 0.5f });
+            if (auto* pill = rounded({ 46.f, 19.f }, ColorOff)) {
+                pill->setPosition({ width - 30.f, h / 2.f });
+                face->addChild(pill);
+                m_pills[stateIndex] = pill;
+                m_states[stateIndex] = text(pill, "OFF", { 23.f, 9.5f }, 0.38f, 40.f, { 0.5f, 0.5f });
+            }
+            else {
+                m_states[stateIndex] = text(face, "OFF", { width - 12.f, h / 2.f }, 0.43f, 45.f, { 1.f, 0.5f });
+            }
         }
         else {
             label = text(face, title, { width / 2.f, h / 2.f }, 0.44f, width - 12.f, { 0.5f, 0.5f });
@@ -12688,6 +12774,9 @@ class BufferMenu : public geode::Popup {
         m_page = page;
         m_states.fill(nullptr);
         m_presets.fill(nullptr);
+        m_pills.fill(nullptr);
+        m_bars.fill(nullptr);
+        m_chips.fill(nullptr);
         m_delayStatus = nullptr;
         if (m_pageNode) m_pageNode->removeFromParent();
         m_pageNode = CCNode::create();
@@ -12697,8 +12786,9 @@ class BufferMenu : public geode::Popup {
         m_pageNode->addChild(m_controls);
 
         constexpr float left = 83.f, right = Width - left, half = 127.f, full = 261.f;
+        std::string version = Mod::get()->getVersion().toVString();
         if (page == Page::Buffer) {
-            setTitle("Click Before Frames");
+            header("Click Before Frames", version + "  |  menu key opens and closes this anywhere", true);
             button("Assistance", { Width / 2, 179 + Top }, full, [] { toggleAssistance(); }, 0);
             struct Option { char const* label; char const* key; };
             static constexpr Option options[] = {
@@ -12720,7 +12810,7 @@ class BufferMenu : public geode::Popup {
             return;
         }
         if (page == Page::Timing) {
-            setTitle("Timing");
+            header("Timing", "How long a click can be held back", false);
             m_delayStatus = text(m_pageNode, "Active delay", { Width / 2, 188 + Top }, 0.53f, full, { 0.5f, 0.5f });
             text(m_pageNode, "1f = 4 physics ticks. Wave caps at 4f.", { Width / 2, 166 + Top }, 0.38f, full, { 0.5f, 0.5f });
             for (size_t i = 0; i < m_presets.size(); ++i) {
@@ -12731,7 +12821,10 @@ class BufferMenu : public geode::Popup {
                     if (cbfprofile::delayTicks() == ticks) return;
                     buf.stage = ticks == 0 ? STAGE_COUNT - 1 : static_cast<int>(i);
                     cycleStage(0);
-                });
+                }, -1, Look::Chip);
+                if (m_presets[i]) {
+                    m_chips[i] = m_presets[i]->getParent();  // the chip's face
+                }
             }
             button("Back", { left, 30 }, half, [this] { render(Page::Buffer); });
             button("Fine ticks & keys", { right, 30 }, half, [] { geode::openSettingsPopup(Mod::get()); });
@@ -12742,7 +12835,7 @@ class BufferMenu : public geode::Popup {
 
         auto* layer = GameManager::get()->m_playLayer;
         if (page == Page::Tools) {
-            setTitle("Tools");
+            header("Tools", "Logs, statistics, the guide macro", false);
             button("Copy log", { left, 170 + Top }, half, [] { exportConsole(); });
             button("Statistics", { right, 170 + Top }, half, [] {
                 FLAlertLayer::create("Statistics", statsText(), "OK")->show();
@@ -12758,10 +12851,10 @@ class BufferMenu : public geode::Popup {
                     FLAlertLayer::create("Run check", "Restart from the beginning to check your recorded run. See Statistics for the result.", "OK")->show();
                 });
             }
-            button(Mod::get()->getSavedValue<bool>("pause-button", true) ? "Pause icon: On" : "Pause icon: Off",
+            button(Mod::get()->getSavedValue<bool>("pause-button", false) ? "Pause icon: On" : "Pause icon: Off",
                    { left, 80 + Top }, half, [this] {
                 auto* mod = Mod::get();
-                mod->setSavedValue("pause-button", !mod->getSavedValue<bool>("pause-button", true));
+                mod->setSavedValue("pause-button", !mod->getSavedValue<bool>("pause-button", false));
                 render(Page::Tools);
             });
             button("Playback", { right, 80 + Top }, half, [this] {
@@ -12779,7 +12872,7 @@ class BufferMenu : public geode::Popup {
             text(m_pageNode, "Macro guide: " + guideStatus(), { Width / 2, 66 }, 0.36f, full, { 0.5f, 0.5f });
         }
         else {
-            setTitle("Playback");
+            header("Playback", "Autoplay with your own macros", false);
             if (!account::isLinked()) {
                 if (account::linking) {
                     text(m_pageNode, "Waiting for Discord...", { Width / 2, 174 + Top }, 0.47f, full, { 0.5f, 0.5f });
@@ -12839,6 +12932,23 @@ class BufferMenu : public geode::Popup {
 
     bool init() {
         if (!Popup::init(Width, Height, "GJ_square01.png")) return false;
+        // v4.9.1 look: a dark panel with a colored header band and a thin colored frame
+        if (auto* bg = rounded({ Width, Height }, { 18, 20, 34 }, 250)) {
+            if (m_bgSprite) m_bgSprite->setVisible(false);
+            bg->setPosition({ Width / 2.f, Height / 2.f });
+            m_mainLayer->addChild(bg, -3);
+            if (auto* band = rounded({ Width - 14.f, 44.f }, { 84, 70, 188 }, 120)) {
+                band->setPosition({ Width / 2.f, Height - 29.f });
+                m_mainLayer->addChild(band, -2);
+            }
+            if (auto* frame = CCScale9Sprite::create("GJ_square07.png")) {
+                frame->setContentSize({ Width, Height });
+                frame->setColor({ 120, 132, 255 });
+                frame->setOpacity(150);
+                frame->setPosition({ Width / 2.f, Height / 2.f });
+                m_mainLayer->addChild(frame, -1);
+            }
+        }
         s_open = this;
         render(Page::Buffer);
         scheduleUpdate();
@@ -12857,8 +12967,9 @@ public:
             for (size_t i = 0; i < s_open->m_presets.size(); ++i) {
                 auto ticks = timingTicks(i);
                 if (auto* preset = s_open->m_presets[i]) {
-                    preset->setColor(ticks == delay ? ccColor3B{ 157, 231, 161 } : ccColor3B{ 255, 255, 255 });
+                    preset->setColor(ccColor3B{ 255, 255, 255 });
                 }
+                tint(s_open->m_chips[i], ticks == delay ? ColorOn : ColorPlain);
             }
             if (auto* status = s_open->m_delayStatus) {
                 auto value = delay == 0 ? std::string("Assistance off") :
@@ -12873,8 +12984,15 @@ public:
         for (int i = 0; i < 6; ++i) {
             if (auto* state = s_open->m_states[i]) {
                 state->setString(values[i] ? "ON" : "OFF");
-                state->setColor(values[i] ? ccColor3B{ 157, 231, 161 } : ccColor3B{ 205, 205, 205 });
+                state->setColor(s_open->m_pills[i] ? ccColor3B{ 255, 255, 255 }
+                                : values[i] ? ccColor3B{ 157, 231, 161 } : ccColor3B{ 205, 205, 205 });
             }
+            tint(s_open->m_pills[i], values[i] ? ColorOn : ColorOff);
+            tint(s_open->m_bars[i], values[i] ? ColorOn : ColorOff);
+        }
+        if (s_open->m_headPillText) {
+            s_open->m_headPillText->setString(values[0] ? "ON" : "OFF");
+            tint(s_open->m_headPill, values[0] ? ColorOn : ccColor3B{ 200, 70, 80 });
         }
     }
 
@@ -12915,7 +13033,7 @@ static void addPauseButton(CCNode* pause) {
         return;
     }
     // v3.0: can be switched off in the menu's Settings (the menu key still opens it)
-    if (!Mod::get()->getSavedValue<bool>("pause-button", true)) {
+    if (!Mod::get()->getSavedValue<bool>("pause-button", false)) {  // v4.9.1: off unless turned on in Tools
         return;
     }
     // test 91: the CBF icon (was a heart on a purple circle)
@@ -14232,18 +14350,7 @@ class $modify(BufMenuLayer, MenuLayer) {
         if (!MenuLayer::init()) {
             return false;
         }
-        CBF_STEP("main menu: heart button");
-        auto* sprite = cbfIcon(46.f);  // test 91: the CBF icon (was a heart)
-        if (!sprite) {
-            geode::log::error("cbf-icon.png missing, no menu button");
-            return true;
-        }
-        auto* item = CCMenuItemSpriteExtra::create(sprite, this, menu_selector(BufMenuLayer::onBufferMenu));
-        item->setID("click-before-frames-button"_spr);
-        if (auto* bottom = this->getChildByID("bottom-menu")) {
-            bottom->addChild(item);
-            bottom->updateLayout();
-        }
+        // v4.9.1: no menu button on the main menu any more (the menu key opens the menu anywhere)
         CBF_STEP("main menu: update check");
         checkForUpdate();
         CBF_STEP("main menu: done");
@@ -14253,28 +14360,6 @@ class $modify(BufMenuLayer, MenuLayer) {
         return true;
     }
 
-    void onBufferMenu(CCObject*) {
-        BufferMenu::open();
-    }
-};
-
-// v4.8: the level page has the menu button too, so settings can be changed before you play
-// (the menu key, 7 by default, opens it anywhere)
-class $modify(BufLevelInfoLayer, LevelInfoLayer) {
-    bool init(GJGameLevel* level, bool challenge) {
-        if (!LevelInfoLayer::init(level, challenge)) {
-            return false;
-        }
-        if (auto* sprite = cbfIcon(36.f)) {
-            auto* item = CCMenuItemExt::createSpriteExtra(sprite, [](CCMenuItemSpriteExtra*) { BufferMenu::open(); });
-            item->setID("click-before-frames-button"_spr);
-            if (auto* side = this->getChildByID("left-side-menu")) {
-                side->addChild(item);
-                side->updateLayout();
-            }
-        }
-        return true;
-    }
 };
 
 // v2.57 custom TPS: above 240 the level is stepped in 1/tps pieces. update() runs once per
