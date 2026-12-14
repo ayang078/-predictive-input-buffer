@@ -3730,6 +3730,22 @@ namespace {
         buf.switchTick = -1;
         buf.turnTick = -1;
         buf.simulating = true;
+        // v4.10 safety net: whatever way this function is left, everything it moved in the real
+        // level goes back. Today its one early return comes before anything is touched, and the
+        // 4 ms time limit ends the loop and falls through to the normal restore below; this guard
+        // only acts if a future change adds another way out.
+        struct RestoreGuard {
+            bool armed = true;
+            ~RestoreGuard() {
+                if (!armed) return;
+                restoreScripted();
+                if (!movers.empty()) {
+                    placeMovers(0);
+                }
+                restoreObjects();
+                buf.simulating = false;
+            }
+        } restoreGuard;
         markLevelNodes(layer);
         buf.ghostDied = false;
         buf.ghostHitPortal = false;
@@ -4133,6 +4149,7 @@ namespace {
         }
         buf.lastRunSwitched = buf.ghostSwitched;
         buf.simulating = false;
+        restoreGuard.armed = false;  // restored above
         return safe ? horizon : survived;
     }
 
