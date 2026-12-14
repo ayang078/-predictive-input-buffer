@@ -655,6 +655,12 @@ namespace {
         int lastNo = 0;       // its input number
         int checkNo = 0;      // the input the running forecast check belongs to
         int checks = 0, checksOff = 0;
+        // v4.10: the input the cause is judged from (an unjudged cube release doesn't move it)
+        int lastMatterClock = -1;
+        int lastHorizonT = 0;  // its forecast's look-ahead, counted from your click
+        // v4.10: how far off each checked forecast got at most: <=2, <=4, <=8, >8 units
+        // ([0] cube-like modes, [1] wave / ship)
+        int errHist[2][4] = {};
         std::map<std::string, int> causes;
         std::map<std::string, std::map<int, int>> causePct;
     } fullLog;
@@ -672,8 +678,9 @@ namespace {
         int offAt = -1;     // first tick it was more than 8 units off (-1 = never)
         int compared = 0;
         int safeWhy = -1;   // as buf.runSafeWhy
-        int safeAt = 0;     // ticks after your click
+        int safeAt = 0;     // ticks after your click (with a crash: the tick it crashes)
         bool recorded = false;
+        bool steered = false;  // v4.10: wave / ship (the forecast assumes no next input)
     } logCheck, logPending;  // the running check, and the one this click just recorded
 
     void logCheckStep(PlayerObject* real) {
@@ -1310,6 +1317,14 @@ namespace {
             }
             fullWrite(fmt::format("forecast checks: {} inputs compared with what really happened, {} were more than 8 units off",
                 fullLog.checks, fullLog.checksOff));
+            // v4.10: how close they were (whether a tighter trust check than 8 units would hold up)
+            for (int m = 0; m < 2; ++m) {
+                auto const& h = fullLog.errHist[m];
+                if (h[0] + h[1] + h[2] + h[3] > 0) {
+                    fullWrite(fmt::format("  largest error per check, {}: up to 2 units {}, 2-4 {}, 4-8 {}, over 8 {}",
+                        m ? "wave / ship" : "other modes", h[0], h[1], h[2], h[3]));
+                }
+            }
         }
         fullLog.out.flush();
         fullLog.out.close();
@@ -1357,6 +1372,8 @@ namespace {
         fullLog.causes.clear();
         fullLog.causePct.clear();
         fullLog.checks = fullLog.checksOff = 0;
+        std::fill(&fullLog.errHist[0][0], &fullLog.errHist[0][0] + 8, 0);
+        fullLog.lastMatterClock = -1;
         fullLog.lastKind = fullLog.lastNo = fullLog.checkNo = 0;
         fullLog.attemptInputs = fullLog.attemptHeld = 0;
         fullLog.lastInputClock = -1;
@@ -1402,6 +1419,10 @@ namespace {
     void fullCheckFinish(bool silent) {
         if (logCheck.recorded && fullLog.checkNo > 0) {
             ++fullLog.checks;
+            if (logCheck.compared > 0) {
+                float e = logCheck.maxErr;
+                ++fullLog.errHist[logCheck.steered ? 1 : 0][e <= 2.f ? 0 : e <= 4.f ? 1 : e <= 8.f ? 2 : 3];
+            }
             if (logCheck.offAt >= 0) {
                 ++fullLog.checksOff;
                 if (!silent) {
@@ -1454,7 +1475,7 @@ namespace {
                 asIs += fmt::format(" | forecast: fine {} (t{})", whyName[logPending.safeWhy], logPending.safeAt);
             }
             else {
-                asIs += " | forecast: crashes";
+                asIs += fmt::format(" | forecast: crashes at t{} without another input", logPending.safeAt);
             }
         }
         std::string cost = checked ? fmt::format(" | {:.2f} ms, {} forecasts, {} ticks", ms, buf.simRuns, buf.simTicks) : std::string();
@@ -1474,7 +1495,10 @@ namespace {
 
         // v4.9: an input that changes anything (a press, or one the buffer judged) ends the last
         // one's forecast check and starts its own; an unjudged release (a cube letting go) doesn't
-        bool matters = down || judged || logPending.recorded;
+        // v4.10: a wave / ship / robot release always changes the path (a release that only followed
+        // its held press used to leave the press's held-button forecast running: "38 units off")
+        bool holdMode = p->m_isDart || p->m_isShip || p->m_isRobot;
+        bool matters = down || judged || logPending.recorded || holdMode;
         if (matters) {
             fullCheckFinish(false);
             if (logPending.recorded) {
@@ -1483,10 +1507,12 @@ namespace {
                 fullLog.checkNo = fullLog.inputs;
             }
             fullLog.lastNo = fullLog.inputs;
-            fullLog.lastKind = !checked ? 1 : held ? 4 : !judged ? 1 : buf.lastBase >= buf.lastHorizon ? 2 : 3;
+            fullLog.lastKind = !checked ? 1 : held && (judged || logPending.recorded) ? 4 : !judged ? 1 : buf.lastBase >= buf.lastHorizon ? 2 : 3;
             fullLog.lastCrash = judged && buf.lastBase < buf.lastHorizon ? std::max(0, buf.lastBase) : -1;
             fullLog.lastCut = buf.searchCut || buf.simAborted;
             fullLog.lastNeedBy = checked ? buf.lastNeedBy : -1;  // counted from your click
+            fullLog.lastMatterClock = logClock;
+            fullLog.lastHorizonT = checked && judged ? buf.lastHorizon + (held ? shift : 0) : 0;
         }
         fullLog.lastInputClock = logClock;
         fullLog.lastInput = fmt::format("{} {}", down ? "press" : "release", what);
@@ -1501,7 +1527,7 @@ namespace {
         }
         if (k == 1) {
             *kindOut = 1;
-            return "UNASSISTED: the input wasn't judged (assistance off, or a mode it leaves alone)";
+            return "UNASSISTED: the input wasn't judged (assistance off, a mode it leaves alone, or a release that only followed its press)";
         }
         if (k == 3) {
             if (fullLog.lastCut) {
@@ -1529,12 +1555,28 @@ namespace {
             return fmt::format("NEXT INPUT LATE{}: the forecast {} at t{} and your next input was needed after that", after,
                 whyName[logCheck.safeWhy], logCheck.safeAt);
         }
+        // v4.10: the forecast only vouches for its look-ahead; a death well after it, with no input
+        // since, is a later obstacle you didn't click for (these were "FORECAST WRONG ... 119t after")
+        int lookAhead = checkedRun && logCheck.safeWhy == 0 ? logCheck.safeAt : fullLog.lastHorizonT;
+        if (lookAhead > 0 && gap > lookAhead + st(4)) {
+            *kindOut = 5;
+            return fmt::format("NEXT INPUT LATE{}: the forecast looks {}t ahead and you died {}t after the click with no input since",
+                after, lookAhead, gap);
+        }
+        // v4.10: a wave / ship / ufo forecast assumes you turn again; without that it crashes at
+        // safeAt. A death there or after it is your next input coming too late, not a wrong forecast.
+        if (checkedRun && logCheck.safeWhy < 0 && gap + st(1) >= logCheck.safeAt) {
+            *kindOut = 5;
+            return fmt::format("NEXT INPUT LATE{}: without another input its forecast crashes at t{}, and you died at t{}", after,
+                logCheck.safeAt, gap);
+        }
         *kindOut = 6;
         if (checkedRun && logCheck.offAt >= 0) {
             return fmt::format("FORECAST WRONG{}: {}", after, check);
         }
         if (checkedRun && logCheck.safeWhy < 0) {
-            return fmt::format("FORECAST WRONG{}: its own forecast crashed too, but it was used anyway", after);
+            return fmt::format("FORECAST WRONG{}: you died at t{}, before the t{} crash its forecast had (and it matched within {:.1f} units)",
+                after, gap, logCheck.safeAt, logCheck.maxErr);
         }
         return fmt::format("FORECAST WRONG{}: it said you'd be fine{}, you died {}t after the click", after,
             checkedRun ? fmt::format(" until t{}", logCheck.safeAt) : std::string(), gap);
@@ -1552,9 +1594,15 @@ namespace {
                                 : std::string("no object (crushed / out of bounds)");
         int gap = fullLog.lastInputClock >= 0 ? logClock - fullLog.lastInputClock : -1;
         std::string last = gap >= 0 ? fmt::format("last input {}t before: {}", gap, fullLog.lastInput) : std::string("no input yet");
+        // v4.10: the cause is judged from the last input that changed anything (input #N); an
+        // unjudged cube release after it doesn't restart the count
+        int gapM = fullLog.lastMatterClock >= 0 ? logClock - fullLog.lastMatterClock : gap;
+        if (gapM != gap && gapM >= 0 && fullLog.lastNo > 0) {
+            last += fmt::format(" (judged from input #{}, {}t before)", fullLog.lastNo, gapM);
+        }
         std::string check = checkText();
         int kind = 0;
-        std::string cause = deathCause(gap >= 0 ? gap : 0, check, &kind);
+        std::string cause = deathCause(gapM >= 0 ? gapM : 0, check, &kind);
         fullCheckFinish(true);
         std::string key = cause.substr(0, cause.find_first_of(":("));
         while (!key.empty() && key.back() == ' ') {
@@ -1583,6 +1631,7 @@ namespace {
         }
         fullLog.attemptInputs = fullLog.attemptHeld = 0;
         fullLog.lastInputClock = -1;
+        fullLog.lastMatterClock = -1;
         fullLog.lastKind = 0;
         logCheck = {};
         fullLog.checkNo = 0;
@@ -4448,6 +4497,7 @@ namespace {
         }
         logPending.safeWhy = buf.runSafeWhy;
         logPending.safeAt = buf.runSafeAt;
+        logPending.steered = p1->m_isDart || p1->m_isShip || (dual && p2 && (p2->m_isDart || p2->m_isShip));
         logPending.index = buf.firstStep < 1.f ? 0 : -1;
         logPending.recorded = true;
         logPending.active = !logPending.path.empty();
@@ -6112,7 +6162,7 @@ namespace {
             auto* first = buf.killerObj;
             int firstId = buf.killerId;
             buf.graceObj = first;
-            buf.graceUntil = st(6);
+            buf.graceUntil = st(3);  // v4.10: was 6
             buf.captureKiller = true;
             buf.killerSeen = false;
             buf.killerObj = nullptr;
@@ -6120,9 +6170,11 @@ namespace {
             int again = runBase();
             buf.captureKiller = false;
             buf.trackMovers = false;
-            if (again > base && !buf.simAborted) {
+            // v4.10: only when the path clearly goes on past the ignored ticks. "1t -> 2t" and
+            // "0t -> 6t" (crashing right as the window ended) were the object really in the way.
+            if (again > buf.graceUntil + st(6) && !buf.simAborted) {
                 say("forecast: obj {} hit the ghost on its first tick while you're fine: left out for {}t ({}t -> {}t)", firstId,
-                    st(6), base, again);
+                    buf.graceUntil, base, again);
                 base = again;
                 baseHold = robotUsedHold;
                 baseSwitched = buf.lastRunSwitched;
@@ -6130,6 +6182,10 @@ namespace {
             }
             else {
                 buf.graceObj = nullptr;
+                if (!buf.simAborted) {
+                    say("forecast: obj {} hit the ghost on its first tick; leaving it out for {}t only got to {}t, so the crash stands",
+                        firstId, st(3), again);
+                }
             }
         }
 
