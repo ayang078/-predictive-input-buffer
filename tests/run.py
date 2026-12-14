@@ -7,7 +7,22 @@ import subprocess
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
-source = (root / "src/main.cpp").read_text(encoding="utf-8")
+
+
+def assembled():
+    """src/main.cpp with its src/parts/*.inc pieces put back in place (v4.10 split; each part
+    starts with a 3-line header that isn't part of the code)."""
+    out = []
+    for line in (root / "src/main.cpp").read_text(encoding="utf-8").splitlines(keepends=True):
+        m = re.match(r'#include "parts/(\w+)\.inc"\n', line)
+        if m:
+            out += (root / "src/parts" / f"{m.group(1)}.inc").read_text(encoding="utf-8").splitlines(keepends=True)[3:]
+        else:
+            out.append(line)
+    return "".join(out)
+
+
+source = assembled()
 compiler = os.getenv("CXX", "g++")
 
 

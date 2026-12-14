@@ -35,7 +35,8 @@ frame). `st(n)` converts a 240-TPS tick count to the current physics rate.
 
 | Path | What it is |
 |---|---|
-| `src/main.cpp` | Nearly the whole mod (~15,000 lines). One file, mostly free functions in an anonymous namespace plus Geode `$modify` hooks. **Order of declarations matters** (free functions): a helper must be defined or forward-declared before its first use. |
+| `src/main.cpp` | The includes, the setting helpers that the tests extract, and the list of parts in order. Since v4.10 the code lives in `src/parts/*.inc`: one translation unit split into files, included at fixed spots (mostly inside one anonymous namespace, then the menu and the Geode `$modify` hooks). **Order matters**: a helper must be defined or forward-declared before its first use, so new code goes in the part where it's used or an earlier one. Putting the parts back in place gives the old single file byte for byte (`tests/run.py` does that). |
+| `src/parts/` | `state` (constants, the `Buf` struct, panel, `say`/`fullWrite`), `ghost_portals`, `settings`, `full_log`, `ghost_player`, `movers`, `move_triggers`, `trust_memory`, `ghost_sim` (`simulate()`), `search` (time limit, scorers, delay searches), `session`, `decision` (`intercept()`), `online`, `macros`, `macro_guide`, `online_macros`, `brain`, `route`, `beam`, `pathfinder`, `autoplay`, `rescue_tick` (Rescue, Wave wall rescue, `deliverPending()`), `menu`, `hooks_level`, `hooks_player`, `keybinds`, `hooks_base_layer`. |
 | `src/wide.inc` | The "Wide early-click window" (holding very early clicks, in milliseconds), included into `main.cpp`. |
 | `src/assistance_indicator.hpp`, `src/edge_order.hpp` | Small helpers (the green "assistance off" dot, wave edge ordering). |
 | `mod.json` | Geode manifest: version, settings, keybinds. |
@@ -45,8 +46,6 @@ frame). `st(n)` converts a 240-TPS tick count to the current physics rate.
 | `resources/` | Icon (`cbf-icon.png`), fonts, sprites. |
 | `tests/` | Portable tests that don't need the game: `run.py` (runs all), `settings_test.cpp`, `guide_test.cpp` (macro guide timing), `landing_test.cpp`, `wave_policy_test.cpp`, `wide_harness.cpp`, and `verify_package.py` (checks a built `.geode`). |
 | `.github/workflows/v4.yml` | **The build used now**: on a push to branch `v4`, builds on Windows and pushes the result to the `ci-results` branch (`latest/status.txt`, `latest/build.log`, `latest/basu.input-buffer.geode`). |
-| `.github/workflows/build.yml`, `v6-port.yml`, `astral-converter.yml` | Older builds and the macro converter deploy. |
-| `web/` | Cloudflare Worker: online counter, Discord login, website, and an Astral macro converter (used by the old autoplay). Not part of the buffer logic. |
 | `Build-Windows.cmd`, `Verify-Windows-Package.ps1` | Optional local build/verify on Windows. |
 
 ## 4. How a click is decided (the core pipeline)

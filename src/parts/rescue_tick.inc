@@ -1,0 +1,352 @@
+// part: rescue_tick.inc - Per-tick work: Rescue (auto click), the Wave wall rescue, mover scouting, resumed searches, deliverPending().
+// Included by main.cpp at this exact spot; the parts are one file split for reading, so the
+// order they're included in matters (a function has to be declared before it's used).
+    void tryAutoRelease(PlayLayer* layer, PlayerObject* p1) {
+        if ((!buf.autoRelease && !buf.robotAutoRelease && !buf.dashAutoRelease) || buf.autoReleased || layer->m_isPlatformer) {
+            return;
+        }
+        if (!layer->m_isPracticeMode && !buf.autoNormalRuns) {
+            return;
+        }
+        if (!buf.queue.empty() || !buf.realInput || !buf.appliedInput || !buf.isPlayer1 || !buf.ghost1) {
+            return;
+        }
+        if (layer->m_level && layer->m_level->m_twoPlayerMode) {
+            return;
+        }
+        bool dual = layer->m_gameState.m_isDualMode && layer->m_player2;
+        auto* p2 = dual ? layer->m_player2 : nullptr;
+        bool dash = p1->m_isDashing || (p2 && p2->m_isDashing);
+        bool wave = !dash && (p1->m_isDart || (p2 && p2->m_isDart));
+        bool robot = !dash && !wave && (p1->m_isRobot || (p2 && p2->m_isRobot));
+        if (p1->m_isDead || !((dash && buf.dashAutoRelease) || (wave && buf.autoRelease) || (robot && buf.robotAutoRelease))) {
+            return;
+        }
+        bool mini = (p1->m_isDart && p1->m_vehicleSize < 1.f) || (p2 && p2->m_isDart && p2->m_vehicleSize < 1.f);
+
+        int window = st(std::clamp(buf.autoWindow, 2, 24));
+        buf.sawMover = false;
+        buf.skipPress = true;
+        buf.orbClick = buf.assumeOrbs;
+        SimEnd end;
+        int hold = simulate(layer, p1, p2, dual, 0, true, window, -1, window, &end);
+        buf.skipPress = false;
+        if (buf.simAborted || hold >= window || buf.ghostHitPortal) {
+            return;
+        }
+
+        // v2.12 robot: letting go ends the jump boost; judged like a cube jump (landing = safe).
+        int horizon = wave ? fullWaveHorizon(mini) : st(std::clamp(buf.groundHorizon, 48, 240));
+        if (dash && (p1->m_isDart || p1->m_isBird || p1->m_isSwing)) {
+            horizon = st(48);
+        }
+        buf.trackMovers = buf.avoidMovers;
+        int release = simulateOrbs(layer, p1, p2, dual, 0, false, horizon, -1, horizon, &end);
+        buf.trackMovers = false;
+        if (buf.simAborted || release < horizon) {
+            return;  // v3.6.x: letting go must survive the complete prediction
+        }
+        if (buf.avoidMovers && buf.sawMover) {
+            return;
+        }
+        buf.autoReleased = true;
+        buf.autoDash = dash;
+        sendButton(layer, false);
+        say("AUTO release{}: holding dies in {}t, letting go lives {}t", dash ? " (dash)" : (robot ? " (robot)" : ""), hold, release);
+    }
+
+    // v2.80 auto-click (off by default; practice mode only unless 'Auto-release in normal
+    // runs' is on, then the AUTO INPUTS ON tag shows): while you're not holding, check every
+    // step whether doing nothing crashes within the auto window. If it does and a click right
+    // now (with your usual hold) is fully safe, the mod clicks for you, lets go after that
+    // hold, and swallows your own click if it still comes. Cube, ball, UFO, robot, spider and
+    // swing; not wave / ship (constant control) or while dashing.
+    void tryAutoClick(PlayLayer* layer, PlayerObject* p1) {
+        buf.orbGoal = false;  // v4.4: only a click's own forecast stops at the next orb
+        if (!buf.autoClick || buf.autoReleased || buf.autoClicked || layer->m_isPlatformer) {
+            return;
+        }
+        if (!layer->m_isPracticeMode && !buf.autoNormalRuns) {
+            return;
+        }
+        if (!buf.queue.empty() || buf.realInput || buf.appliedInput || !buf.isPlayer1 || !buf.ghost1) {
+            return;
+        }
+        if (layer->m_level && layer->m_level->m_twoPlayerMode) {
+            return;
+        }
+        bool dual = layer->m_gameState.m_isDualMode && layer->m_player2;
+        auto* p2 = dual ? layer->m_player2 : nullptr;
+        auto skipMode = [](PlayerObject* p) { return p && (p->m_isDart || p->m_isShip || p->m_isDashing); };
+        if (p1->m_isDead || skipMode(p1) || skipMode(p2)) {
+            return;
+        }
+
+        // 1. cheap: does doing nothing crash soon? v4.3: up to 24 ticks ahead (it was 2-6, and a
+        // spike has to be jumped well before you reach it, so a late jump was never caught)
+        int window = st(24);
+        buf.sawMover = false;
+        buf.skipPress = true;
+        buf.orbClick = false;  // no clicks at all in the do-nothing run
+        buf.trackMovers = buf.observeMovers;
+        SimEnd end;
+        int idle = simulate(layer, p1, p2, dual, 0, true, window, -1, window, &end);
+        buf.trackMovers = false;
+        buf.skipPress = false;
+        buf.orbClick = buf.assumeOrbs;
+        if (buf.simAborted || idle >= window || buf.ghostHitPortal) {
+            return;
+        }
+
+        // 2. a click now, held as long as you usually hold, must be fully safe
+        bool flyer = isFlying(p1) || (p2 && isFlying(p2));
+        int horizon = st(flyer ? 48 : std::clamp(buf.groundHorizon, 48, 120));
+        int hold = std::max(1, p1->m_isRobot ? robotUsual(st(20)) : holdEstimate());
+        buf.trackMovers = buf.avoidMovers;
+        int press = simulateOrbs(layer, p1, p2, dual, 0, true, horizon, hold, horizon, &end);
+        buf.trackMovers = false;
+        if (buf.simAborted || press < horizon || (buf.avoidMovers && buf.sawMover)) {
+            return;
+        }
+        // 3. v4.3: only at the last moment: while a click at the next check (2 ticks on) still
+        // makes it too, your own click still has time to come
+        if (idle > st(2)) {
+            SimEnd later;
+            int next = simulateOrbs(layer, p1, p2, dual, st(2), true, horizon, hold, horizon, &later);
+            if (buf.simAborted || next >= horizon) {
+                return;
+            }
+        }
+        buf.autoClicked = true;
+        buf.autoClickTick = tickCount;
+        sendButton(layer, true);
+        queueInput(hold, false);
+        say("AUTO click: last moment to click (doing nothing dies in {}t), clicked for you (hold {}t)", idle, hold);
+    }
+
+    // v4.10 Wave wall rescue (strict, off by default). Unlike the old wave auto-release (removed in
+    // 3.7.8: it let go into open space), it only acts when ALL of these hold:
+    //  1. doing nothing hits something within 2 ticks (a wall you can't miss any more),
+    //  2. turning right now lives at least 16 ticks (or reaches a portal),
+    //  3. turning one tick later would no longer make it (so your own turn had every chance).
+    // Every turn it makes goes to the full log with the object it dodged.
+    void tryWaveRescue(PlayLayer* layer, PlayerObject* p1) {
+        buf.orbGoal = false;  // only a click's own forecast stops at the next orb
+        if (!buf.isPlayer1 || !buf.ghost1 || !buf.queue.empty() || p1->m_isDead) {
+            return;
+        }
+        if (!layer->m_isPracticeMode && !buf.autoNormalRuns) {
+            return;
+        }
+        if ((layer->m_level && layer->m_level->m_twoPlayerMode) || layer->m_gameState.m_isDualMode) {
+            return;
+        }
+        if (logClock - buf.waveRescueClock < st(8)) {
+            return;
+        }
+        bool now = buf.appliedInput;
+        // 1. doing nothing
+        int soon = st(2);
+        buf.skipPress = true;
+        buf.orbClick = false;
+        buf.captureKiller = true;
+        buf.killerSeen = false;
+        buf.killerObj = nullptr;
+        SimEnd e;
+        int idle = simulate(layer, p1, nullptr, false, 0, now, soon + 1, -1, soon + 1, &e);
+        buf.captureKiller = false;
+        buf.skipPress = false;
+        bool killed = buf.ghostDied && !buf.ghostHitPortal;
+        bool seen = buf.killerSeen;
+        int killerId = buf.killerId, killerType = buf.killerType;
+        CCRect killerRect = buf.killerRect;
+        if (buf.simAborted || !killed || idle > soon) {
+            buf.orbClick = buf.assumeOrbs;
+            return;
+        }
+        // 2. turning now
+        int need = st(16);
+        SimEnd te;
+        int turned = simulate(layer, p1, nullptr, false, 0, !now, need, -1, need, &te);
+        bool portal = buf.ghostHitPortal;
+        if (buf.simAborted || turned < need) {
+            buf.orbClick = buf.assumeOrbs;
+            if (!buf.simAborted) {
+                say("WAVE RESCUE: no turn (doing nothing crashes in {}t, turning now lives only {}t)", idle, std::max(0, turned));
+            }
+            return;
+        }
+        // 3. the last moment only
+        if (idle >= st(1)) {
+            SimEnd le;
+            int later = simulate(layer, p1, nullptr, false, st(1), !now, need, -1, need, &le);
+            if (buf.simAborted || later >= need) {
+                buf.orbClick = buf.assumeOrbs;
+                return;  // a turn on the next tick still makes it: that one is yours
+            }
+        }
+        buf.orbClick = buf.assumeOrbs;
+        buf.waveRescued = true;
+        buf.waveRescueDown = !now;
+        buf.waveRescueClock = logClock;
+        sendButton(layer, !now);
+        auto real = p1->getObjectRect();
+        say("WAVE RESCUE: turned for you ({}) at {:.2f}% (x {:.0f}, y {:.0f}) | doing nothing crashes in {}t into {} | turning now lives {}t{}",
+            now ? "let go" : "pressed", layer->getCurrentPercent(), p1->getPositionX(), p1->getPositionY(), idle,
+            seen ? fmt::format("obj {} (type {}) at dx {:.1f} dy {:.1f}", killerId, killerType, killerRect.getMidX() - real.getMidX(),
+                       killerRect.getMidY() - real.getMidY())
+                 : std::string("no object (floor / ceiling / bounds)"),
+            need, portal ? " (reaches a portal)" : "");
+    }
+
+    // v4.4 (Plan ahead): every 6 ticks a short do-nothing forecast looks at what's around your path,
+    // so objects that are moving right now (moved by anything: triggers the forecast doesn't
+    // follow, animations, followers) already have a known speed when you click, and the forecast
+    // puts them where they'll be instead of where they were
+    void scoutMovers(PlayLayer* layer, PlayerObject* p1) {
+        buf.orbGoal = false;  // v4.4: only a click's own forecast stops at the next orb
+        if (!buf.observeMovers || !buf.ghost1 || buf.simulating || !p1 || p1->m_isDead || layer->m_isPlatformer ||
+            tickCount % st(6) != 0 || tickCount - buf.lastAutoPoll < 2 || !buf.queue.empty()) {
+            return;
+        }
+        bool twoPlayer = layer->m_level && layer->m_level->m_twoPlayerMode;
+        bool dual = !twoPlayer && layer->m_gameState.m_isDualMode && layer->m_player2;
+        auto* p2 = dual ? layer->m_player2 : nullptr;
+        auto deadline = buf.simDeadline;
+        bool deadlineOn = buf.simDeadlineOn;
+        buf.simDeadline = std::chrono::steady_clock::now() + std::chrono::microseconds(500);
+        buf.simDeadlineOn = true;
+        buf.simAborted = false;
+        buf.skipPress = true;
+        buf.orbClick = false;
+        buf.trackMovers = true;
+        SimEnd e;
+        int len = st(60);
+        simulate(layer, p1, p2, dual, 0, true, len, -1, len, &e);
+        buf.trackMovers = false;
+        buf.skipPress = false;
+        buf.orbClick = buf.assumeOrbs;
+        buf.simDeadline = deadline;
+        buf.simDeadlineOn = deadlineOn;
+        buf.simAborted = false;
+        buf.clickExpired = false;
+    }
+
+    // v2.85 no-hitch: the decision for a click whose search ran out of time goes on, from where
+    // you are now. No save found: the click goes to the game now.
+    void resumeClick(PlayLayer* layer, QueuedInput const& q) {
+        resumeNow = true;
+        resumeEntry = q;
+        bool held = intercept(layer, q.down, buf.isPlayer1);
+        resumeNow = false;
+        sweepGhostLayer();
+        if (!held) {
+            sendButton(layer, q.down);
+        }
+    }
+
+    void deliverPending(PlayLayer* layer, PlayerObject* player) {
+        if (buf.sinceInput <= 998) {
+            ++buf.sinceInput;
+        }
+        // v2.85: nothing is sent to the game while you're dead (a press then carried over into
+        // the next attempt)
+        if (player->m_isDead) {
+            return;
+        }
+        if ((buf.avoidMovers || buf.predictMovers || buf.observeMovers) && !watched.empty()) {
+            updateWatched();
+        }
+
+        bool twoPlayer = layer->m_level && layer->m_level->m_twoPlayerMode;
+        bool dual = !twoPlayer && layer->m_gameState.m_isDualMode && layer->m_player2;
+        if (!buf.shipBuffer && (player->m_isShip || (dual && layer->m_player2->m_isShip))) {
+            resetPending();
+            buf.autoReleased = false;
+            if (buf.appliedInput != buf.realInput) {
+                sendButton(layer, buf.realInput);
+            }
+            return;
+        }
+        // Left wave / robot while auto-released: the game goes back to what you're really holding.
+        bool autoMode = player->m_isDart || player->m_isRobot || (dual && (layer->m_player2->m_isDart || layer->m_player2->m_isRobot));
+        if (buf.autoReleased && !buf.autoDash && !autoMode) {
+            buf.autoReleased = false;
+        }
+        if (buf.waveRescued && !player->m_isDart) {
+            buf.waveRescued = false;  // v4.10: left the wave: the game goes back to what you're holding
+        }
+
+        // v2.80: an auto-click you never followed up on ends after a while
+        if (buf.autoClicked && !buf.realInput && tickCount - buf.autoClickTick > st(30)) {
+            buf.autoClicked = false;
+        }
+        if (buf.queue.empty()) {
+            if (buf.appliedInput != buf.realInput && !buf.autoReleased && !buf.autoClicked && !buf.waveRescued) {
+                sendButton(layer, buf.realInput);
+            }
+            // v4.10 Wave wall rescue (its own switch), every physics tick with a 1 ms limit
+            if (buf.waveRescue && buf.rescueArmed && !layer->m_isPlatformer && player->m_isDart && !player->m_isDashing &&
+                !layer->m_levelEndAnimationStarted && !buf.waveRescued && buf.appliedInput == buf.realInput) {
+                auto deadline = buf.simDeadline;
+                bool deadlineOn = buf.simDeadlineOn;
+                buf.simDeadline = std::chrono::steady_clock::now() + std::chrono::microseconds(1000);
+                buf.simDeadlineOn = true;
+                buf.simAborted = false;
+                tryWaveRescue(layer, player);
+                buf.simDeadline = deadline;
+                buf.simDeadlineOn = deadlineOn;
+                buf.simAborted = false;
+            }
+            // v3.6.x Rescue outside Wide: wave auto-release / missed-click help after a fresh press
+            // this attempt, polled every second physics tick with a 1 ms limit
+            bool allow = buf.autoNormalRuns && buf.rescueArmed && !layer->m_isPlatformer && !player->m_isShip &&
+                         !layer->m_levelEndAnimationStarted;
+            // v3.7.8: Rescue never lets go of your wave. Its release needed a path that coasts the whole
+            // look-ahead with no more input, and in tight wave parts that's a path out of the route into
+            // empty space (Shadow Solar Flare: "holding dies in 1t, letting go lives 50t" ~40 times at the
+            // same headhitters, each followed by your press held back 7-15 ticks and a death). The wave
+            // buffer for your own presses and releases is unchanged.
+            buf.autoRelease = false;
+            buf.autoClick = allow;
+            buf.robotAutoRelease = buf.dashAutoRelease = false;
+            if (allow && buf.appliedInput == buf.realInput && tickCount - buf.lastAutoPoll >= 2) {
+                buf.lastAutoPoll = tickCount;
+                buf.simDeadline = std::chrono::steady_clock::now() + std::chrono::microseconds(1500);  // v4.3: was 1 ms
+                buf.simDeadlineOn = true;
+                buf.simAborted = false;
+                tryAutoRelease(layer, player);
+                if (!buf.simAborted) {
+                    tryAutoClick(layer, player);
+                }
+                buf.simDeadlineOn = false;
+                buf.simAborted = false;
+            }
+            sweepGhostLayer();
+            return;
+        }
+
+        // Check before decrementing: an input queued with N ticks fires right before
+        // physics step N, which is exactly what simulate(delay = N) tested.
+        while (!buf.queue.empty() && buf.queue.front().ticksLeft <= 0) {
+            if (buf.queue.front().resume) {
+                // v2.85 no-hitch: the search for this click goes on now
+                auto q = buf.queue.front();
+                buf.queue.pop_front();
+                resumeClick(layer, q);
+                continue;
+            }
+            bool down = buf.queue.front().down;
+            buf.queue.pop_front();
+            buf.releaseShift = down ? buf.shift : 0;
+            if (down != buf.appliedInput) {
+                sendButton(layer, down);
+            }
+        }
+        for (auto& q : buf.queue) {
+            --q.ticksLeft;
+        }
+        if (buf.queue.empty()) {
+            buf.shift = 0;
+        }
+    }
