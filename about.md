@@ -1,3 +1,19 @@
+# v4.9.0
+
+The full log, rebuilt around what's needed to improve the buffer: telling apart *why* each death happened.
+
+- **Every death gets a cause:**
+  - TOO LATE: your click came when the crash was 12 ticks or less away; no later timing dodges it.
+  - NO TIMING WORKED: as you did it crashes, and so does every timing the buffer could wait for.
+  - OUT OF TIME: the search ran out of time before finding a timing.
+  - NEXT INPUT LATE: your click was fine, but it only got you to a landing / your next orb / a wave turn deadline, and your next input came too late.
+  - FORECAST WRONG: the buffer said you'd be fine and you weren't (with how far off its forecast was, and when).
+  - UNASSISTED / NO INPUT.
+- **Every judged input's forecast is checked against what really happens** until your next input. A forecast more than 8 units off gets its own "check:" line, so prediction errors (moving objects, triggers) show up even when you survive.
+- **Each input says how long its forecast vouches for you**: the whole look-ahead, until it lands, until your next orb, or until a portal.
+- **More context**: speed (0.5x-4x) and mini on every input and death, whether the search ran out of time or the look-ahead was cut, and the game speed (speedhack), fps cap and practice / normal at the top.
+- **The summary** counts deaths by cause, with where each cause happens (by %), and how many forecasts were off.
+
 # v4.8.0
 
 From your full logs (New Record, Cosmic Cyclone x4, Aerial Gleam x2, Tidal Wave, Sonic Wave, Slaughterhouse):

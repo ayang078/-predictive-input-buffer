@@ -324,6 +324,11 @@ namespace {
         int lastBase = -2;           // v4.7: what pressing / releasing as you did would do (this click), -2 = not run
         int lastHorizon = 0;
         int lastNeedBy = -1;         // v4.8: safe only if your next input comes within this many ticks (wave)
+        // v4.9: why the last forecast counted as safe (0 whole look-ahead, 1 landed / settled,
+        // 2 reached the next orb, 3 a portal, -1 crashed) and at which tick (from now)
+        int runSafeWhy = -1;
+        int runSafeAt = 0;
+        bool searchCut = false;      // v4.9: this click's search ran out of time
         bool planNow = false;        // on for the click being decided
         bool guideOn = false;        // v4.2 macro guide: the setting
         bool coreDone = false;       // v4.3: this click's save was finished in time (extras after it may run over)
@@ -644,8 +649,53 @@ namespace {
         int lastInputClock = -1;
         int lastNeedBy = -1;  // v4.8
         std::string lastInput;
+        // v4.9: the last input that mattered, for telling what caused a death
+        int lastKind = 0;     // 0 none yet, 1 not checked (assistance off / ship), 2 safe as you did it, 3 crash as you did it, 4 held back
+        int lastCrash = -1;   // as you did it: crashes this many ticks after your click
+        bool lastCut = false; // its search ran out of time
+        int lastNo = 0;       // its input number
+        int checkNo = 0;      // the input the running forecast check belongs to
+        int checks = 0, checksOff = 0;
+        std::map<std::string, int> causes;
+        std::map<std::string, std::map<int, int>> causePct;
     } fullLog;
     constexpr long FULL_LOG_CAP = 16L * 1024L * 1024L;
+
+    // v4.9 full log: the forecast of what was done with your input (as you did it, or the held
+    // timing) is compared with what really happens until your next input. A death can then be
+    // told apart: the forecast was wrong, your click came too late, your next click was missing.
+    struct LogCheck {
+        bool active = false;
+        std::vector<CCPoint> path;
+        int index = 0;
+        int limit = 0;
+        float maxErr = 0.f;
+        int offAt = -1;     // first tick it was more than 8 units off (-1 = never)
+        int compared = 0;
+        int safeWhy = -1;   // as buf.runSafeWhy
+        int safeAt = 0;     // ticks after your click
+        bool recorded = false;
+    } logCheck, logPending;  // the running check, and the one this click just recorded
+
+    void logCheckStep(PlayerObject* real) {
+        if (!logCheck.active) {
+            return;
+        }
+        if (logCheck.index >= 0) {
+            if (logCheck.index >= logCheck.limit || logCheck.index >= static_cast<int>(logCheck.path.size())) {
+                logCheck.active = false;
+                return;
+            }
+            float err = ccpDistance(real->getPosition(), logCheck.path[logCheck.index]);
+            logCheck.maxErr = std::max(logCheck.maxErr, err);
+            if (err > 8.f && logCheck.offAt < 0) {
+                logCheck.offAt = logCheck.index;
+            }
+            ++logCheck.compared;
+        }
+        ++logCheck.index;
+    }
+
 
     void fullWrite(std::string const& line) {
         if (!fullLog.open || fullLog.bytes > FULL_LOG_CAP) {
@@ -672,6 +722,7 @@ namespace {
             else if (msg.starts_with("no save")) ++fullLog.noSaves;
             else if (msg.starts_with("slow click")) ++fullLog.slow;
             else if (msg.starts_with("time limit")) ++fullLog.timeouts;
+            if (msg.starts_with("prediction budget hit")) buf.searchCut = true;
         }
         while (exportLines.size() > EXPORT_LINES) {
             exportLines.pop_front();
@@ -1135,6 +1186,12 @@ namespace {
         }
         float dt = buf.tickLength > 0.001f ? buf.tickLength : TICK;
         text += fmt::format("{} | physics ~{:.0f} steps/s\n", stageText(), 60.f / dt);
+        if (auto* director = CCDirector::get()) {
+            // v4.9: game speed (a speedhack changes this) and frame rate
+            text += fmt::format("game speed {:.2f}x | fps cap {:.0f} | {}\n", director->getScheduler()->getTimeScale(),
+                director->getAnimationInterval() > 0.0 ? 1.0 / director->getAnimationInterval() : 0.0,
+                layer && layer->m_isPracticeMode ? "practice" : "normal mode");
+        }
         text += fmt::format("budget {:g} ms | smart {} | full state {} | robust {} | late crash {} | practice only {}\n", buf.budgetMs,
             buf.smart, buf.fullState, buf.robustSaves, buf.lateCrash, buf.practiceOnly);
         text += fmt::format("orbs: align {} (ground {}, {}t) timing {} assume {} both {} | memory {} ({} spots)\n", buf.orbAlign,
@@ -1242,6 +1299,18 @@ namespace {
                 list += fmt::format("{}{}% x{}", list.empty() ? "" : ", ", spots[i].first, spots[i].second);
             }
             fullWrite("deaths by %: " + (list.empty() ? std::string("none") : list));
+            // v4.9: what caused them, and where
+            for (auto const& [cause, count] : fullLog.causes) {
+                std::vector<std::pair<int, int>> where(fullLog.causePct[cause].begin(), fullLog.causePct[cause].end());
+                std::sort(where.begin(), where.end(), [](auto const& a, auto const& b) { return a.second > b.second; });
+                std::string at;
+                for (size_t i = 0; i < where.size() && i < 8; ++i) {
+                    at += fmt::format("{}{}% x{}", at.empty() ? "" : ", ", where[i].first, where[i].second);
+                }
+                fullWrite(fmt::format("  {}: {} ({})", cause, count, at));
+            }
+            fullWrite(fmt::format("forecast checks: {} inputs compared with what really happened, {} were more than 8 units off",
+                fullLog.checks, fullLog.checksOff));
         }
         fullLog.out.flush();
         fullLog.out.close();
@@ -1286,6 +1355,10 @@ namespace {
         fullLog.deaths = fullLog.attempts = fullLog.completes = 0;
         fullLog.msSum = fullLog.msMax = 0.0;
         fullLog.deathPct.clear();
+        fullLog.causes.clear();
+        fullLog.causePct.clear();
+        fullLog.checks = fullLog.checksOff = 0;
+        fullLog.lastKind = fullLog.lastNo = fullLog.checkNo = 0;
         fullLog.attemptInputs = fullLog.attemptHeld = 0;
         fullLog.lastInputClock = -1;
         fullLog.lastInput.clear();
@@ -1306,6 +1379,41 @@ namespace {
             : p->m_isRobot ? "robot" : p->m_isSpider ? "spider" : p->m_isSwing ? "swing" : "cube";
     }
 
+    char const* speedName(PlayerObject* p) {
+        float v = p->m_playerSpeed;
+        return v < 0.8f ? "0.5x" : v < 1.0f ? "1x" : v < 1.2f ? "2x" : v < 1.45f ? "3x" : "4x";
+    }
+
+    // v4.9: the running forecast check ends (your next input, or a death). A forecast that was
+    // more than 8 units off gets its own line (with a death the death line says it instead).
+    std::string checkText() {
+        if (!logCheck.recorded || fullLog.checkNo <= 0) {
+            return {};
+        }
+        if (logCheck.offAt >= 0) {
+            return fmt::format("forecast was off: {:.0f} units at t{} (matched for {}t before)", logCheck.maxErr, logCheck.offAt,
+                logCheck.offAt);
+        }
+        if (logCheck.compared > 0) {
+            return fmt::format("forecast matched for {}t (within {:.1f} units)", logCheck.compared, logCheck.maxErr);
+        }
+        return {};
+    }
+
+    void fullCheckFinish(bool silent) {
+        if (logCheck.recorded && fullLog.checkNo > 0) {
+            ++fullLog.checks;
+            if (logCheck.offAt >= 0) {
+                ++fullLog.checksOff;
+                if (!silent) {
+                    fullWrite(fmt::format("[{:>6}] check: input #{}'s {}", logClock, fullLog.checkNo, checkText()));
+                }
+            }
+        }
+        logCheck = {};
+        fullLog.checkNo = 0;
+    }
+
     void fullInput(PlayLayer* layer, bool down, bool isPlayer1, bool held, int shift, double ms, bool checked) {
         if (!fullLog.open || !layer || !layer->m_player1) {
             return;
@@ -1321,11 +1429,12 @@ namespace {
             fullLog.msSum += ms;
             fullLog.msMax = std::max(fullLog.msMax, ms);
         }
+        bool judged = checked && buf.lastBase >= -1;
         std::string what = !checked ? std::string("passed (assistance off)")
                          : held      ? (shift > 0 ? fmt::format("held back {}t ({:g}f)", shift, shift * TICK) : std::string("held back"))
-                                     : std::string("passed");
+                                     : std::string(judged ? "passed" : "passed (not judged)");
         std::string asIs;
-        if (checked && buf.lastBase >= -1) {
+        if (judged) {
             if (buf.lastBase >= buf.lastHorizon && buf.lastNeedBy > 0) {
                 asIs = fmt::format(" | as you did it: safe if your next input comes within {}t", buf.lastNeedBy);
             }
@@ -1339,17 +1448,97 @@ namespace {
                 }
             }
         }
+        // what the forecast of what was done says (v4.9): until when it vouches for you
+        if (logPending.recorded) {
+            static char const* whyName[] = { "whole look-ahead", "until it lands", "until your next orb", "until a portal" };
+            if (logPending.safeWhy >= 0 && logPending.safeWhy <= 3) {
+                asIs += fmt::format(" | forecast: fine {} (t{})", whyName[logPending.safeWhy], logPending.safeAt);
+            }
+            else {
+                asIs += " | forecast: crashes";
+            }
+        }
         std::string cost = checked ? fmt::format(" | {:.2f} ms, {} forecasts, {} ticks", ms, buf.simRuns, buf.simTicks) : std::string();
         if (checked && buf.movingMax > 0) {
             cost += fmt::format(", {} moving{}", buf.movingMax, buf.movedAdded > 0 ? fmt::format(" (+{} added)", buf.movedAdded) : std::string());
         }
-        fullWrite(fmt::format("[{:>6}] input #{}: {}{} at {:.2f}% (x {:.0f}, y {:.0f}, {}{}{}, vy {:.1f}) -> {}{}{}", logClock,
+        if (checked && buf.searchCut) {
+            cost += ", ran out of time";
+        }
+        if (checked && buf.horizonCut > 0) {
+            cost += fmt::format(", look-ahead {}t", buf.horizonCut);
+        }
+        fullWrite(fmt::format("[{:>6}] input #{}: {}{} at {:.2f}% (x {:.0f}, y {:.0f}, {}{}{}{}, speed {}, vy {:.1f}) -> {}{}{}", logClock,
             fullLog.inputs, down ? "press" : "release", isPlayer1 ? "" : " (P2)", layer->getCurrentPercent(), p->getPositionX(),
-            p->getPositionY(), modeName(p), p->m_isOnGround ? ", on ground" : "", p->m_isUpsideDown ? ", upside down" : "",
-            p->m_yVelocity, what, asIs, cost));
+            p->getPositionY(), modeName(p), p->m_vehicleSize < 0.9f ? " mini" : "", p->m_isOnGround ? ", on ground" : "",
+            p->m_isUpsideDown ? ", upside down" : "", speedName(p), p->m_yVelocity, what, asIs, cost));
+
+        // v4.9: an input that changes anything (a press, or one the buffer judged) ends the last
+        // one's forecast check and starts its own; an unjudged release (a cube letting go) doesn't
+        bool matters = down || judged || logPending.recorded;
+        if (matters) {
+            fullCheckFinish(false);
+            if (logPending.recorded) {
+                logCheck = std::move(logPending);
+                logPending = {};
+                fullLog.checkNo = fullLog.inputs;
+            }
+            fullLog.lastNo = fullLog.inputs;
+            fullLog.lastKind = !checked ? 1 : held ? 4 : !judged ? 1 : buf.lastBase >= buf.lastHorizon ? 2 : 3;
+            fullLog.lastCrash = judged && buf.lastBase < buf.lastHorizon ? std::max(0, buf.lastBase) : -1;
+            fullLog.lastCut = buf.searchCut || buf.simAborted;
+            fullLog.lastNeedBy = checked ? buf.lastNeedBy : -1;  // counted from your click
+        }
         fullLog.lastInputClock = logClock;
         fullLog.lastInput = fmt::format("{} {}", down ? "press" : "release", what);
-        fullLog.lastNeedBy = checked ? buf.lastNeedBy : -1;  // counted from your click
+    }
+
+    // v4.9: what most likely caused a death, from the last input that mattered and its forecast
+    std::string deathCause(int gap, std::string const& check, int* kindOut) {
+        int k = fullLog.lastKind;
+        if (fullLog.lastInputClock < 0 || k == 0) {
+            *kindOut = 0;
+            return "NO INPUT: you hadn't clicked this attempt";
+        }
+        if (k == 1) {
+            *kindOut = 1;
+            return "UNASSISTED: the input wasn't judged (assistance off, or a mode it leaves alone)";
+        }
+        if (k == 3) {
+            if (fullLog.lastCut) {
+                *kindOut = 2;
+                return fmt::format("OUT OF TIME: as you did it crashes in {}t, and the search ran out of time", fullLog.lastCrash);
+            }
+            if (fullLog.lastCrash <= st(12)) {
+                *kindOut = 3;
+                return fmt::format("TOO LATE: your click came {}t before the crash; no later timing dodges it", fullLog.lastCrash);
+            }
+            *kindOut = 4;
+            return fmt::format("NO TIMING WORKED: as you did it crashes in {}t, and so does every timing the buffer can wait for",
+                fullLog.lastCrash);
+        }
+        // safe as you did it (2) or held back (4)
+        char const* after = k == 4 ? " (after a save)" : "";
+        if (fullLog.lastNeedBy > 0 && gap >= fullLog.lastNeedBy) {
+            *kindOut = 5;
+            return fmt::format("NEXT INPUT LATE{}: it needed your next input within {}t", after, fullLog.lastNeedBy);
+        }
+        bool checkedRun = fullLog.checkNo == fullLog.lastNo && fullLog.checkNo > 0;
+        if (checkedRun && logCheck.safeWhy >= 1 && logCheck.safeWhy <= 3 && gap > logCheck.safeAt + st(4)) {
+            static char const* whyName[] = { "", "landed", "reached your next orb", "reached a portal" };
+            *kindOut = 5;
+            return fmt::format("NEXT INPUT LATE{}: the forecast {} at t{} and your next input was needed after that", after,
+                whyName[logCheck.safeWhy], logCheck.safeAt);
+        }
+        *kindOut = 6;
+        if (checkedRun && logCheck.offAt >= 0) {
+            return fmt::format("FORECAST WRONG{}: {}", after, check);
+        }
+        if (checkedRun && logCheck.safeWhy < 0) {
+            return fmt::format("FORECAST WRONG{}: its own forecast crashed too, but it was used anyway", after);
+        }
+        return fmt::format("FORECAST WRONG{}: it said you'd be fine{}, you died {}t after the click", after,
+            checkedRun ? fmt::format(" until t{}", logCheck.safeAt) : std::string(), gap);
     }
 
     void fullDeath(PlayLayer* layer, PlayerObject* player, GameObject* object) {
@@ -1362,16 +1551,23 @@ namespace {
         std::string by = object ? fmt::format("obj {} (type {}) at dx {:.1f} dy {:.1f}", object->m_objectID, static_cast<int>(object->m_objectType),
                                       object->getPositionX() - player->getPositionX(), object->getPositionY() - player->getPositionY())
                                 : std::string("no object (crushed / out of bounds)");
-        std::string last = fullLog.lastInputClock >= 0
-            ? fmt::format("last input {}t before: {}", logClock - fullLog.lastInputClock, fullLog.lastInput) : std::string("no input yet");
-        if (fullLog.lastInputClock >= 0 && fullLog.lastNeedBy > 0) {
-            int gap = logClock - fullLog.lastInputClock;
-            last += gap >= fullLog.lastNeedBy ? fmt::format(" (it needed your next input within {}t, none came)", fullLog.lastNeedBy)
-                                              : fmt::format(" (it needed your next input within {}t)", fullLog.lastNeedBy);
+        int gap = fullLog.lastInputClock >= 0 ? logClock - fullLog.lastInputClock : -1;
+        std::string last = gap >= 0 ? fmt::format("last input {}t before: {}", gap, fullLog.lastInput) : std::string("no input yet");
+        std::string check = checkText();
+        int kind = 0;
+        std::string cause = deathCause(gap >= 0 ? gap : 0, check, &kind);
+        fullCheckFinish(true);
+        std::string key = cause.substr(0, cause.find_first_of(":("));
+        while (!key.empty() && key.back() == ' ') {
+            key.pop_back();
         }
-        fullWrite(fmt::format("[{:>6}] DEATH #{} at {:.2f}% (x {:.0f}, y {:.0f}, {}{}) by {} | {} | this attempt: {} inputs, {} held back",
+        ++fullLog.causes[key];
+        ++fullLog.causePct[key][static_cast<int>(pct)];
+        fullWrite(fmt::format("[{:>6}] DEATH #{} at {:.2f}% (x {:.0f}, y {:.0f}, {}{}, speed {}) by {} | cause: {} | {}{} | this attempt: {} inputs, {} held back",
             logClock, fullLog.deaths, pct, player->getPositionX(), player->getPositionY(), modeName(player),
-            player == layer->m_player2 ? ", P2" : "", by, last, fullLog.attemptInputs, fullLog.attemptHeld));
+            player == layer->m_player2 ? ", P2" : "", speedName(player), by, cause, last,
+            check.empty() || kind == 6 ? std::string() : " | " + check, fullLog.attemptInputs, fullLog.attemptHeld));
+        fullLog.lastKind = 0;
         fullLog.out.flush();
         fullLog.sinceFlush = 0;
     }
@@ -1388,6 +1584,9 @@ namespace {
         }
         fullLog.attemptInputs = fullLog.attemptHeld = 0;
         fullLog.lastInputClock = -1;
+        fullLog.lastKind = 0;
+        logCheck = {};
+        fullLog.checkNo = 0;
         fullWrite(fmt::format("[{:>6}] --- attempt {}{} from {:.2f}% | {}", logClock, fullLog.attempts,
             layer->m_isPracticeMode ? " (practice)" : "", layer->getCurrentPercent(), stageText()));
     }
@@ -3629,6 +3828,7 @@ namespace {
         int tick = 0;
         bool died = false;
         bool safe = false;
+        int safeWhy = 0;  // v4.9: see buf.runSafeWhy
 
         auto setupStart = std::chrono::steady_clock::now();
         prepareMovers();
@@ -3798,18 +3998,21 @@ namespace {
             }
             if (buf.ghostHitPortal) {
                 safe = tick >= delay;
+                safeWhy = 3;
                 break;
             }
             if (buf.goalTick >= 0) {
                 if (buf.goalClickAt >= 0 || !buf.goalRing) {
                     if (tick >= buf.goalTick + st(3)) {
                         safe = tick >= delay;  // v4.4: reached the next orb alive (and lived 3 ticks in it)
+                        safeWhy = 2;
                         break;
                     }
                 }
                 else if (tick > buf.goalLastTouch + 1 || tick >= buf.goalTick + st(40)) {
                     buf.goalEnd = std::min(tick, buf.goalLastTouch);  // v4.5: out of the orb it didn't click
                     safe = tick >= delay;
+                    safeWhy = 2;
                     break;
                 }
             }
@@ -3867,6 +4070,7 @@ namespace {
             if (spiderRun) {
                 if (++groundTicks >= st(SPIDER_LAND)) {
                     safe = true;
+                    safeWhy = 1;
                     break;
                 }
                 continue;
@@ -3881,6 +4085,7 @@ namespace {
             }
             if (landingDone(groundTicks, tick, buf.landingGoal, st(ballRun ? 8 : 2))) {
                 safe = true;
+                safeWhy = 1;
                 break;
             }
             ++groundTicks;
@@ -3891,7 +4096,13 @@ namespace {
             died = false;
             buf.ghostDied = false;
             safe = true;
+            safeWhy = 2;
             buf.goalEnd = std::max(buf.goalTick, std::min(tick - 1, buf.goalLastTouch));
+        }
+        if (buf.goalClickAt < 0) {
+            // v4.9 (full log): why this run counted as safe, and when
+            buf.runSafeWhy = safe ? (safeWhy == 2 && buf.goalTick >= 0 ? 2 : safeWhy) : (died ? -1 : 0);
+            buf.runSafeAt = safeWhy == 2 && buf.goalTick >= 0 ? buf.goalTick : tick;
         }
         restoreScripted();
         if (!movers.empty()) {
@@ -4180,6 +4391,52 @@ namespace {
         drift.maxAt = 0;
     }
 
+    // v4.9 full log: see LogCheck (next to FullLog)
+    void recordLogCheck(PlayLayer* layer, PlayerObject* p1, PlayerObject* p2, bool dual, int delay, bool down, int horizon, int releaseAfter,
+        bool fromTrust) {
+        logPending = {};
+        if (fromTrust) {
+            logPending.path = trust.path;
+            logPending.limit = trust.limit;
+        }
+        else {
+            if (clickMs() > HARD_MS * 0.55 || buf.simAborted) {
+                return;  // no time left: this input isn't checked
+            }
+            buf.recordPath = &logPending.path;
+            bool orbClick = buf.orbClick, orbAfter = buf.orbAfterFirst;
+            buf.orbClick = buf.trustOrbAligned ? false : buf.assumeOrbs;
+            buf.orbAfterFirst = buf.trustOrbAligned;
+            SimEnd re;
+            simulate(layer, p1, p2, dual, delay, down, horizon, releaseAfter, delay + horizon, &re);
+            buf.recordPath = nullptr;
+            buf.orbClick = orbClick;
+            buf.orbAfterFirst = orbAfter;
+            if (buf.simAborted) {
+                logPending.path.clear();
+                return;
+            }
+            int limit = static_cast<int>(logPending.path.size());
+            if (buf.orbUsedTick >= 0 && buf.orbUsedTick <= delay + st(2)) {
+                if (buf.laterOrbTick >= 0) {
+                    limit = std::min(limit, buf.laterOrbTick);
+                }
+            }
+            else if (buf.firstOrbTick >= 0) {
+                limit = std::min(limit, buf.firstOrbTick);
+            }
+            if (p1->m_isRobot && down && releaseAfter > 0) {
+                limit = std::min(limit, delay + releaseAfter);  // your real hold can differ from the forecast's
+            }
+            logPending.limit = std::min(limit, st(120));
+        }
+        logPending.safeWhy = buf.runSafeWhy;
+        logPending.safeAt = buf.runSafeAt;
+        logPending.index = buf.firstStep < 1.f ? 0 : -1;
+        logPending.recorded = true;
+        logPending.active = !logPending.path.empty();
+    }
+
     // After every buffer decision: drift check + path view for the input the game gets.
     // v2.70: the extras after the search (robust check, drift check, path view) are skipped
     // once the click has used up its time, so one click can't stall a frame for long. The
@@ -4222,6 +4479,9 @@ namespace {
             trust.delay = delay;
             // v4.4: only a robot's height depends on the hold (a cube's forecast ends at its landing)
             trust.release = down && releaseAfter >= 0 && p1->m_isRobot ? delay + releaseAfter : -1;
+        }
+        if (fullLog.open) {
+            recordLogCheck(layer, p1, p2, dual, delay, down, horizon, releaseAfter, trust.active);  // v4.9
         }
         if (clickMs() > HARD_MS * 0.75) {
             finishDrift("");  // no time left for the debug runs this click
@@ -13364,6 +13624,7 @@ class $modify(BufPlayerObject, PlayerObject) {
             }
             driftStep(this);
             trustStep(this);
+            logCheckStep(this);  // v4.9
             if (buf.enabled && !buf.killed && !autoplay.active) {
                 scoutMovers(layer, this);
             }
@@ -14390,7 +14651,9 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
             buf.graceObj = nullptr;
             buf.lastBase = -2;
             buf.lastNeedBy = -1;
+            buf.searchCut = false;
             buf.killerSeen = false;
+            logPending = {};  // v4.9: filled by this click's decision
             auto start = std::chrono::steady_clock::now();
             if (isPlayer1 && down && buf.autoNormalRuns) {
                 buf.rescueArmed = true;
