@@ -1,3 +1,11 @@
+# v4.11.0
+
+From your Shadow defeated circ log (the jump at 61.99%) and the Tidal Wave / Shardscapes logs:
+
+- **A landing right in front of a wall no longer counts as safe.** A cube / robot / ball / UFO forecast used to call a jump safe 2 ticks after it landed. At 61.99% the held-back jumps landed about 6 units before the block that kills you there, so the forecast said "fine until it lands" and you died 2 ticks later, 12 times in a row. Now a landing only counts if the next 6 ticks after it are survived too. If they aren't, it tries once more with a jump again right at the landing (what holding into a landing does), so back-to-back jumps and one-tick platforms still count. The same "died 1-4 ticks after the forecast's safe end" showed up on robot in Shardscapes and on cube in Tidal Wave.
+- **A save that fails is not repeated at that spot.** After a save, the trust check compares its forecast with what happens, and a spot where it was wrong gets no more saves. But clicks that took over 2.4 ms skipped that check, and every click at 61.99% did (129 moving objects), so the same bad save kept coming. Now a save without that check is still watched: dying before its forecast's safe end (plus the 6 ticks), with no new press since, takes the spot off saves for the session.
+- **Full log:** an input whose path there wasn't time to record still says until when its forecast vouched for you, so a death after that isn't called FORECAST WRONG. The forecast check count only counts inputs that were really compared.
+
 # v4.10.0
 
 Reviewed against your v4.9.1 Cosmic Cyclone full logs, with a second opinion from another model.

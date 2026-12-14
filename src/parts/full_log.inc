@@ -257,9 +257,9 @@
     }
 
     void fullCheckFinish(bool silent) {
-        if (logCheck.recorded && fullLog.checkNo > 0) {
+        if (logCheck.recorded && fullLog.checkNo > 0 && logCheck.compared > 0) {  // v4.11: only ones with a recorded path
             ++fullLog.checks;
-            if (logCheck.compared > 0) {
+            {
                 float e = logCheck.maxErr;
                 ++fullLog.errHist[logCheck.steered ? 1 : 0][e <= 2.f ? 0 : e <= 4.f ? 1 : e <= 8.f ? 2 : 3];
             }

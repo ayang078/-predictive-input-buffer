@@ -256,7 +256,17 @@
         }
         else {
             if (clickMs() > HARD_MS * 0.55 || buf.simAborted) {
-                return;  // no time left: this input isn't checked
+                // v4.11: no time to record the path, but this click's own run for this timing says
+                // until when it vouched for you (so a death after that isn't called a wrong forecast)
+                if (delay >= 0 && delay < static_cast<int>(buf.safeWhyByDelay.size()) && buf.safeWhyByDelay[delay] >= -1) {
+                    logPending.safeWhy = buf.safeWhyByDelay[delay];
+                    logPending.safeAt = buf.safeAtByDelay[delay];
+                    logPending.steered = p1->m_isDart || p1->m_isShip || (dual && p2 && (p2->m_isDart || p2->m_isShip));
+                    logPending.index = 0;
+                    logPending.recorded = true;
+                    logPending.active = false;
+                }
+                return;  // no time left: this input's path isn't checked
             }
             buf.recordPath = &logPending.path;
             bool orbClick = buf.orbClick, orbAfter = buf.orbAfterFirst;
@@ -300,6 +310,7 @@
     void decided(PlayLayer* layer, PlayerObject* p1, PlayerObject* p2, bool dual, int delay, bool down, int horizon, int releaseAfter) {
         memoryNote(p1, delay);
         trust.active = false;
+        saveWatch.active = false;
         // v4.3 trust check: a save (not wave or ship: those are steered input by input) with time to spare
         bool steered = p1->m_isDart || p1->m_isShip || (p2 && (p2->m_isDart || p2->m_isShip));
         if (delay > 0 && buf.planAhead && !steered && clickMs() < HARD_MS * 0.6) {
@@ -335,6 +346,16 @@
             trust.delay = delay;
             // v4.4: only a robot's height depends on the hold (a cube's forecast ends at its landing)
             trust.release = down && releaseAfter >= 0 && p1->m_isRobot ? delay + releaseAfter : -1;
+        }
+        // v4.11: no recorded forecast for this save: watch it by its forecast's safe end instead
+        if (delay > 0 && buf.planAhead && !steered && !trust.active && delay < static_cast<int>(buf.safeAtByDelay.size()) &&
+            buf.safeWhyByDelay[delay] >= 0) {
+            saveWatch.active = true;
+            saveWatch.slice = sliceOf(p1);
+            saveWatch.delay = delay;
+            saveWatch.clickTick = tickCount;
+            saveWatch.safeAt = buf.safeAtByDelay[delay];
+            saveWatch.until = buf.safeAtByDelay[delay] + st(LANDING_SETTLE);
         }
         if (fullLog.open) {
             recordLogCheck(layer, p1, p2, dual, delay, down, horizon, releaseAfter, trust.active);  // v4.9

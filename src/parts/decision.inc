@@ -69,6 +69,9 @@
         if (!resuming) {
             buf.isPlayer1 = isPlayer1;
             buf.realInput = down;
+            if (down) {
+                saveWatch.active = false;  // v4.11
+            }
         }
         if (buf.autoReleased && !resuming) {
             // the game already let go for you: your real release has nothing left to do

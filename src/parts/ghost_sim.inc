@@ -246,9 +246,10 @@
     // releaseAfter: ticks after the input at which the ghost does the opposite (-1 = never).
     // stopAt: stop as soon as this many ticks were survived (the caller already knows
     // that's good enough), instead of always running the full horizon.
-    int simulate(PlayLayer* layer, PlayerObject* p1, PlayerObject* p2, bool dual, int delay, bool down, int horizon, int releaseAfter,
+    int simulateOnce(PlayLayer* layer, PlayerObject* p1, PlayerObject* p2, bool dual, int delay, bool down, int horizon, int releaseAfter,
         int stopAt, SimEnd* end) {
         *end = SimEnd::Ok;
+        buf.settleLand = -1;
         buf.manualWaveExitedBounds = false;
         if (!buf.ghost1) {
             *end = SimEnd::StopSearch;  // v3.6.x: a missing ghost is not a safe prediction
@@ -373,6 +374,10 @@
         bool died = false;
         bool safe = false;
         int safeWhy = 0;  // v4.9: see buf.runSafeWhy
+        // v4.11: the landing rule called this run safe at landTick; it still has to live until settleUntil
+        bool settleOn = !buf.plan && !buf.cpSink && !buf.yBand;
+        int settleUntil = -1;
+        int landTick = -1;
 
         auto setupStart = std::chrono::steady_clock::now();
         prepareMovers();
@@ -592,6 +597,16 @@
                     break;
                 }
             }
+            // v4.11: landed; safe once the next few ticks are survived too (a landing 2 ticks before a
+            // wall or a crush used to count: Shadow defeated circ 61.99%, saved 12 times, died every time)
+            if (settleUntil >= 0) {
+                if (tick >= settleUntil) {
+                    safe = true;
+                    safeWhy = 1;
+                    break;
+                }
+                continue;
+            }
             // v2.79: after a portal changed the ghost's mode, only surviving the look-ahead counts
             // (the cube's "landed = safe" rule doesn't fit the new mode)
             if ((flying && !ufoRun) || buf.ghostSwitched || buf.fullHorizon) {
@@ -628,6 +643,11 @@
                 continue;
             }
             if (landingDone(groundTicks, tick, buf.landingGoal, st(ballRun ? 8 : 2))) {
+                if (settleOn) {
+                    landTick = tick - groundTicks;  // its first tick on the ground
+                    settleUntil = tick + st(LANDING_SETTLE);
+                    continue;
+                }
                 safe = true;
                 safeWhy = 1;
                 break;
@@ -643,10 +663,18 @@
             safeWhy = 2;
             buf.goalEnd = std::max(buf.goalTick, std::min(tick - 1, buf.goalLastTouch));
         }
+        if (died && settleUntil >= 0) {
+            buf.settleLand = landTick;  // v4.11: crashed right after its landing
+        }
         if (buf.goalClickAt < 0) {
             // v4.9 (full log): why this run counted as safe, and when
             buf.runSafeWhy = safe ? (safeWhy == 2 && buf.goalTick >= 0 ? 2 : safeWhy) : (died ? -1 : 0);
             buf.runSafeAt = safeWhy == 2 && buf.goalTick >= 0 ? buf.goalTick : tick;
+            if (delay >= 0 && delay < static_cast<int>(buf.safeAtByDelay.size()) && buf.ghostShiftX == 0.f && buf.retapAt < 0 &&
+                !buf.recordPath) {
+                buf.safeAtByDelay[delay] = buf.runSafeAt;
+                buf.safeWhyByDelay[delay] = buf.runSafeWhy;
+            }
         }
         restoreScripted();
         if (!movers.empty()) {
@@ -680,6 +708,37 @@
         buf.simulating = false;
         restoreGuard.armed = false;  // restored above
         return safe ? horizon : survived;
+    }
+
+    // v4.11: one forecast. When the landing rule's run crashes within LANDING_SETTLE ticks of its
+    // landing, it's tried once more jumping again right at the landing (holding into a landing
+    // jumps again): back-to-back jumps and one-tick platforms still count, a landing right in front
+    // of a wall or a crush doesn't. If that doesn't make it either, the plain run is what it reports.
+    int simulate(PlayLayer* layer, PlayerObject* p1, PlayerObject* p2, bool dual, int delay, bool down, int horizon, int releaseAfter,
+        int stopAt, SimEnd* end) {
+        size_t mark = buf.recordPath ? buf.recordPath->size() : 0;
+        int ret = simulateOnce(layer, p1, p2, dual, delay, down, horizon, releaseAfter, stopAt, end);
+        int land = buf.settleLand;
+        if (land < 0 || buf.simAborted || buf.retapAt >= 0 || buf.goalClickAt >= 0 || buf.plan || buf.cpSink || land - delay - 1 < 0) {
+            return ret;
+        }
+        auto rewind = [&] {
+            if (buf.recordPath && buf.recordPath->size() > mark) {
+                buf.recordPath->resize(mark);
+            }
+        };
+        rewind();
+        buf.retapAt = land - delay - 1;  // the retap presses one tick after this: on the landing tick
+        SimEnd again;
+        int rejump = simulateOnce(layer, p1, p2, dual, delay, down, horizon, releaseAfter, stopAt, &again);
+        buf.retapAt = -1;
+        if (!buf.ghostDied && !buf.simAborted) {
+            ++buf.settleRejumps;
+            *end = again;
+            return rejump;
+        }
+        rewind();
+        return simulateOnce(layer, p1, p2, dual, delay, down, horizon, releaseAfter, stopAt, end);
     }
 
     // v2.4: simulate() with the orb setting; if that run touched an orb and didn't make

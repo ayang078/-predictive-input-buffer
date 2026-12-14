@@ -368,6 +368,8 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
             // v2.21 performance log: what this click cost, measured around the whole decision.
             buf.simRuns = 0;
             buf.simTicks = 0;
+            buf.settleRejumps = 0;
+            buf.safeWhyByDelay.fill(-2);  // v4.11: unknown
             buf.movedAdded = 0;
             buf.movingMax = 0;
             buf.tObjects = buf.tCheck = buf.tStep = buf.tSetup = 0.0;

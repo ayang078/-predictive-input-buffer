@@ -48,6 +48,18 @@
         int release = -1;  // the forecast lets go here: if the game still holds then, you held longer
     } trust;
     std::unordered_map<int, int> untrusted;  // slice -> times a save's forecast was off there
+    // v4.11: a save made without time to record its forecast (slow clicks skip the trust check):
+    // a death before its forecast's safe end (+ the settle ticks) with no new press since still
+    // counts against the spot. At Shadow defeated circ 61.99% the same failing save was made 12
+    // times because those clicks took 2.4-3.6 ms and never got a trust check.
+    struct SaveWatch {
+        bool active = false;
+        int slice = 0;
+        int delay = 0;
+        int clickTick = 0;
+        int until = 0;   // ticks after the click
+        int safeAt = 0;
+    } saveWatch;
     int untrustNoted = -100000;
 
     bool untrustedNear(int slice) {
@@ -83,7 +95,21 @@
         ++trust.index;
     }
 
+    void saveWatchDeath() {
+        if (!saveWatch.active) {
+            return;
+        }
+        saveWatch.active = false;
+        int at = tickCount - saveWatch.clickTick;
+        if (at >= 0 && at <= saveWatch.until) {
+            ++untrusted[saveWatch.slice];
+            say("plan: you died {}t after the +{}t save here (its forecast said fine until t{}): no more saves at this spot this session",
+                at, saveWatch.delay, saveWatch.safeAt);
+        }
+    }
+
     void trustDeath() {
+        saveWatchDeath();
         if (trust.active && trust.index < trust.limit) {
             distrust("you died, it said you'd live", std::max(trust.index, 0));
         }

@@ -5,6 +5,9 @@
     constexpr float TICK = 0.25f;
     constexpr size_t PANEL_LINES = 8;
     constexpr int SPIDER_LAND = 12;  // v2.15: ticks on a surface after a spider input = safe
+    // v4.11: a landing only counts as safe once this many more ticks after it are survived (with
+    // no input, or with a jump again right at the landing)
+    constexpr int LANDING_SETTLE = 6;
 
     constexpr uint64_t typeBit(GameObjectType type) {
         return 1ull << static_cast<int>(type);
@@ -165,6 +168,12 @@
         bool manualWaveExitedBounds = false;
         // v6 port (v3.6.x): Wide forecasts
         int landingGoal = -1;        // a cube landing only ends a forecast early from this tick on
+        // v4.11 landing settle: the tick a run landed at when it then crashed within LANDING_SETTLE
+        // ticks (-1 = it didn't), and per delay what this click's plain runs vouched for
+        int settleLand = -1;
+        int settleRejumps = 0;       // runs this click that only made it by jumping again right at landing
+        std::array<int, 64> safeAtByDelay {};
+        std::array<int, 64> safeWhyByDelay {};
         // v4.2 plan ahead (cube / ball / orbs, never wave or ship)
         bool planAhead = true;       // the setting
         bool fullLogOn = true;       // v4.7: the full log setting
