@@ -1,0 +1,255 @@
+# Click Before Frames (BASU input buffer): project overview
+
+This document explains the whole project for someone (a person or another AI) who has the
+source and needs to work on it. It describes v4.9.1. Read it before changing anything.
+
+## 1. What the mod is
+
+- **Name / ID**: "Click Before Frames" (old name BASU), Geode mod ID `basu.input-buffer`.
+- **Target**: Geometry Dash 2.2091, Geode 6.0.0, Windows x64. Built as a `.geode` package.
+- **What it does**: an input buffer that runs *forecasts*. When you click (press or release), the
+  mod runs a hidden copy of your player (a "ghost") forward through the real level for up to
+  ~120 physics ticks. It checks whether your click, as you made it, would crash. If so, it
+  searches later timings and holds your click back by the first (or best) timing that survives.
+  It can only ever **delay** a click (up to 12 frames = 48 ticks for most modes, 4 frames = 16
+  ticks for wave). It never moves a click earlier, and outside "Rescue" (cube-like modes) it
+  doesn't click for you.
+- **Intended use**: practice. It is not for verified or leaderboard runs.
+- **The player using it**: plays at 0.7x game speed (speedhack), 480 FPS, 240 TPS physics, with
+  the separate mod Click Between Frames (CBF) loaded. Usual settings: 12f max delay, Plan ahead
+  on, Rescue on, Wide off, lookahead 120.
+
+Units used everywhere: **tick** = one physics step (1/240 s). **1f** = 4 ticks (one 60 FPS
+frame). `st(n)` converts a 240-TPS tick count to the current physics rate.
+
+## 2. Lineage
+
+- v2.x to v3.x: the original mod (by the user with ChatGPT and Claude). It had many features and
+  settings: autoplay, macros, an online counter, a website.
+- v3.7.8: the last version before the branch used today.
+- **v4.0.3 "Legacy"**: a ChatGPT rewrite on top of v3.7.8. Compact menu, fixed profile for most
+  old settings. This is the base the current work builds on.
+- **v4.2.0 to v4.9.1**: Claude's work on branch `v4` (see section 11 for each version).
+
+## 3. Repository layout
+
+| Path | What it is |
+|---|---|
+| `src/main.cpp` | Nearly the whole mod (~15,000 lines). One file, mostly free functions in an anonymous namespace plus Geode `$modify` hooks. **Order of declarations matters** (free functions): a helper must be defined or forward-declared before its first use. |
+| `src/wide.inc` | The "Wide early-click window" (holding very early clicks, in milliseconds), included into `main.cpp`. |
+| `src/assistance_indicator.hpp`, `src/edge_order.hpp` | Small helpers (the green "assistance off" dot, wave edge ordering). |
+| `mod.json` | Geode manifest: version, settings, keybinds. |
+| `about.md` | In-game changelog (newest first). |
+| `README.md`, `VALIDATION.md` | User-facing readme and manual test cases. |
+| `CMakeLists.txt` | Geode CMake build. |
+| `resources/` | Icon (`cbf-icon.png`), fonts, sprites. |
+| `tests/` | Portable tests that don't need the game: `run.py` (runs all), `settings_test.cpp`, `guide_test.cpp` (macro guide timing), `landing_test.cpp`, `wave_policy_test.cpp`, `wide_harness.cpp`, and `verify_package.py` (checks a built `.geode`). |
+| `.github/workflows/v4.yml` | **The build used now**: on a push to branch `v4`, builds on Windows and pushes the result to the `ci-results` branch (`latest/status.txt`, `latest/build.log`, `latest/basu.input-buffer.geode`). |
+| `.github/workflows/build.yml`, `v6-port.yml`, `astral-converter.yml` | Older builds and the macro converter deploy. |
+| `web/` | Cloudflare Worker: online counter, Discord login, website, and an Astral macro converter (used by the old autoplay). Not part of the buffer logic. |
+| `Build-Windows.cmd`, `Verify-Windows-Package.ps1` | Optional local build/verify on Windows. |
+
+## 4. How a click is decided (the core pipeline)
+
+All of this runs inside one click and must finish in time (section 6).
+
+1. **`handleButton` hook** (GJBaseGameLayer). Catches the real press/release, starts the per-click
+   clock and deadline, calls `intercept()`, then logs. If `intercept` returns true the click is
+   queued (`queueInput`) and the game gets it later. Otherwise it passes through untouched.
+2. **`intercept()`** works out the mode (cube, ship, ball, UFO, wave, robot, spider, swing, dual,
+   2-player), the max delay (`maxDelay`, from the stage) and the look-ahead (`horizon`). Then it
+   runs these steps in order, and any one of them can decide and return:
+   - **Guards**: assistance off / killswitch, not in a level, dead, autoplay, etc.
+   - **Macro guide** (optional): if a GDR/JSON macro of the level is loaded, a click a little
+     early can be aligned to the macro's click (`guideDelay`).
+   - **Orb alignment** (`alignOrb`): a click near an orb is aligned to the timing inside the orb
+     that clears hazards widest (v4.4), checking the orb after it too (v4.5).
+   - **Wave spam rhythm** (v4.3): in fast wave spam, judged by the player's own recent rhythm.
+   - **Base forecast**: "as you did it". `runBase()` calls the mode's scorer: `waveScore`,
+     `robotScore` (tries hold lengths), `spiderScore`, `ufoScore`, `shipScore`, or
+     `simulateOrbs` (cube/ball). The result is the number of ticks survived, or `horizon` if safe.
+   - **First-tick grace** (v4.6): if that forecast "dies" on its first tick while you're alive,
+     the killing object is ignored for 6 ticks and the base is run again (a forecast error).
+   - **If safe as you did it**, it may still hold the click back a little:
+     - wave: if a 1-6 tick delay gives clearly more time before your next turn is needed (v4.8);
+     - jump into an orb: if 1-2 ticks later makes more orb-click times work (v4.5);
+     - a tight pass (within 3 units of a hazard): if 1-3 ticks later passes clearly wider (v4.6).
+   - **Otherwise search**: `searchDelay` / `searchTwoPass` / `searchWave` try delays 1..maxDelay
+     (quick pass first, then full). The first safe one is used. With Plan ahead it may shift 1-2
+     ticks for clearance ("wider", v4.4), and a robust check tries ±half a tick.
+   - **SAVED / no save**: logged; on a save the click is queued for `delay - early` ticks.
+3. **`decided()`** runs after a decision: memory note, the **trust check** (records a save's
+   forecast path and compares it with what really happens; if more than 8 units off, that spot
+   gets no more saves this session, v4.3), and the full log's **forecast check** (v4.9).
+
+### Forecasts (`simulate`)
+
+- `simulate(layer, p1, p2, dual, delay, down, horizon, releaseAfter, stopAt, &end)` copies the
+  real player's state into a ghost `PlayerObject` and steps it with GD's own physics
+  (`advanceGhost`) and GD's own collision check (`checkGhost` calls `layer->checkCollisions`).
+  The collision hook filters what the ghost may touch. Objects the ghost changes (orbs, pads,
+  toggles) are snapshotted and restored afterwards.
+- **It must leave the real game exactly as it was**: object positions, rotations and states are
+  restored at the end of every forecast.
+- **A run ends "safe" when**: the whole look-ahead passes; or a cube/robot/ball lands and settles
+  (the landing rule); or a spider settles; or it reaches a portal; or, with Plan ahead, it
+  reaches your **next orb** alive (that orb is your next click). Since v4.5 it then follows
+  through the orb unclicked and `orbAhead` checks that clicking the orb ¼, ½ or ¾ of the way in
+  works.
+- `simulateOrbs` wraps `simulate` for orbs: it tries both "orbs are clicked" and "not clicked",
+  and later-orb timing variants when there's time.
+- Robot: holds matter, so `robotScore` tries the player's usual hold lengths (from their history).
+- Wave: `waveScore` judges a turn as safe if a later "escape" turn exists. `buf.baseCrash` is
+  where it crashes without that next turn.
+
+### Moving objects and triggers
+
+- **Scripted triggers** (`collectScripted`, `fireScripted`, `placeScripted`): move, rotate,
+  toggle and spawn triggers the ghost will reach are fired in the forecast at the right step,
+  with GD's easing. Move/rotate triggers already running when you click follow their exact paths
+  (`firedMoves`).
+- **Observed movers** (v4.4, `watched` / `updateWatched` / `collectMovers` / `placeMovers`):
+  anything else that is moving (followed objects, animated groups...) is extrapolated from its
+  measured velocity, turning and easing. `scoutMovers` runs a short do-nothing forecast every 6
+  ticks so speeds are known before you click.
+- **Performance** (v4.6, v4.8): only objects near the ghost are moved each step, using a cheap
+  position-only placement (`quickPlace`). A move's progress is computed once per step, and the
+  mover list is shared by a click's forecasts while nothing has moved.
+- **GD's area lookup** (v4.6): GD finds objects to collide with by the area each one was filed
+  under. The forecast moves objects without refiling them, so moved objects near the ghost that
+  GD didn't hand over are added to the check (`collectMovedNear` / `injectMoved`).
+
+### Rescue (`tryAutoClick`)
+
+When you're about to crash in a cube-like mode and haven't clicked, Rescue checks for the last
+moment a click still works and clicks then. Wave auto-turning was tried in old versions and
+removed (it turned into empty space).
+
+## 5. Settings (mod.json)
+
+| Key | Default | Meaning |
+|---|---|---|
+| `delay-ticks` | 16 | Max hold-back in ticks (presets in the menu: 0.5f..12f; 12f = 48). |
+| `lookahead-ticks` | 90 | Forecast length (30-180; the user uses 120). Cut automatically when forecasts are slow (v4.8). |
+| `rescue-inputs` | on | Rescue (above). |
+| `wide-window` / `wide-window-ms` | off / 500 | Hold very early clicks (in ms) until they would work. |
+| `ship-release-help` | on | Straight-fly guard for ship. |
+| `plan-ahead` | on | All the "judge the next click too" logic (v4.2+). Off = 4.0.3 behavior. |
+| `macro-guide` / `macro-guide-file` | off | Align clicks to a GDR/JSON macro of the level. |
+| `full-log` | on | The full log (section 7). |
+| Keybinds | 7 menu, 8 killswitch, F8 copy log | Others kept for compatibility. |
+
+Every older (v3.x) setting not listed is fixed by the `cbfprofile` namespace (`cbfSetting<T>()`
+returns either the live setting or the fixed profile value).
+
+**Stages** (`STAGES`): 0.5f, 1f, 2f, 4f, 6f, 8f, 10f, 12f, custom, off. Wave is capped at 4f.
+
+## 6. Hard limits and budgets
+
+- **4 ms per click** (`HARD_MS = 4.0`). `simDeadline` aborts forecasts past it (`simAborted`).
+  The search budget is 3.4 ms. Extras (robust checks, orb checks, log checks) only run below a
+  fraction of `HARD_MS` (`clickMs()`), so the core decision always gets its time.
+- `buf.coreDone`: once a save is decided, a late veto can't throw it away (v4.3 fix).
+- Forecast cost per tick is ~2-4 µs in normal levels and 10-70 µs in levels with big moving
+  structures. `buf.tickCostUs` tracks it, and the look-ahead is cut to fit (minimum 60 ticks).
+
+## 7. Logs
+
+Folder (Windows): `%LOCALAPPDATA%\GeometryDash\geode\mods\basu.input-buffer\logs\`. In-game:
+menu key 7, then **Tools**, then **Logs folder**.
+
+- **Console export** (`logs/<level>_<time>.txt`, and copied to the clipboard by F8 / on leaving a
+  level): the settings header plus the last 400 console lines (SAVED, no save, ORB, etc.).
+- **Full log** (`logs/full/<level>_<time>.txt`, one per level visit, newest 40 kept, 16 MB cap):
+  - the header (settings, game speed, fps cap, practice);
+  - `--- attempt N` lines;
+  - every input: %, x/y, mode, mini, speed, on ground, upside down, vy, what was done (passed /
+    held back Nt), what it would do as you did it (safe / crash in Nt with the killing object /
+    safe only if your next input comes within Nt), how long its forecast vouches for you (whole
+    look-ahead / until it lands / until your next orb / until a portal), and cost (ms,
+    forecasts, ticks, moving objects, look-ahead cut, ran out of time);
+  - `check:` lines when a forecast turned out more than 8 units off what really happened;
+  - every death: where, what killed you, the last input and its decision, and a **cause**:
+    TOO LATE, NO TIMING WORKED, OUT OF TIME, NEXT INPUT LATE, FORECAST WRONG (with how far off),
+    UNASSISTED, NO INPUT;
+  - a summary on leaving: totals, deaths by %, deaths by cause (with where), forecast checks.
+- Console line glossary: `SAVED press @0.41 +16t (4f) 3->120 [max 48]` = the press at 0.41
+  through the tick (CBF sub-tick) was held back 16 ticks; as-is it survived 3 ticks, held back
+  it survives the full 120. `no save: ... dies in Nt (max, best +k -> Mt of H)` = no timing up
+  to max survived; the best one tried lasted M. `prediction budget hit` = ran out of time.
+  `ghost killed at tK by obj ID (type T)` = what the forecast crashed into. `plan: ... forecast
+  was off` = trust check fired.
+
+## 8. Menu and controls
+
+- **7** (any screen, v4.8) opens/closes the menu: Assistance, Wide, Rescue, Straight-fly guard,
+  Plan ahead, Macro guide; **Timing** (presets); **Tools** (copy log, statistics, show log
+  panel, run check, pause icon on/off, playback, pick guide macro, logs folder); **Playback**
+  (old autoplay with Discord-linked macros).
+- **8** killswitch (a small green dot top-left while assistance is off). **F8** copy log.
+- v4.9.1: no menu icon on screens (pause icon only if turned on in Tools); dark themed menu.
+
+## 9. Building and testing
+
+- Push to branch `v4` (remote `github`): GitHub Actions builds. Wait until
+  `ci-results:latest/status.txt` shows that commit with `outcome=success`. Compile errors are in
+  `latest/build.log`. The package is `latest/basu.input-buffer.geode`.
+- `python3 tests/run.py`: portable tests (no game needed). `python3 tests/verify_package.py
+  <file>`: checks the package (version, platform, GD and Geode versions).
+- **Nothing is tested in the real game by CI.** Behavior is only confirmed by the user playing and
+  sending logs.
+
+## 10. Design rules the user has set
+
+- Fixes must be **universal** (no level-specific hacks).
+- Assist more rather than less, but **only in the right direction**: never make an outcome worse
+  than doing nothing.
+- Deliver built `.geode` files (no local build steps for the user). Logs are automatic.
+- Keep within the per-click time limit. Never leave the real game changed after a forecast.
+
+## 11. Version history (v4.x)
+
+- **4.2.0**: Plan ahead (judging clicks with the next one in mind), 10f/12f presets, macro guide
+  (GDR/JSON), bigger menu.
+- **4.3.0**: removed 4.2 extras that blew the time limit; 4 ms hard cap with `coreDone`; robot
+  hold modeled on your own holds; wave spam rhythm; Rescue "last moment"; trust check; automatic
+  log copies.
+- **4.4.0**: moving objects predicted from observed motion (+ scout); orb timing by widest
+  clearance; "wider" timing for saves; trust check covers orbs; forecasts end at the next orb;
+  slow-click lines.
+- **4.5.0**: a jump into an orb is judged with the orb (follow-through + ¼, ½, ¾ orb clicks);
+  orb lead-in timing; robot lets go at the next orb.
+- **4.6.0**: moved objects GD's lookup misses are checked; windowed, cheap mover placement;
+  first-tick forecast-error grace; safe-but-tight clicks centered (headhitters).
+- **4.7.0**: full log (one file per level visit), Logs folder button.
+- **4.8.0**: much faster forecasts with many moving objects; adaptive look-ahead; wave
+  "more time for your next turn"; menu key anywhere; full log need-by notes.
+- **4.9.0**: full log classifies every death's cause and checks every forecast against
+  reality; speed/mini/game-speed context; summary by cause.
+- **4.9.1**: no on-screen menu icons (key only); restyled menu.
+
+## 12. What the latest logs showed (before 4.8/4.9)
+
+From about 730 deaths over New Record, Cosmic Cyclone, Aerial Gleam, Tidal Wave, Sonic Wave and
+Slaughterhouse:
+
+- Most deaths were in **wave**. About half of the wave clicks with no save came when the crash was
+  12 ticks or less away (too late for a delay-only buffer). Many other wave deaths came after a
+  turn that was fine only if the next turn came in time, and it came late.
+- In heavy moving levels, forecasts were 10-20x slower per tick, so clicks ran out of time
+  (New Record: 157 clicks hit the 4 ms limit, 75 searches stopped after one timing).
+- A number of deaths followed inputs judged safe, which points at forecast errors with moving
+  objects and triggers. The v4.9 log separates these from late clicks.
+
+## 13. Known limits and open questions
+
+- Delay-only: a late click can't be fixed. Wave depends on the player's next turns.
+- Forecast accuracy depends on predicting moving objects and triggers. Unknown motion (random,
+  oscillating, reacting) is extrapolated and can be wrong. The trust check and grace limit the
+  damage.
+- Per-tick cost in dense / moving-heavy levels is still the main constraint on how much the
+  buffer can search.
+- Untested assumptions to keep in mind: GD's step order for moved objects vs player, whether
+  holding the button activates an orb, how GD's collision areas work. They are inferred from
+  behavior, not confirmed in-game.
+- The original repository has no license; this fork is for personal use.
