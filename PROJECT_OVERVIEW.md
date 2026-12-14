@@ -13,11 +13,12 @@ source and needs to work on it. It describes v4.12.0. Read it before changing an
   searches later timings and holds your click back by the first (or best) timing that survives.
   It can only ever **delay** a click (up to 12 frames = 48 ticks for most modes, 4 frames = 16
   ticks for wave). It never moves a click earlier, and outside "Rescue" (cube-like modes) it
-  doesn't click for you.
+  doesn't click for you (Wave wall rescue, off by default, is the wave's equivalent).
 - **Intended use**: practice. It is not for verified or leaderboard runs.
 - **The player using it**: plays at 0.7x game speed (speedhack), 480 FPS, 240 TPS physics, with
   the separate mod Click Between Frames (CBF) loaded. Usual settings: 12f max delay, Plan ahead
-  on, Rescue on, Wide off, lookahead 120.
+  on, Rescue on, Wide off, lookahead 120. **Their clicks arrive on the alternate (player 2 side)
+  jump key** (`isPlayer1 == false` in one-player levels; logged as "(P2)").
 
 Units used everywhere: **tick** = one physics step (1/240 s). **1f** = 4 ticks (one 60 FPS
 frame). `st(n)` converts a 240-TPS tick count to the current physics rate.
@@ -63,23 +64,37 @@ All of this runs inside one click and must finish in time (section 6).
      early can be aligned to the macro's click (`guideDelay`).
    - **Orb alignment** (`alignOrb`): a click near an orb is aligned to the timing inside the orb
      that clears hazards widest (v4.4), checking the orb after it too (v4.5).
-   - **Wave spam rhythm** (v4.3): in fast wave spam, judged by the player's own recent rhythm.
+   - **Wave spam rhythm** (v4.3): in fast wave spam, judged by the player's own recent rhythm
+     (the next turn is assumed `rhythm` ticks after the click). Since v4.12 a spam save must also
+     last until 4 ticks past that turn without it; if none does, the normal wave search runs.
+     The rhythm resets every attempt.
    - **Base forecast**: "as you did it". `runBase()` calls the mode's scorer: `waveScore`,
      `robotScore` (tries hold lengths), `spiderScore`, `ufoScore`, `shipScore`, or
      `simulateOrbs` (cube/ball). The result is the number of ticks survived, or `horizon` if safe.
-   - **First-tick grace** (v4.6): if that forecast "dies" on its first tick while you're alive,
-     the killing object is ignored for 6 ticks and the base is run again (a forecast error).
+   - **First-tick grace** (v4.6, narrowed in v4.10): if that forecast "dies" on its first tick
+     while you're alive, the killing object is ignored for 3 ticks and the base is run again; it
+     only counts if the path then clearly goes on past that window.
    - **If safe as you did it**, it may still hold the click back a little:
      - wave: if a 1-6 tick delay gives clearly more time before your next turn is needed (v4.8);
      - jump into an orb: if 1-2 ticks later makes more orb-click times work (v4.5);
      - a tight pass (within 3 units of a hazard): if 1-3 ticks later passes clearly wider (v4.6).
-   - **Otherwise search**: `searchDelay` / `searchTwoPass` / `searchWave` try delays 1..maxDelay
-     (quick pass first, then full). The first safe one is used. With Plan ahead it may shift 1-2
-     ticks for clearance ("wider", v4.4), and a robust check tries ±half a tick.
+   - **Otherwise search**: `searchDelay` / `searchTwoPass` / `searchWave` / `searchSmallest`
+     (ship, robot, spider, UFO...) try delays 1..maxDelay (quick pass first, then full). The first
+     safe one is used. With Plan ahead (not wave/ship) it may shift 1-2 ticks for clearance
+     ("wider", v4.4), and a robust check tries ±half a tick.
+   - **Wave next-turn plan** (v4.10, actually running since v4.12): for a wave save, timings up to
+     8 ticks later are compared with `waveTurnWindow()`; the one that needs your next turn latest
+     (≥ 4 ticks later, window not much narrower) is used, or one needing no next turn at all.
+   - **Ship** (v4.12, setting `ship-buffer`, on): ship inputs are searched up to 4 ticks with
+     `shipScore` (safe if a recovery input 8/16/24 ticks before the crash works); only full saves.
+   - **Ran out of time** (`no-hitch-searches`, on since v4.12): the click waits one tick and the
+     search goes on from where it stopped (`resumeClick`, with its own 4 ms limit).
    - **SAVED / no save**: logged; on a save the click is queued for `delay - early` ticks.
 3. **`decided()`** runs after a decision: memory note, the **trust check** (records a save's
    forecast path and compares it with what really happens; if more than 8 units off, that spot
-   gets no more saves this session, v4.3), and the full log's **forecast check** (v4.9).
+   gets no more saves this session, v4.3; only when the click has time left), the **save watch**
+   (v4.11: a save without a trust check is still distrusted if you die before its forecast's safe
+   end + 6 ticks with no new press), and the full log's **forecast check** (v4.9).
 
 ### Forecasts (`simulate`)
 
@@ -90,9 +105,15 @@ All of this runs inside one click and must finish in time (section 6).
   toggles) are snapshotted and restored afterwards.
 - **It must leave the real game exactly as it was**: object positions, rotations and states are
   restored at the end of every forecast.
-- **A run ends "safe" when**: the whole look-ahead passes; or a cube/robot/ball lands and settles
-  (the landing rule); or a spider settles; or it reaches a portal; or, with Plan ahead, it
-  reaches your **next orb** alive (that orb is your next click). Since v4.5 it then follows
+- **A run ends "safe" when**: the whole look-ahead passes; or a cube/robot/ball/UFO lands and
+  settles (the landing rule: 2 ground ticks, 8 for ball, **then 6 more ticks survived**
+  (`LANDING_SETTLE`, v4.11); if those 6 fail, `simulate()` retries once with a jump again on the
+  landing tick and keeps the plain result if that fails too); or a spider settles; or it
+  reaches a portal it can't simulate; or it lives 20 ticks in a new mode after a mode portal
+  (`PORTAL_SETTLE`, v4.12); or, with Plan ahead, it reaches your **next orb** alive (that orb is
+  your next click).
+- `simulate()` is a wrapper (v4.11) around `simulateOnce()`, which is the actual forecast. A scope
+  guard (v4.10) puts everything a forecast moved back on any way out. Since v4.5 it then follows
   through the orb unclicked and `orbAhead` checks that clicking the orb ¼, ½ or ¾ of the way in
   works.
 - `simulateOrbs` wraps `simulate` for orbs: it tries both "orbs are clicked" and "not clicked",
@@ -118,11 +139,17 @@ All of this runs inside one click and must finish in time (section 6).
   under. The forecast moves objects without refiling them, so moved objects near the ghost that
   GD didn't hand over are added to the check (`collectMovedNear` / `injectMoved`).
 
-### Rescue (`tryAutoClick`)
+### Rescue (`tryAutoClick`) and Wave wall rescue (`tryWaveRescue`)
 
-When you're about to crash in a cube-like mode and haven't clicked, Rescue checks for the last
-moment a click still works and clicks then. Wave auto-turning was tried in old versions and
-removed (it turned into empty space).
+When you're about to crash in a cube-like mode (doing nothing crashes within 24 ticks) and
+haven't clicked, Rescue checks for the last moment a click (held your usual time) is fully safe
+and clicks then. **Your own press in the next 30 ticks is then swallowed** ("AUTO click: your own
+press ignored") so it doesn't jump twice. It needs a press of yours first each attempt. Until
+v4.12 it only armed on the P1 key, so it **never ran for this player** (alternate key); v4.12 is
+the first version where it does. v4.12 also skips distrusted spots and crashes 0-1 ticks away.
+
+Wave wall rescue (v4.10, off by default) turns the wave only when doing nothing hits something
+within 2 ticks, turning now lives 16 ticks, and turning a tick later wouldn't.
 
 ## 5. Settings (mod.json)
 
@@ -133,6 +160,8 @@ removed (it turned into empty space).
 | `rescue-inputs` | on | Rescue (above). |
 | `wide-window` / `wide-window-ms` | off / 500 | Hold very early clicks (in ms) until they would work. |
 | `ship-release-help` | on | Straight-fly guard for ship. |
+| `ship-buffer` | on (v4.12) | Ship assistance (max 4 ticks). Off = ship inputs untouched, as in 4.0.3. |
+| `wave-rescue` | off (v4.10) | Wave wall rescue (strict). |
 | `plan-ahead` | on | All the "judge the next click too" logic (v4.2+). Off = 4.0.3 behavior. |
 | `macro-guide` / `macro-guide-file` | off | Align clicks to a GDR/JSON macro of the level. |
 | `full-log` | on | The full log (section 7). |
@@ -168,10 +197,12 @@ menu key 7, then **Tools**, then **Logs folder**.
     look-ahead / until it lands / until your next orb / until a portal), and cost (ms,
     forecasts, ticks, moving objects, look-ahead cut, ran out of time);
   - `check:` lines when a forecast turned out more than 8 units off what really happened;
+  - `wave plan:`, `WAVE RESCUE`, `AUTO click`, `plan: ... no more saves at this spot` lines;
   - every death: where, what killed you, the last input and its decision, and a **cause**:
     TOO LATE, NO TIMING WORKED, OUT OF TIME, NEXT INPUT LATE, FORECAST WRONG (with how far off),
     UNASSISTED, NO INPUT;
-  - a summary on leaving: totals, deaths by %, deaths by cause (with where), forecast checks.
+  - a summary on leaving: totals, deaths by %, deaths by cause (with where), forecast checks
+    with a per-check error histogram (v4.10), wave rescue counts.
 - Console line glossary: `SAVED press @0.41 +16t (4f) 3->120 [max 48]` = the press at 0.41
   through the tick (CBF sub-tick) was held back 16 ticks; as-is it survived 3 ticks, held back
   it survives the full 120. `no save: ... dies in Nt (max, best +k -> Mt of H)` = no timing up
@@ -182,12 +213,12 @@ menu key 7, then **Tools**, then **Logs folder**.
 ## 8. Menu and controls
 
 - **7** (any screen, v4.8) opens/closes the menu: Assistance, Wide, Rescue, Straight-fly guard,
-  Plan ahead, Macro guide; **Timing** (presets); **Tools** (copy log, statistics, show log
+  Plan ahead, Macro guide, Wave wall rescue; **Timing** (presets; "Fine ticks & keys" opens the
+  Geode settings, where Ship assistance is); **Tools** (copy log, statistics, show log
   panel, run check, pause icon on/off, playback, pick guide macro, logs folder); **Playback**
   (old autoplay with Discord-linked macros).
 - **8** killswitch (a small green dot top-left while assistance is off). **F8** copy log.
 - v4.9.1: no menu icon on screens (pause icon only if turned on in Tools); dark themed menu.
-- v4.10.0: forecast restore guard; full-log causes judged from the input that mattered (fewer false FORECAST WRONG), error histogram; first-tick grace narrowed to 3t; wave next-turn window scoring; opt-in strict Wave wall rescue; web/ and legacy workflows removed; main.cpp split into src/parts.
 
 ## 9. Building and testing
 
@@ -231,7 +262,11 @@ menu key 7, then **Tools**, then **Logs folder**.
 - **4.11.0**: a landing only counts as safe if the next 6 ticks are survived (or a jump right at landing makes it); saves made without time for a trust check are still watched by their forecast's safe end.
 - **4.12.0**: Rescue works with the alternate jump key; wave saves leave the next turn more time (the v4.10 scoring now actually runs); spam saves need slack; Ship assistance (setting, on); runs through mode portals can count; searches that run out of time go on next tick.
 
-## 12. What the latest logs showed (before 4.8/4.9)
+## 12. What the logs showed
+
+See `RECENT_CHANGES.md` for the v4.10-4.12 logs (Dec 13-14) and what each change was based on.
+
+Earlier (before 4.8/4.9):
 
 From about 730 deaths over New Record, Cosmic Cyclone, Aerial Gleam, Tidal Wave, Sonic Wave and
 Slaughterhouse:
@@ -252,6 +287,8 @@ Slaughterhouse:
   damage.
 - Per-tick cost in dense / moving-heavy levels is still the main constraint on how much the
   buffer can search.
+- **The user reports v4.12 feels worse** ("this sucks"); see `RECENT_CHANGES.md`, section
+  "Suspects", for what v4.12 changed that they had never experienced before.
 - Untested assumptions to keep in mind: GD's step order for moved objects vs player, whether
   holding the button activates an orb, how GD's collision areas work. They are inferred from
   behavior, not confirmed in-game.
