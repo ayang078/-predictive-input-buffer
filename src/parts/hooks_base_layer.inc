@@ -350,6 +350,10 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
                 trust.active = false;  // v4.3: your next input: the save's forecast is no longer what happens
             }
             recordRealInput(down, p1);
+            ++realInputs;  // v4.14
+            if (down) {
+                ++realPresses;
+            }
         }
         if (!buf.simulating && button == 1 && !buf.injecting) {
             // v6 port (v3.6.x): Wide early-click matching and Straight-fly guard see the input first

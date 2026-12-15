@@ -1,4 +1,4 @@
-# Recent changes (v4.9.1 → v4.13.0) and a brief for diagnosing them
+# Recent changes (v4.9.1 → v4.14.0) and a brief for diagnosing them
 
 Read `PROJECT_OVERVIEW.md` first for how the mod works. This file covers what changed since
 v4.9.1, what each change was based on, and what to suspect. v4.13 answers the player's "v4.12 sucks"
@@ -110,6 +110,43 @@ TOO LATE 53 (43 wave), UNASSISTED 34 (16 ship), OUT OF TIME 10.
    the budget queues the click for 1 tick and `resumeClick` continues from the cut delay. The
    resumed search now gets its own 4 ms `simDeadline` (it had none).
 7. Full log: spam-judged wave inputs set `lastBase` (they showed "not judged" → UNASSISTED).
+
+## v4.14.0 (the player's seven v4.13 logs, Dec 15)
+
+The player: the buffer makes some clicks impossible (with assistance off they make them), it
+"only does the too-early or too-late click", forecasts go to wrong places, mini wave spam rhythm
+is broken, the ship feels worse, the menu looks bad. Findings (scripts over all seven logs):
+
+- Acu 62%: 13 deaths, all right after held-back clicks (many +11..+14t from no-hitch resumes,
+  "FORECAST WRONG (after a save)" x9); assistance off: passed first try.
+- Where a judged click went through unchanged and its forecast said it crashes within 60t (no new
+  press before), the player lived past the predicted crash 37% of the time in cube, 39% in wave.
+- 98 of 202 off-checks with diagnostics differ in mode / size / gravity (forecast took a gravity
+  flip, mini portal or mode portal the real player didn't, or the reverse; e.g. Acu 30% mini wave:
+  the forecast was mini 70-90 units before the player). Root cause not found from logs.
+- Non-wave saves: 6% died within 45t with few movers and a complete search, 14% with heavy
+  movers, 30% with heavy movers and a search cut short.
+- 275 already-safe wave turns held back (v4.8 next-turn delays + v4.12 wave plan), most by 6t;
+  after a respawn the rhythm is unknown, so the first spam taps got them.
+- 111 "search went on" holds; resumed saves died 27% (cube 30%) within 45t.
+- One click took 98.5 ms with ~1 ms of forecasting (full log disk write suspected).
+
+Changes:
+1. `distrustAround(x)` marks +-45 units as untrusted (every mode; `distrusted` no longer needs
+   Plan ahead or excludes wave; the spam rhythm path and Rescue respect it). Sources:
+   - `saveMarkDeath`: a death within 60t of a held-back click, inside its forecast window
+     (`safeWhyByDelay`/`safeAtByDelay`; unknown window counts as inside) with no new press (any
+     new input for wave / ship) since -> distrust; with a new press since -> a strike, 2 strikes
+     within +-45 units -> distrust.
+   - `checkDistrustStep`: the forecast check of any judged input (now recorded without the full
+     log too) more than 12 units off, or more than 8 with a different mode / size / gravity,
+     within 30t of the click -> distrust (about 3-5% of each level in these logs).
+2. `no-hitch-searches` off (profile).
+3. `WAVE_SAFE_TURN_DELAYS = false` gates the v4.8 next-turn save and the v4.12 wave plan.
+4. Wave tapping fast (last gap <= 20t): max delay = max(1t, last gap / 2).
+5. `ship-buffer` renamed `ship-assist`, default off.
+6. Menu rewritten (400x280, slider switches, two columns, footer).
+7. Full log kept in memory, written at deaths / level end (or past 1 MB between clicks).
 
 ## v4.13.0 (another model's review of the v4.12 logs, Dec 14)
 

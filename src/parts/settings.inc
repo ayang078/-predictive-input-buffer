@@ -47,7 +47,7 @@
         buf.moreTime = cbfSetting<bool>("more-time-death-spots");
         buf.dashAutoRelease = cbfSetting<bool>("dash-auto-release");
         buf.perfLog = cbfSetting<bool>("perf-log");
-        buf.shipBuffer = cbfSetting<bool>("ship-buffer");
+        buf.shipBuffer = cbfSetting<bool>("ship-assist");
         buf.lateCrash = static_cast<int>(cbfSetting<int64_t>("cube-late-crash"));
         buf.robustSaves = cbfSetting<bool>("robust-saves");
         buf.ignoreTouching = cbfSetting<bool>("ignore-touching-hazards");

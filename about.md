@@ -1,3 +1,14 @@
+# v4.14.0
+
+From your seven v4.13 logs (New Record, Zodiac, Acu, EKO, Fiberglass, Tidal Wave, Cosmic Cyclone):
+
+- **It stops holding back clicks where its forecast has been wrong.** Acu 62%: 13 deaths in a row, every one right after the buffer held your click back (often by 11-14 ticks); with assistance off you made it the first time. Now, if you die while a held-back click's forecast still said you'd be fine, or its search ran out of time, clicks around that spot are left alone for the rest of the session. The same happens wherever any click's forecast goes clearly wrong within half a second (more than 12 units off, or a different mode, size or gravity than you). In your logs that's about 3-5% of each level. It works in wave too, and Rescue doesn't auto-click there either.
+- **No more waiting a tick when a search runs out of time.** A slow search used to hold your click a tick and keep going. That added a tick to 111 of your clicks, mostly for nothing, and the saves it did find died 27% of the time. Now your click goes through when you made it.
+- **Wave turns that are already safe are never held back.** 275 safe wave turns in these logs were held back (most by 6 ticks) "to give your next turn more time". That broke your rhythm, worst on the first taps after a respawn. And while you're tapping fast, a turn that does need a save is held back at most half your last gap, so it can't run into your next tap.
+- **Ship assistance is off again** (Ship assist in the menu turns it back on).
+- **New menu look:** one dark panel, a master switch, real on/off sliders in two columns, a footer bar.
+- **No stutter from the log:** the full log is now written to disk at your deaths, not in the middle of a click (one click took 98 ms, almost all of it outside the forecasts).
+
 # v4.13.0
 
 From another model's review of your v4.12 logs (Fiberglass, Verdant Landscape, Shardscapes, Cosmic Cyclone):

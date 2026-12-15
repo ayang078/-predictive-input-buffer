@@ -129,7 +129,117 @@
         }
     }
 
+    // v4.14: a spot is left alone (no held-back clicks, no auto clicks) for the rest of the session
+    // once its forecast is shown wrong there, in any mode. Wider than one slice: the same click
+    // lands 10-40 units apart from attempt to attempt.
+    constexpr float DISTRUST_RADIUS = 45.f;
+    int distrustNoted = -100000;
+
+    void distrustAround(float x, std::string const& why) {
+        int lo = static_cast<int>(std::floor((x - DISTRUST_RADIUS) / 15.f));
+        int hi = static_cast<int>(std::floor((x + DISTRUST_RADIUS) / 15.f));
+        bool fresh = false;
+        for (int s = lo; s <= hi; ++s) {
+            fresh = fresh || !untrusted.contains(s);
+            ++untrusted[s];
+        }
+        if (fresh) {
+            say("plan: {} at x {:.0f}: clicks around here are left alone for the rest of this session", why, x);
+        }
+    }
+
+    // v4.14 outcome check. Every held-back click is remembered for a moment. Dying while its forecast
+    // still said you'd be fine (or with no forecast end recorded: a search that ran out of time) means
+    // that forecast was wrong where it moved your click. Acu 62%: 13 deaths in a row right after held
+    // clicks; with assistance off you made it the first time.
+    struct SaveMark {
+        bool active = false;
+        bool steered = false;   // wave / ship: any input after it counts as yours, not only presses
+        int tick = 0;
+        float x = 0.f;
+        int safeWhy = -2;       // as buf.runSafeWhy; -2 = no forecast end recorded
+        int safeAt = 0;
+        int presses = 0, inputs = 0;  // your input counts when it was made
+    };
+    std::array<SaveMark, 6> saveMarks {};
+    size_t saveMarkNext = 0;
+    int realPresses = 0, realInputs = 0;
+    std::unordered_map<int, int> followedStrikes;  // slice -> deaths after a save you followed up on
+
+    void markSave(PlayerObject* p1, PlayerObject* p2, int delay) {
+        auto& m = saveMarks[saveMarkNext++ % saveMarks.size()];
+        m.active = true;
+        m.steered = p1->m_isDart || p1->m_isShip || (p2 && (p2->m_isDart || p2->m_isShip));
+        m.tick = tickCount;
+        m.x = p1->getPositionX();
+        bool known = delay >= 0 && delay < static_cast<int>(buf.safeWhyByDelay.size());
+        m.safeWhy = known ? buf.safeWhyByDelay[delay] : -2;
+        m.safeAt = known ? buf.safeAtByDelay[delay] : 0;
+        m.presses = realPresses;
+        m.inputs = realInputs;
+    }
+
+    void clearSaveMarks() {
+        for (auto& m : saveMarks) {
+            m.active = false;
+        }
+    }
+
+    void saveMarkDeath() {
+        for (auto& m : saveMarks) {
+            if (!m.active) {
+                continue;
+            }
+            m.active = false;
+            int at = tickCount - m.tick;
+            if (at < 0 || at > st(60)) {
+                continue;
+            }
+            bool vouched = m.safeWhy == -2 || (m.safeWhy == -1 ? at < m.safeAt : at <= m.safeAt);
+            if (!vouched) {
+                continue;  // past where its forecast vouched for you: a later obstacle, not this save
+            }
+            bool followed = m.steered ? realInputs > m.inputs : realPresses > m.presses;
+            if (!followed) {
+                distrustAround(m.x, m.safeWhy == -2 ? fmt::format("you died {}t after a held-back click (its search ran out of time)", at)
+                                                   : fmt::format("you died {}t after a held-back click whose forecast said fine until t{}", at,
+                                                         m.safeAt));
+                continue;
+            }
+            int s = static_cast<int>(std::floor(m.x / 15.f));
+            int sum = 0;
+            for (int k = s - 3; k <= s + 3; ++k) {
+                auto it = followedStrikes.find(k);
+                sum += it == followedStrikes.end() ? 0 : it->second;
+            }
+            ++followedStrikes[s];
+            if (sum + 1 >= 2) {
+                distrustAround(m.x, "twice now you died soon after a held-back click here");
+            }
+        }
+    }
+
+    // a held-back click you lived 90 ticks past: it worked
+    void saveMarkTick() {
+        for (auto& m : saveMarks) {
+            if (m.active && tickCount - m.tick > st(90)) {
+                m.active = false;
+            }
+        }
+    }
+
+    // v4.14: a forecast check (any judged input) that went clearly wrong within 30 ticks of the click
+    void checkDistrustStep() {
+        if (logCheck.wrongAt < 0 || logCheck.distrusted || !logCheck.recorded) {
+            return;
+        }
+        logCheck.distrusted = true;
+        distrustAround(logCheck.clickX, fmt::format("the forecast was {:.0f} units off {}t after a click", logCheck.wrongErr,
+                                                    logCheck.wrongAt));
+    }
+
     void trustDeath() {
+        saveMarkDeath();  // v4.14
         saveWatchDeath();
         if (trust.active && trust.index < trust.limit) {
             distrust("you died, it said you'd live", std::max(trust.index, 0));

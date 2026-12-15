@@ -209,12 +209,14 @@ class $modify(BufPlayLayer, PlayLayer) {
         buf.autoClicked = false;
         saveWatch.active = false;  // v4.13
         autoWatch.active = false;
+        clearSaveMarks();  // v4.14 (a death already judged them)
         buf.waveRescued = false;
         buf.rapid = 0;
         forgetPress();
         fullDeath(this, player, object);  // v4.7 (before the forecast check's own line)
         memoryDeath();
         trustDeath();
+        logCheck.active = false;  // v4.14: also without the full log (it runs either way now)
         benchFinish();
         refreshHeatmap();
         endAttempt();
@@ -255,6 +257,8 @@ class $modify(BufPlayLayer, PlayLayer) {
         loadProfile();
         untrusted.clear();      // v4.3 trust check: per level session
         autoUntrusted.clear();  // v4.13
+        followedStrikes.clear();  // v4.14
+        clearSaveMarks();
         trust.active = false;
         guideLoad(this, true);  // v4.2 macro guide
         buf.ghost1 = makeGhost(this);
@@ -450,7 +454,7 @@ class $modify(BufPlayLayer, PlayLayer) {
         if (fullLog.open && !(autoplay.active && autoplay.generating)) {
             ++fullLog.completes;
             fullWrite(fmt::format("[{:>6}] LEVEL COMPLETE (attempt {})", logClock, fullLog.attempts));  // v4.7
-            fullLog.out.flush();
+            fullFlush();
         }
         bool wasGenerating = autoplay.active && autoplay.layer == this && autoplay.generating;
         autoplayFinished(this);
@@ -477,6 +481,7 @@ class $modify(BufPlayLayer, PlayLayer) {
         moversBuilt = -1;  // v4.8: objects go back to their start, the cached movers are stale
         // v4.12: your input rhythm starts over with the attempt (the gap across a restart isn't one)
         recentGaps[0] = recentGaps[1] = recentGaps[2] = 1000;
+        logCheck.active = false;  // v4.14
         buf.sinceInput = 999;
         buf.rapid = 0;
         wideForget();

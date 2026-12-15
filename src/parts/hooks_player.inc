@@ -64,6 +64,11 @@ class $modify(BufPlayerObject, PlayerObject) {
             driftStep(this);
             trustStep(this);
             logCheckStep(this);  // v4.9
+            checkDistrustStep(); // v4.14
+            saveMarkTick();
+            if (fullLog.pend.size() > (1u << 20)) {
+                fullFlush();  // v4.14: a long run with no death: written between clicks, not in one
+            }
             if (buf.enabled && !buf.killed && !autoplay.active) {
                 scoutMovers(layer, this);
             }

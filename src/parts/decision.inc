@@ -322,6 +322,13 @@
                 maxDelay = 0;
             }
         }
+        // v4.14 wave tapping fast: a held-back turn is at most half your last gap late, so it
+        // still comes well before your next tap. A bigger hold made your next tap wait behind it
+        // (both turns at once) or left it a sliver of a segment: in mini wave spam that broke your
+        // rhythm.
+        if (anyWave && recentGaps[0] <= st(20)) {
+            maxDelay = std::min(maxDelay, std::max(st(1), recentGaps[0] / 2));
+        }
         if (resuming) {
             maxDelay -= resumeEntry.elapsed;  // the time since your click counts
             if (maxDelay < searchFrom) {
@@ -346,7 +353,8 @@
         }
 
         // v4.3 trust check: a spot where a save's forecast was wrong this session gets no saves
-        bool distrusted = buf.planAhead && !untrusted.empty() && !anyWave && untrustedNear(sliceOf(p1));
+        // v4.14: wave too, and spots found by the outcome / forecast checks (see distrustAround)
+        bool distrusted = !untrusted.empty() && untrustedNear(sliceOf(p1));
         // v4.2 macro guide: the bot's next input of this kind, if it's up to the max delay away
         int guideK = (buf.guideOn && !resuming && !twoPlayer && !anyShip && !distrusted) ? guideDelay(layer, p1, down, maxDelay) : -1;
 
@@ -415,7 +423,7 @@
         // cost a full search. With a steady rhythm, the forecast now turns where your next input
         // comes: an input is fine if it lasts until then; one that crashes first (too early) is
         // held back the least it takes to make it past your next turn.
-        int rhythm = (cubeStyleWave && buf.planAhead && !dual && !resuming && guideK <= 0) ? waveRhythm() : 0;
+        int rhythm = (cubeStyleWave && buf.planAhead && !dual && !resuming && guideK <= 0 && !distrusted) ? waveRhythm() : 0;
         if (rhythm > 0) {
             struct PlanReset {
                 bool bounds = buf.checkManualWaveBounds;
@@ -698,7 +706,7 @@
             // coming a little too late, and the buffer can't move a click earlier. So if waiting
             // 1-6 ticks with this turn pushes that deadline at least 4 ticks later (or needs no next
             // turn at all), the turn waits: you get that much more time for the next one.
-            if (buf.planAhead && cubeStyleWave && buf.baseEscape >= 0 && buf.baseCrash > 0 && !twoPlayer && !dual && !distrusted &&
+            if (WAVE_SAFE_TURN_DELAYS && buf.planAhead && cubeStyleWave && buf.baseEscape >= 0 && buf.baseCrash > 0 && !twoPlayer && !dual && !distrusted &&
                 !buf.train && !resuming && guideK <= 0 && !buf.simAborted && clickMs() < HARD_MS * 0.4) {
                 struct RestoreBounds {
                     bool previous = buf.checkManualWaveBounds;
@@ -982,8 +990,8 @@
         // one that needs your next turn latest is used, if that's at least 4 ticks later; one that
         // needs no next turn at all wins outright. (v4.10 meant to do this, but its switch was one
         // that's never on for the wave, so it never ran.)
-        if (buf.planAhead && cubeStyleWave && !twoPlayer && !dual && !fromMemory && buf.coreDone && !buf.train && guideK <= 0 &&
-            !resuming && !distrusted && clickMs() < HARD_MS * 0.4) {
+        if (WAVE_SAFE_TURN_DELAYS && buf.planAhead && cubeStyleWave && !twoPlayer && !dual && !fromMemory && buf.coreDone && !buf.train &&
+            guideK <= 0 && !resuming && !distrusted && clickMs() < HARD_MS * 0.4) {
             struct ClearReset {
                 ~ClearReset() { buf.trackClear = false; }
             } clearReset;

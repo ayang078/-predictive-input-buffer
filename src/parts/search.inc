@@ -312,6 +312,9 @@
     // search itself keeps its budget.
     void decided(PlayLayer* layer, PlayerObject* p1, PlayerObject* p2, bool dual, int delay, bool down, int horizon, int releaseAfter) {
         memoryNote(p1, delay);
+        if (delay > 0) {
+            markSave(p1, p2, delay);  // v4.14
+        }
         trust.active = false;
         saveWatch.active = false;
         // v4.3 trust check: a save (not wave or ship: those are steered input by input) with time to spare
@@ -360,8 +363,13 @@
             saveWatch.safeAt = buf.safeAtByDelay[delay];
             saveWatch.until = buf.safeAtByDelay[delay];  // v4.13: not past it (a landing's includes its settle)
         }
-        if (fullLog.open) {
-            recordLogCheck(layer, p1, p2, dual, delay, down, horizon, releaseAfter, trust.active);  // v4.9
+        // v4.14: every judged input's forecast is checked against what really happens (it was only
+        // with the full log open); where it goes clearly wrong, the spot is left alone
+        recordLogCheck(layer, p1, p2, dual, delay, down, horizon, releaseAfter, trust.active);  // v4.9
+        logPending.clickX = p1->getPositionX();
+        if (!fullLog.open && logPending.recorded) {
+            logCheck = std::move(logPending);
+            logPending = {};
         }
         if (clickMs() > HARD_MS * 0.75) {
             finishDrift("");  // no time left for the debug runs this click

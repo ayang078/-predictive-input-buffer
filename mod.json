@@ -6,11 +6,11 @@
 		"mac": "2.2091",
 		"ios": "2.2091"
 	},
-	"version": "v4.13.0",
+	"version": "v4.14.0",
 	"id": "basu.input-buffer",
 	"name": "Click Before Frames",
 	"developer": "BASU",
-	"description": "BASU 4.13.0: the 4.0.3 Legacy buffer with Plan ahead (moving objects, tight gaps, wave spam, roomier next wave turns), 10f / 12f stages, last-moment Rescue, an optional macro guide and a full log of every level you play.",
+	"description": "BASU 4.14.0: the 4.0.3 Legacy buffer with Plan ahead (moving objects, tight gaps, wave spam, roomier next wave turns), 10f / 12f stages, last-moment Rescue, an optional macro guide and a full log of every level you play.",
 	"settings": {
 		"delay-ticks": {
 			"type": "int",
@@ -72,17 +72,17 @@
 			"default": true,
 			"description": "Single-player ship, tight spots only. When the ship is walled in (switching would run into the other side soon too), it keeps you off the ceiling and floor at the true last moment: only when your input crashes within 24 ticks and one tick later would be too late. Your input steers: holding hugs the ceiling, letting go hugs the floor. With room to correct (open ship parts, big moves) it never touches your input. It gives the ship back once there's room. It only presses for you after you've pressed this attempt, and stays out near portals, in dual and 2-player."
 		},
-		"ship-buffer": {
+		"ship-assist": {
 			"type": "bool",
 			"name": "Ship assistance",
-			"default": true,
-			"description": "Buffers ship presses and releases like the other modes, with at most 4 ticks (1 frame at 60 fps) of delay: only when your input as you made it crashes even if you steer again in time, and a slightly later one is safe. Off = ship inputs go straight to the game (as in 4.0.3)."
+			"default": false,
+			"description": "Off by default (since 4.14: the ship felt worse with it). On = ship presses and releases are judged like the other modes and held back at most 4 ticks (1 frame at 60 fps), only when your input as you made it crashes even if you steer again in time and a slightly later one is safe. Off = ship inputs go straight to the game, as in 4.0.3."
 		},
 		"plan-ahead": {
 			"type": "bool",
 			"name": "Plan ahead",
 			"default": true,
-			"description": "Smarter judging. Objects that are moving right now are put where they'll be (not where they were), whatever moves them. Tight spots (headhitters, gaps): of the timings that make it, the one that passes spikes widest is used, not the one that only just scrapes by, even when your own timing would make it by a hair. A click that takes you into your next orb only counts as safe if that orb can still be clicked (it's tried a quarter, half and three quarters into the orb); a safe one waits a tick or two if that leaves the orb easier. Saves are checked with you half a tick ahead or behind (when there's time); later orbs may be hit a little late like you would; wave spam is judged by your own rhythm; a wave turn that's only safe if you turn again soon waits a few ticks when that gives you clearly more time for the next turn; a robot save never counts on a shorter hold than you use. After each save the forecast is compared with what really happens; where it was wrong, that spot gets no more saves this session. Off = the 4.0.3 behavior."
+			"description": "Smarter judging. Objects that are moving right now are put where they'll be (not where they were), whatever moves them. Tight spots (headhitters, gaps): of the timings that make it, the one that passes spikes widest is used, not the one that only just scrapes by, even when your own timing would make it by a hair. A click that takes you into your next orb only counts as safe if that orb can still be clicked (it's tried a quarter, half and three quarters into the orb); a safe one waits a tick or two if that leaves the orb easier. Saves are checked with you half a tick ahead or behind (when there's time); later orbs may be hit a little late like you would; wave spam is judged by your own rhythm; a robot save never counts on a shorter hold than you use. Every judged click's forecast is compared with what really happens; where it goes clearly wrong, or you die right after a held-back click while its forecast said you'd be fine, clicks around that spot are left alone for the rest of the session. Off = the 4.0.3 behavior."
 		},
 		"wave-rescue": {
 			"type": "bool",

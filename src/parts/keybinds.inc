@@ -67,7 +67,7 @@ namespace {
             refreshAssistanceDisplay();
         });
         for (auto* key : { "wide-window", "rescue-inputs", "ship-release-help", "plan-ahead", "macro-guide", "wave-rescue",
-                 "ship-buffer" }) {
+                 "ship-assist", "full-log" }) {
             listenForSettingChanges<bool>(key, [](bool) {
                 readSettings();
                 if (auto* layer = GameManager::get()->m_playLayer; layer && layer == buf.owner) {

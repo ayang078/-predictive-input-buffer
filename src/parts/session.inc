@@ -102,7 +102,7 @@
     // anything in) the normal settings apply.
     // v2.58: the stage and low latency are no longer per level; they're the same everywhere.
     constexpr char const* PROFILE_KEYS[] = { "robust-saves", "orb-align", "orb-timing", "level-memory",
-        "more-time-death-spots", "ship-buffer", "ufo-smart", "ball-smart", "swing-smart", "cbf-sync", "predict-moving-objects",
+        "more-time-death-spots", "ship-assist", "ufo-smart", "ball-smart", "swing-smart", "cbf-sync", "predict-moving-objects",
         "training-mode" };
 
     struct Globals {

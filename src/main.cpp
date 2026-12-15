@@ -120,7 +120,10 @@ namespace cbfprofile {
             "smart-prediction", "predict-through-portals", "orb-assume-hit", "orb-try-both", "orb-align",
             "full-ghost-state", "robot-smart", "spider-smart", "ufo-smart", "ball-smart", "swing-smart",
             "predict-move-triggers", "cbf-sync", "performance-mode",
-            "no-hitch-searches",  // v4.12: a search that ran out of time goes on next tick (v3.x default)
+            // v4.14: "no-hitch-searches" is off again. A search that ran out of time held your click
+            // a tick and went on; in your logs that added a tick to 111 clicks, mostly for nothing,
+            // and the saves it did find died 27% of the time (Acu 62%: +11 to +14 ticks). Out of time,
+            // your click goes through when you made it.
         };
         if (k == "auto-release-normal-runs") return rescue();
         for (auto o : on) {

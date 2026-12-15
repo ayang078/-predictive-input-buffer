@@ -1,7 +1,7 @@
 # Click Before Frames (BASU input buffer): project overview
 
 This document explains the whole project for someone (a person or another AI) who has the
-source and needs to work on it. It describes v4.13.0. Read it before changing anything.
+source and needs to work on it. It describes v4.14.0. Read it before changing anything.
 
 ## 1. What the mod is
 
@@ -30,7 +30,7 @@ frame). `st(n)` converts a 240-TPS tick count to the current physics rate.
 - v3.7.8: the last version before the branch used today.
 - **v4.0.3 "Legacy"**: a ChatGPT rewrite on top of v3.7.8. Compact menu, fixed profile for most
   old settings. This is the base the current work builds on.
-- **v4.2.0 to v4.13.0**: Claude's work on branch `v4` (see section 11 for each version).
+- **v4.2.0 to v4.14.0**: Claude's work on branch `v4` (see section 11 for each version).
 
 ## 3. Repository layout
 
@@ -82,12 +82,12 @@ All of this runs inside one click and must finish in time (section 6).
      (ship, robot, spider, UFO...) try delays 1..maxDelay (quick pass first, then full). The first
      safe one is used. With Plan ahead (not wave/ship) it may shift 1-2 ticks for clearance
      ("wider", v4.4), and a robust check tries ±half a tick.
-   - **Wave next-turn plan** (v4.10, actually running since v4.12): for a wave save, timings up to
+   - **Wave next-turn plan** (v4.10, ran in v4.12-4.13, **off since v4.14**: `WAVE_SAFE_TURN_DELAYS`): for a wave save, timings up to
      8 ticks later are compared with `waveTurnWindow()`; the one that needs your next turn latest
      (≥ 4 ticks later, window not much narrower) is used, or one needing no next turn at all.
-   - **Ship** (v4.12, setting `ship-buffer`, on): ship inputs are searched up to 4 ticks with
+   - **Ship** (v4.12, setting `ship-buffer`; since v4.14 `ship-assist`, **off by default**): ship inputs are searched up to 4 ticks with
      `shipScore` (safe if a recovery input 8/16/24 ticks before the crash works); only full saves.
-   - **Ran out of time** (`no-hitch-searches`, on since v4.12): the click waits one tick and the
+   - **Ran out of time** (`no-hitch-searches`, on in v4.12-4.13, **off since v4.14**: the click goes through on time): the click waits one tick and the
      search goes on from where it stopped (`resumeClick`, with its own 4 ms limit). Since v4.13
      only once (`MAX_RESUMES` 1) and only while the crash is more than 2 ticks past where it
      stopped (and at least 6 ticks away); one that still finds nothing is logged as "search went
@@ -171,7 +171,7 @@ within 2 ticks, turning now lives 16 ticks, and turning a tick later wouldn't.
 | `rescue-inputs` | on | Rescue (above). |
 | `wide-window` / `wide-window-ms` | off / 500 | Hold very early clicks (in ms) until they would work. |
 | `ship-release-help` | on | Straight-fly guard for ship. |
-| `ship-buffer` | on (v4.12) | Ship assistance (max 4 ticks). Off = ship inputs untouched, as in 4.0.3. |
+| `ship-assist` | off (v4.14; was `ship-buffer`, on, in 4.12-4.13) | Ship assistance (max 4 ticks). Off = ship inputs untouched, as in 4.0.3. |
 | `wave-rescue` | off (v4.10) | Wave wall rescue (strict). |
 | `plan-ahead` | on | All the "judge the next click too" logic (v4.2+). Off = 4.0.3 behavior. |
 | `macro-guide` / `macro-guide-file` | off | Align clicks to a GDR/JSON macro of the level. |
@@ -272,6 +272,7 @@ menu key 7, then **Tools**, then **Logs folder**.
 - **4.10.0**: wave next-turn windows, strict Wave wall rescue (off by default), truer death causes in the full log, code split into parts.
 - **4.11.0**: a landing only counts as safe if the next 6 ticks are survived (or a jump right at landing makes it); saves made without time for a trust check are still watched by their forecast's safe end.
 - **4.12.0**: Rescue works with the alternate jump key; wave saves leave the next turn more time (the v4.10 scoring now actually runs); spam saves need slack; Ship assistance (setting, on); runs through mode portals can count; searches that run out of time go on next tick.
+- **4.14.0**: spots where a forecast went wrong (a death inside a held-back click's forecast window, or any check more than 12 units off / a different mode, size or gravity within 30 ticks) are left alone for the session, in every mode; no-hitch searches off; already-safe wave turns are never held back, and holds while tapping fast are capped at half the last gap; Ship assistance off by default (new key `ship-assist`); new menu layout; the full log is written to disk only at deaths.
 - **4.13.0**: Rescue tightened (no UFO / swing, crash within 16 ticks, your press is only its copy within 6 ticks and then holds it, a spot it failed at gets no more auto clicks); a search that went on finds a save on its first extra tick or lets your click through, logged as no save; save watch no longer blames deaths past the forecast's safe end; ghost copies 33 more player fields; full-log fixes (forecasts cut short, dual P2 deaths, what differed where a forecast went off); robot hold tries capped at 4.
 
 ## 12. What the logs showed

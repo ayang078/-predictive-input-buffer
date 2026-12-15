@@ -10,6 +10,11 @@
     constexpr int LANDING_SETTLE = 6;
     // v4.12: ticks a run has to live in a new mode after a mode portal to count as made it
     constexpr int PORTAL_SETTLE = 20;
+    // v4.14: a wave turn that's already safe is never held back any more. Holding safe turns back
+    // 3-8 ticks "to give your next turn more time" (v4.8) and the v4.12 "wave plan" moved 275 safe
+    // turns in your last seven logs, most by 6 ticks, and broke your spam rhythm (worst on the
+    // first taps after a respawn, before your rhythm is known again).
+    constexpr bool WAVE_SAFE_TURN_DELAYS = false;
     // v4.13 Rescue: it only clicks for you when doing nothing crashes within this many ticks (it
     // used to from 24, ahead of your own click: in your v4.12 logs your press came 2-14 ticks after
     // it and the auto click's jump died), and only your press within RESCUE_COPY ticks after it
@@ -514,6 +519,7 @@
     // summary when you leave. One file per level visit, the newest 40 kept.
     struct FullLog {
         std::ofstream out;
+        std::string pend;  // v4.14: written to disk only at deaths / level end, never during a click
         bool open = false;
         long bytes = 0;
         int sinceFlush = 0;
@@ -558,6 +564,10 @@
         int safeAt = 0;     // ticks after your click (with a crash: the tick it crashes)
         bool recorded = false;
         bool steered = false;  // v4.10: wave / ship (the forecast assumes no next input)
+        float clickX = 0.f;    // v4.14: where the click was made
+        bool distrusted = false;
+        int wrongAt = -1;      // v4.14: first tick (within 30) it was clearly wrong: > 12 units, or a
+        float wrongErr = 0.f;  // different mode / size / gravity while more than 8 units off
         // v4.13: the ghost's state at each recorded tick (vy, mode, size, gravity), and yours and
         // the forecast's where it first went off, so a check line says what differed
         std::vector<std::array<float, 3>> notes;  // vy, mode code, flags (1 upside down, 2 mini)
@@ -583,6 +593,18 @@
             }
             float err = ccpDistance(real->getPosition(), logCheck.path[logCheck.index]);
             logCheck.maxErr = std::max(logCheck.maxErr, err);
+            if (logCheck.wrongAt < 0 && logCheck.index <= st(30) && err > 8.f) {
+                bool differs = false;
+                if (logCheck.index < static_cast<int>(logCheck.notes.size())) {
+                    auto you = playerNote(real);
+                    auto const& g = logCheck.notes[logCheck.index];
+                    differs = you[1] != g[1] || you[2] != g[2];
+                }
+                if (err > 12.f || differs) {
+                    logCheck.wrongAt = logCheck.index;
+                    logCheck.wrongErr = err;
+                }
+            }
             if (err > 8.f && logCheck.offAt < 0) {
                 logCheck.offAt = logCheck.index;
                 logCheck.offYou = playerNote(real);
@@ -602,15 +624,24 @@
         if (!fullLog.open || fullLog.bytes > FULL_LOG_CAP) {
             return;
         }
-        fullLog.out << line << '\n';
+        // v4.14: kept in memory and written out at the next death (or level end). A disk write
+        // inside a click could stall it: one Fiberglass click took 98.5 ms with about 1 ms of
+        // forecasting in it.
+        fullLog.pend.append(line);
+        fullLog.pend.push_back('\n');
         fullLog.bytes += static_cast<long>(line.size()) + 1;
         if (fullLog.bytes > FULL_LOG_CAP) {
-            fullLog.out << "(log full at 16 MB: nothing more is written)\n";
+            fullLog.pend.append("(log full at 16 MB: nothing more is written)\n");
         }
-        if (++fullLog.sinceFlush >= 100) {
+    }
+
+    void fullFlush() {
+        if (!fullLog.pend.empty() && fullLog.out) {
+            fullLog.out.write(fullLog.pend.data(), static_cast<std::streamsize>(fullLog.pend.size()));
             fullLog.out.flush();
-            fullLog.sinceFlush = 0;
         }
+        fullLog.pend.clear();
+        fullLog.sinceFlush = 0;
     }
 
     template <class... Args>

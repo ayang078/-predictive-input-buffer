@@ -169,7 +169,7 @@
                 }
             }
         }
-        fullLog.out.flush();
+        fullFlush();
         fullLog.out.close();
         fullLog.open = false;
     }
@@ -490,8 +490,7 @@
             player == layer->m_player2 ? ", P2" : "", speedName(player), by, cause, last,
             check.empty() || kind == 6 ? std::string() : " | " + check, fullLog.attemptInputs, fullLog.attemptHeld));
         fullLog.lastKind = 0;
-        fullLog.out.flush();
-        fullLog.sinceFlush = 0;
+        fullFlush();  // v4.14: you just died, nothing is being clicked
     }
 
     void fullAttempt(PlayLayer* layer) {
