@@ -5,6 +5,65 @@ This is for another model (or person) picking up the mod. Read it first, then
 4.9.1 and the evidence behind it). Everything below about the player's latest feedback
 comes from Dec 17-18 2026.
 
+## 00. READ FIRST: what the player actually wants (Dec 18, 13:38, after playing v4.15)
+
+The player's own words (lightly cut): *"what I'm looking for isn't that you are changing the
+'Ship buffer' thing. I need you to change the entire ship mechanic to include that naturally.
+It shouldn't be something I should be flipping on and off. [...] As long as I click, either on
+time or early, the click should be the right click. No matter the mode. Obviously ship and wave
+have holding, and robot too, but it should be the same situation. As long as the click is made,
+it should be the right click. [...] I shouldn't even need the option to be changing 8F 12F or
+lookahead or anything along those lines whatsoever. [...] Also this click should take me to the
+right route. It should be the only right route based on the level, never taking the wrong
+route."*
+
+What that means as a spec:
+
+1. **One behavior for every mode, no switches** (no stage / max-delay, no look-ahead setting, no
+   per-mode toggles). At most an on/off switch and the log.
+2. **Any click made on time or early becomes the correct click**: the input is applied at the
+   timing that works. Press and release both (ship, wave, robot holds).
+3. **The correct route**: where a level offers several ways, the click follows the one way
+   through (the one the level intends), never a dead end.
+4. **Late clicks are out of scope.** The player said "on time or early". The mod is delay-only:
+   it can't apply a click before it was made.
+
+Why v4.x can't do it, from `Cosmic_Cyclone_2026-12-18_13-32-02` (v4.15, 969 inputs, 133
+deaths):
+
+- **Deaths by mode:** wave 96, cube 32, ball 5.
+- **73 deaths are NEXT INPUT LATE** (66 of them in wave). The click being judged was fine; the
+  player's following click came too late.
+- **The reason:** v4.x judges each click alone, by a forecast that assumes no further input ever.
+  It never plans the clicks after the one it's judging, so it can't place a click where the
+  *route* needs it. The player's following click lands wherever they put it.
+- **12 NO TIMING WORKED and 18 TOO LATE.**
+- **Size and mode portals in the forecast** (52% x20 deaths, also 36%, 39%, 54%, 75%, 84%): 16
+  check lines show the forecast in a different size or mode than the player, at the same x, about
+  10 units apart. Example: "you wave upside down / forecast wave mini upside down".
+  - In every case the forecast took the portal **a few ticks before the player did**. At 4x speed
+    that's about 4 ticks, or 10 units of x. This happens with both mini and normal size portals.
+  - At 52% this made the spot "distrusted" (left alone), and the player died there 20 times.
+- **Cube 8.0% (11 deaths):** the forecast said "fine (t140)" while the player died at t95. The
+  forecast holds the press forever, so the cube re-jumps on landing. The player let go after
+  ~17t and needed a second click. The forecast's hold assumption makes "safe" mean something the
+  player didn't do.
+
+The design that fits the spec (what I'm building as v5):
+
+- **A route planner runs in the background, from the player's real state, ahead of them.** It's
+  the one `route.inc` / `pathfinder.inc` already contain, used by autoplay. It decides which
+  clicks the route needs, when (the middle of the window of timings that work), and which way.
+- **Each real input maps to the plan's next input of the same direction.** If the player is
+  early or on time, the input is held until the planned tick. If the plan doesn't want that
+  input soon, the input goes through as made and the planner replans from there; inputs are
+  never blocked.
+- **When the player follows the plan,** reality matches the plan and no replanning is needed.
+  When they deviate (late, or an extra click), the planner replans from the real state.
+- **The v4.x click-time judging stays as the fallback** wherever the planner has no plan.
+- **Ghost portals calibrated from reality:** where the player is seen taking a size or mode
+  portal, forecasts take that portal at the same position from then on.
+
 ## 0. What changed in v4.15.0 (Dec 18), and a correction
 
 Built and package-checked; not yet played. Details in `RECENT_CHANGES.md` ("v4.15.0").
@@ -121,6 +180,7 @@ The log files, all v4.14.0:
 | `Cosmic_Cyclone_2026-12-18_12-40-28` | full log, **killswitch off (unassisted)**: 201 attempts, 200 deaths, completed |
 | `Cosmic_Cyclone_2026-12-17_14-13-14` | full log, assisted (Rescue on), no summary |
 | `Slaughterhouse_2026-12-18_12-46-08` | full log, assisted, practice: 79 attempts, 78 deaths |
+| `Cosmic_Cyclone_2026-12-18_13-32-02` | v4.15 full log, practice: 136 attempts, 133 deaths (see section 00) |
 | `Tidal_Wave_2026-12-17_01-54-55` | full log, assisted: 63 attempts |
 | `*_console export` files | the in-game console for the same sessions (no new data) |
 
@@ -259,8 +319,8 @@ There's no notion of "this is a straight-fly corridor, keep it level".
 
 | File | What it is |
 |---|---|
-| `basu.input-buffer-v4.14.0.geode` | the mod as the player has it |
-| `basu-v4.14.0-source.zip` | the whole repository (this brief, `PROJECT_OVERVIEW.md`, `RECENT_CHANGES.md` included) |
-| `basu-v4.14.0-all-source.txt` | `mod.json`, `CMakeLists.txt`, `main.cpp` and every part, in include order, in one text file |
-| `recent-changes-v4.10-v4.14.patch` | the code changes of 4.10-4.14 as patches, one per commit |
+| `basu.input-buffer-v4.15.0.geode` | the mod as the player has it |
+| `basu-v4.15.0-source.zip` | the whole repository (this brief, `PROJECT_OVERVIEW.md`, `RECENT_CHANGES.md` included) |
+| `basu-v4.15.0-all-source.txt` | `mod.json`, `CMakeLists.txt`, `main.cpp`, every part in include order, and `wide.inc`, `assistance_indicator.hpp`, `edge_order.hpp`, in one text file |
+| `recent-changes-v4.10-v4.15.patch` | the code changes of 4.10-4.15 as patches, one per commit |
 | `PROJECT_OVERVIEW.md`, `RECENT_CHANGES.md`, `HANDOFF.md` | also sent loose |
