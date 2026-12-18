@@ -93,13 +93,16 @@ inline bool landingDone(int groundTicks, int tick, int goal, int groundNeeded) {
 }
 
 namespace cbfprofile {
+    // v5.0: no timing or look-ahead settings any more. The planner decides when each click goes in;
+    // the click-time forecasts it falls back on use the most they ever could (12f, 180 ticks).
+    // On / off is the killswitch (Assistance in the menu).
     inline int64_t delayTicks() {
-        return std::clamp<int64_t>(geode::Mod::get()->getSettingValue<int64_t>("delay-ticks"), 0, 48);  // v4.2: up to 12f
+        return 48;
     }
     inline int64_t lookahead() {
-        return std::clamp<int64_t>(geode::Mod::get()->getSettingValue<int64_t>("lookahead-ticks"), 30, 180);
+        return 180;
     }
-    inline bool rescue() { return geode::Mod::get()->getSettingValue<bool>("rescue-inputs"); }
+    inline bool rescue() { return false; }  // v5.0: no auto clicks: only your own clicks are used
     inline double number(std::string_view k) {
         if (k == "sim-budget-ms") return 3.4;  // v4.3: under the 4 ms hard limit, so searches end cleanly (v3.6.4: 4)
         if (k == "ground-horizon") return static_cast<double>(lookahead());
@@ -120,6 +123,10 @@ namespace cbfprofile {
             "smart-prediction", "predict-through-portals", "orb-assume-hit", "orb-try-both", "orb-align",
             "full-ghost-state", "robot-smart", "spider-smart", "ufo-smart", "ball-smart", "swing-smart",
             "predict-move-triggers", "cbf-sync", "performance-mode",
+            // v5.0: these were switches; now always on (the planner is the main path, these are its
+            // fallback): Plan ahead's judging and Straight fly. Ship assistance, Rescue, Wave rescue,
+            // Macro guide, Wide clicks and the Straight-fly guard are always off.
+            "plan-ahead", "straight-fly",
             // v4.14: "no-hitch-searches" is off again. A search that ran out of time held your click
             // a tick and went on; in your logs that added a tick to 111 clicks, mostly for nothing,
             // and the saves it did find died 27% of the time (Acu 62%: +11 to +14 ticks). Out of time,
@@ -178,7 +185,7 @@ namespace {
 #include "parts/beam.inc"
 #include "parts/pathfinder.inc"
 #include "parts/autoplay.inc"
-#include "parts/route_preview.inc"
+#include "parts/pilot.inc"
 #include "parts/rescue_tick.inc"
 }
 #include "parts/menu.inc"

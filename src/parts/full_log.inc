@@ -43,8 +43,9 @@
         // v4.15: Wide clicks and the straight-fly guard switches are gone (neither did anything)
         text += fmt::format("straight fly {} | rescue {} | killswitch {}\n", buf.straightFly ? "on" : "off",
             buf.autoNormalRuns ? "on" : "off", buf.killed ? "OFF (all assistance off)" : "ready");
-        text += fmt::format("plan ahead {} | route preview {} | macro guide: {}\n", buf.planAhead ? "on" : "off",
-            buf.routePreview ? "on (test, changes no inputs)" : "off", guideStatus());  // v4.2
+        text += fmt::format("pilot: {} | backup judging: plan ahead {}, straight fly {}\n",
+            buf.pilotOn ? "on (the route is planned ahead of you; a click up to 12f before the planned one waits for it)" : "off",
+            buf.planAhead ? "on" : "off", buf.straightFly ? "on" : "off");  // v5.0
         // v4.13: auto clicks are Rescue's (on with Rescue after your first press, cube/ball/robot/spider
         // only, within {} ticks of a crash); the old "auto-click false" here was a setting Rescue
         // overrides every tick
@@ -126,7 +127,8 @@
         return name.substr(0, 40);
     }
 
-    std::string routePreviewSummary();  // v4.15 (route_preview.inc)
+    std::string pilotSummary();  // v5.0 (pilot.inc)
+    bool pilotDeathCause(PlayerObject* player, std::string* out);  // v5.0 (pilot.inc)
 
     void fullClose(char const* why) {
         if (!fullLog.open) {
@@ -144,8 +146,8 @@
                 fullWrite(fmt::format("wave wall rescue: {} turns made for you, {} followed by a death within 30t", fullLog.waveRescues,
                     fullLog.waveRescueDeaths));
             }
-            if (auto preview = routePreviewSummary(); !preview.empty()) {
-                fullWrite(preview);  // v4.15
+            if (auto pilotLine = pilotSummary(); !pilotLine.empty()) {
+                fullWrite(pilotLine);  // v5.0
             }
             std::vector<std::pair<int, int>> spots(fullLog.deathPct.begin(), fullLog.deathPct.end());
             std::sort(spots.begin(), spots.end(), [](auto const& a, auto const& b) { return a.second > b.second; });
@@ -321,9 +323,13 @@
             fullLog.msMax = std::max(fullLog.msMax, ms);
         }
         bool judged = checked && buf.lastBase >= -1;
+        bool piloted = checked && !buf.planNote.empty();  // v5.0
         std::string what = !checked ? std::string("passed (assistance off)")
                          : held      ? (shift > 0 ? fmt::format("held back {}t ({:g}f)", shift, shift * TICK) : std::string("held back"))
-                                     : std::string(judged ? "passed" : "passed (not judged)");
+                                     : std::string(judged || piloted ? "passed" : "passed (not judged)");
+        if (piloted) {
+            what += " [" + buf.planNote + "]";
+        }
         std::string asIs;
         if (judged) {
             if (buf.lastBase >= buf.lastHorizon && buf.lastNeedBy > 0) {
@@ -484,6 +490,10 @@
         std::string check = checkText();
         int kind = 0;
         std::string cause = deathCause(gapM >= 0 ? gapM : 0, check, &kind);
+        if (std::string pc; pilotDeathCause(player, &pc)) {
+            cause = pc;  // v5.0: the last input that mattered went in by the planned route
+            kind = 7;
+        }
         if (logClock >= buf.waveRescueClock && logClock - buf.waveRescueClock <= st(30)) {
             ++fullLog.waveRescueDeaths;
             last += fmt::format(" | {}t after a WAVE RESCUE", logClock - buf.waveRescueClock);

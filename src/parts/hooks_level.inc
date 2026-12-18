@@ -430,7 +430,7 @@ class $modify(BufPlayLayer, PlayLayer) {
         buf.ghost2 = nullptr;
         buf.ghostLayer = nullptr;
         dropGhosts();  // with the ghosts gone this only clears pointers and state
-        routePreviewEnd();  // v4.15
+        pilotEnd();  // v5.0
         forgetAutoplay();
     }
 
@@ -451,7 +451,7 @@ class $modify(BufPlayLayer, PlayLayer) {
         buf.heatNode = nullptr;
         memoryKey.clear();
         stopAutoplay("");
-        routePreviewEnd();  // v4.15: before its hidden players are let go
+        pilotEnd();  // v5.0: before its hidden players are let go
         dropSnaps(true);
         dropGhosts();
         PlayLayer::onQuit();
@@ -489,8 +489,7 @@ class $modify(BufPlayLayer, PlayLayer) {
         // v4.12: your input rhythm starts over with the attempt (the gap across a restart isn't one)
         recentGaps[0] = recentGaps[1] = recentGaps[2] = 1000;
         logCheck.active = false;  // v4.14
-        preview.restart = true;   // v4.15: Route preview starts over from you
-        preview.pending.clear();
+        pilot.restart = true;     // v5.0: the pilot plans again from you
         buf.sinceInput = 999;
         buf.rapid = 0;
         wideForget();

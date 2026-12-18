@@ -33,7 +33,13 @@
         drawPath(click, 0, { 1.f, 0.85f, 0.3f, 0.85f }, clickDied);
     }
 
+    // v5.0: whether everything waiting in the queue was put there by the pilot (pilot.inc): then
+    // the plan already counts on it, and the pilot goes on planning while it waits
+    bool queueFromPilot = false;
+    bool pilotQueuing = false;
+
     void queueInput(int ticks, bool down) {
+        queueFromPilot = (buf.queue.empty() || queueFromPilot) && pilotQueuing;
         buf.queue.push_back({ ticks, down });
     }
 

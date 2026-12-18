@@ -41,48 +41,12 @@ namespace {
         if (buf.killed) toggleKill();
     }
 
+    // v5.0: the only settings left are Full log and the keys; on / off is the killswitch
     void setupAssistanceMenuSettings() {
-        static int64_t lastDelay = cbfprofile::delayTicks();
-        listenForSettingChanges<int64_t>("delay-ticks", [](int64_t value) {
-            auto delay = std::clamp<int64_t>(value, 0, 48);
-            if (delay == lastDelay) return;
-            if (delay == 0 && lastDelay > 0) {
-                Mod::get()->setSavedValue<int64_t>("last-delay", lastDelay);
-                if (!buf.killed) {
-                    // Once disabled, the physics step no longer drains either queue.
-                    bool physical = buf.isPlayer1 && (wide::st.engaged || wide::st.shipBlocked)
-                        ? wide::st.physical : buf.realInput;
-                    resetPending();
-                    wideForget();
-                    if (auto* layer = GameManager::get()->m_playLayer; layer && layer == buf.owner &&
-                        !autoplay.active && layer->m_player1 && !layer->m_player1->m_isDead &&
-                        buf.appliedInput != physical) {
-                        sendButton(layer, physical);
-                    }
-                    buf.realInput = physical;
-                }
-            }
-            lastDelay = delay;
+        listenForSettingChanges<bool>("full-log", [](bool) {
             readSettings();
             refreshAssistanceDisplay();
         });
-        for (auto* key : { "rescue-inputs", "plan-ahead", "macro-guide", "ship-assist", "straight-fly", "route-preview", "wave-rescue", "full-log" }) {
-            listenForSettingChanges<bool>(key, [](bool) {
-                readSettings();
-                if (auto* layer = GameManager::get()->m_playLayer; layer && layer == buf.owner) {
-                    guideLoad(layer, false);  // v4.2: the guide (un)loads with its switch
-                }
-                refreshAssistanceDisplay();
-            });
-        }
-        listenForSettingChanges<asp::fs::Path>("macro-guide-file", [](asp::fs::Path) {
-            if (auto* layer = GameManager::get()->m_playLayer; layer && layer == buf.owner) {
-                guideLoad(layer, true);  // v4.2: a new guide macro picked
-            }
-        });
-        for (auto* key : { "lookahead-ticks" }) {
-            listenForSettingChanges<int64_t>(key, [](int64_t) { readSettings(); });
-        }
     }
 
     void keyAction(int action) {

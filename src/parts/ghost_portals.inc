@@ -5,6 +5,30 @@
         return p && (p == buf.ghost1 || p == buf.ghost2);
     }
 
+    // v5.0: where you really take each size and mode portal. Cosmic Cyclone (v4.15 logs): the
+    // forecast took size and mode portals a few ticks before you did (about 10 units at 4x: "you
+    // wave / forecast wave mini", 10 units apart), 16 times; at 52% that cost 20 deaths. Once you've
+    // been seen taking a portal (your size or mode changed next to it), forecasts take it at the
+    // same place for the rest of the level session. Not seen yet: as before.
+    struct PortalCal {
+        PlayLayer* layer = nullptr;
+        std::unordered_map<GameObject*, float> at;  // portal -> your x minus its x when you took it
+        bool have = false;
+        bool mini = false;
+        int mode = 0;
+        float x = 0.f;
+        int learned = 0;
+    } portalCal;
+
+    // a forecast reached this portal before where you take it
+    bool portalNotYet(PlayerObject* ghost, GameObject* portal) {
+        if (portalCal.at.empty()) {
+            return false;
+        }
+        auto it = portalCal.at.find(portal);
+        return it != portalCal.at.end() && ghost->getPositionX() - portal->getPositionX() < it->second - 0.5f;
+    }
+
     // v2.79 predict through portals: a mode portal the ghost reaches switches the ghost's own
     // mode (the player's toggles, no effects), and the prediction keeps going instead of
     // stopping there. Only the ghost changes; the level's floor / ceiling for the new mode

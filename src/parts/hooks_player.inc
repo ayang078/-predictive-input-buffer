@@ -62,6 +62,7 @@ class $modify(BufPlayerObject, PlayerObject) {
                 benchStart(layer, this);
             }
             driftStep(this);
+            portalLearn(layer, this);  // v5.0: where you really take portals
             trustStep(this);
             logCheckStep(this);  // v4.9
             checkDistrustStep(); // v4.14
@@ -81,7 +82,7 @@ class $modify(BufPlayerObject, PlayerObject) {
                     deliverPending(layer, this);
                 }
                 livePath(layer, this);
-                routePreviewTick(layer, this);  // v4.15 (only with Route preview on)
+                pilotTick(layer, this);  // v5.0
             }
         }
 

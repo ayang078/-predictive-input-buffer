@@ -229,7 +229,8 @@
         int wideWindowMs = 500;
         bool shipGuard = false;      // v4.15: its switch is gone (wide.inc's guard; Straight fly replaces it)
         bool straightFly = true;     // v4.15: ship corridor help (see decision.inc)
-        bool routePreview = false;   // v4.15: route planner in watch-only mode (see routePreviewTick)
+        bool pilotOn = true;         // v5.0: the pilot (pilot.inc): your clicks go in when the planned route needs them
+        std::string planNote;        // v5.0: what the pilot did with the click being decided (for its log line)
         std::vector<int> const* plan = nullptr;  // v3.0 autoplay: ticks (from now) at which the ghost flips its button
         std::vector<std::pair<void*, int>> orbTouches;
         std::vector<int> orbTouchLast;  // v3.0 test 35: the last tick each of those orbs was still touched  // v3.0 test 8: orbs the planning ghost touched, and when    // v3.0 autoplay: only surviving the whole look-ahead counts (no "landed = safe")

@@ -18,6 +18,10 @@
 
     // v4.2 macro guide (defined with the macro reader)
     void guideLoad(PlayLayer* layer, bool force);
+    // v5.0 the pilot (pilot.inc)
+    int pilotDecide(PlayLayer* layer, PlayerObject* p1, bool down, int* target);
+    int pilotFollow(PlayLayer* layer, PlayerObject* p1, bool down);
+    void pilotNoteDecision(int kind);
     int guideDelay(PlayLayer* layer, PlayerObject* p1, bool down, int maxDelay);
 
     bool intercept(GJBaseGameLayer* self, bool down, bool isPlayer1) {
@@ -255,6 +259,22 @@
 
         // A delay is in progress: shift this input by the same amount so your
         // rhythm (tap length, hold length, follow-up clicks) is preserved.
+        // v5.0: if the waiting input is the pilot's, this one goes in at the plan's next input of its
+        // kind after it, when that's near
+        if (!buf.queue.empty() && !resuming && steersP1) {
+            int planned = pilotFollow(layer, p1, down);
+            if (planned >= 0) {
+                int k = planned - tickCount - 1 + early;
+                buf.coreDone = true;
+                buf.lastBase = -2;
+                buf.shift = k;
+                pilotNoteDecision(2);
+                pilotQueuing = true;
+                queueInput(planned - tickCount - 1, down);
+                pilotQueuing = false;
+                return true;
+            }
+        }
         if (!buf.queue.empty()) {
             auto const& previous = buf.queue.back();
             int after = previous.ticksLeft;
@@ -262,6 +282,36 @@
             int requested = buf.lowLatency && down ? after : std::max(buf.shift - early, after);
             queueInput(anyWave ? basu::orderedWaveEdge(requested, down, after, previous.down) : requested, down);
             return true;
+        }
+
+        // v5.0 the pilot: the input goes in when the planned route needs it (pilot.inc). Where it has no
+        // plan, or the plan doesn't want this input soon, everything below decides as before.
+        if (!resuming && steersP1 && !dual && !twoPlayer && !buf.guideOn) {
+            int target = -1;
+            int how = pilotDecide(layer, p1, down, &target);
+            if (how == 1) {
+                pilotNoteDecision(1);
+                buf.coreDone = true;
+                buf.lastBase = -2;
+                buf.appliedInput = down;
+                return false;
+            }
+            if (how == 2) {
+                int k = target - tickCount - 1 + early;  // shown as the delay, like a save's
+                pilotNoteDecision(2);
+                buf.coreDone = true;
+                buf.lastBase = -2;
+                noteSave(layer, std::max(1, k));
+                buf.shift = k;
+                buf.releaseShift = 0;
+                pilotQueuing = true;
+                queueInput(target - tickCount - 1, down);
+                pilotQueuing = false;
+                return true;
+            }
+            if (how == 3) {
+                pilotNoteDecision(3);
+            }
         }
 
         // Releases only matter for wave and robot.

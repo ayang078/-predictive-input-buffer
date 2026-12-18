@@ -307,7 +307,9 @@
 
         bool twoPlayer = layer->m_level && layer->m_level->m_twoPlayerMode;
         bool dual = !twoPlayer && layer->m_gameState.m_isDualMode && layer->m_player2;
-        if (!buf.shipBuffer && (player->m_isShip || (dual && layer->m_player2->m_isShip))) {
+        // v5.0: not with the pilot or Straight fly (this sent every held-back ship input at once when
+        // Ship assistance was off, so v4.15's Straight fly holds only worked with it on)
+        if (!buf.shipBuffer && !buf.straightFly && !buf.pilotOn && (player->m_isShip || (dual && layer->m_player2->m_isShip))) {
             resetPending();
             buf.autoReleased = false;
             if (buf.appliedInput != buf.realInput) {

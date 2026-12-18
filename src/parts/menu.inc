@@ -149,12 +149,9 @@ class BufferMenu : public geode::Popup {
         char const* label;
         char const* key;  // nullptr = Assistance (the killswitch)
     };
-    // v4.15: Wide clicks and Fly guard are off the menu (both off in your setup; the new Straight
-    // fly replaces the guard), Straight fly and Route preview are new
-    static constexpr std::array<Switch, 9> Switches { {
-        { "Assistance", nullptr }, { "Plan ahead", "plan-ahead" }, { "Ship assist", "ship-assist" },
-        { "Straight fly", "straight-fly" }, { "Rescue", "rescue-inputs" }, { "Wave rescue", "wave-rescue" },
-        { "Route preview", "route-preview" }, { "Macro guide", "macro-guide" }, { "Full log", "full-log" },
+    // v5.0: one behavior for every mode and nothing to tune: Assistance on / off and the log
+    static constexpr std::array<Switch, 2> Switches { {
+        { "Assistance", nullptr }, { "Full log", "full-log" },
     } };
 
     Page m_page = Page::Buffer;
@@ -327,15 +324,13 @@ class BufferMenu : public geode::Popup {
 
         if (page == Page::Buffer) {
             header("Click Before Frames", version + "  -  the menu key opens and closes this anywhere", true);
-            auto delay = cbfprofile::delayTicks();
-            std::string sub = delay == 0 ? std::string("timing set to Off") : fmt::format("holds a click back up to {:g}f", delay * TICK);
-            switchRow(0, { Width / 2.f, bodyTop }, { Width - 2.f * Pad, 36.f }, sub);
-            for (size_t i = 1; i < Switches.size(); ++i) {
-                int k = static_cast<int>(i) - 1;
-                switchRow(i, cell(k % 2, k / 2, bodyTop - 42.f), cellSize());
-            }
-            footer({ { "Timing", [this] { render(Page::Timing); } }, { "Tools", [this] { render(Page::Tools); } },
-                     { "Settings", [] { geode::openSettingsPopup(Mod::get()); } } });
+            switchRow(0, { Width / 2.f, bodyTop }, { Width - 2.f * Pad, 36.f },
+                "click on time or early: your click goes in when the planned route needs it");
+            switchRow(1, { Width / 2.f, bodyTop - 44.f }, { Width - 2.f * Pad, 36.f },
+                "writes every click and death to logs/full (send these when something feels off)");
+            text(m_pageNode, "Every mode works the same way. Nothing to set: no frames, no look-ahead.", { Width / 2.f, bodyTop - 92.f },
+                0.3f, Width - 2.f * Pad, { 0.5f, 0.5f }, ColorMuted);
+            footer({ { "Tools", [this] { render(Page::Tools); } }, { "Settings", [] { geode::openSettingsPopup(Mod::get()); } } });
         }
         else if (page == Page::Timing) {
             header("Timing", "How long a click can be held back (1f = 4 physics ticks, wave at most 4f)", false);

@@ -26,8 +26,12 @@ int main() {
     chk("wide-window-ms live = 700", cbfSetting<int64_t>("wide-window-ms") == 700);
     chk("ship-release-help live = false", cbfSetting<bool>("ship-release-help") == false);
     chk("profile sim-budget-ms = 3.4 (under the 4 ms hard limit)", cbfSetting<double>("sim-budget-ms") == 3.4);
-    chk("profile auto-release-normal-runs = rescue", cbfSetting<bool>("auto-release-normal-runs") == true);
-    chk("profile orb-align-ticks = min(delay,16) = 8", cbfSetting<int64_t>("orb-align-ticks") == 8);
+    // v5.0: no timing setting (12f fixed) and no auto clicks
+    chk("profile auto-release-normal-runs = off (v5.0)", cbfSetting<bool>("auto-release-normal-runs") == false);
+    chk("profile orb-align-ticks = min(48,16) = 16 (v5.0)", cbfSetting<int64_t>("orb-align-ticks") == 16);
+    chk("profile plan-ahead and straight-fly on (v5.0)", cbfSetting<bool>("plan-ahead") && cbfSetting<bool>("straight-fly"));
+    chk("profile ship-assist, wave-rescue, macro-guide off (v5.0)",
+        !cbfSetting<bool>("ship-assist") && !cbfSetting<bool>("wave-rescue") && !cbfSetting<bool>("macro-guide"));
     chk("profile menu-theme", cbfSetting<std::string>("menu-theme") == "Purple");
     std::printf(bad ? "FAILED\n" : "ALL PASSED\n");
     return bad;
