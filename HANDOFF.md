@@ -1,0 +1,246 @@
+# Handoff brief: Click Before Frames (BASU), v4.14.0
+
+This is for another model (or person) picking up the mod. Read it first, then
+`PROJECT_OVERVIEW.md` (how the mod works), then `RECENT_CHANGES.md` (every change since
+4.9.1 and the evidence behind it). Everything below about the player's latest feedback
+comes from Dec 17-18 2026.
+
+## 1. What this is
+
+A Geode mod for Geometry Dash 2.2091 (Geode 6.0.0, Windows x64), mod id `basu.input-buffer`,
+a personal-use fork with no license. It is a **delay-only input buffer**. When the player
+clicks, it runs a forecast: a hidden "ghost" PlayerObject stepped with the game's own physics
+and collisions. If the click as made would crash and a slightly later moment would not, the
+click is held back that many physics ticks (240 per second). It never makes a click earlier.
+
+Other parts:
+
+- Rescue: auto clicks (off for this player now).
+- Spot memory / trust checks: stop assisting where the forecast proved wrong.
+- A full-log diagnostic system: `logs/full/*.txt`. The player's logs are these files.
+- A menu.
+- Legacy extras: macro guide, autoplay / route planner / beam search / pathfinder, online
+  macros with a Discord link.
+
+## 2. The player and their setup (from the latest log headers)
+
+| Setting | Value |
+|---|---|
+| Max delay | 12f (48 ticks); wave capped at 4f (16 ticks) |
+| Look-ahead | 180 ticks (the maximum) |
+| Game speed | 1.0x (earlier logs: 0.7x speedhack) |
+| FPS cap | 480 |
+| Click Between Frames | loaded |
+
+Switches: Plan ahead **on**, Ship assist **on**, Full log **on**, Rescue **off** (they turned
+it off), Wide **off**, Straight-fly guard **off**.
+
+They play with the alternate jump key, which shows as "(P2)" inputs in one-player levels.
+Levels: Slaughterhouse (their main goal), Cosmic Cyclone, Tidal Wave, Fiberglass, Acu, EKO,
+Zodiac, New Record, Verdant Landscape, Shardscapes.
+
+They want help that "assists more than it doesn't, only in the right direction", fixes that
+work everywhere rather than tuned to one level, and nothing broken. Each version is delivered
+as a built `.geode` plus a source zip.
+
+## 3. Their latest feedback (Dec 18), in their terms
+
+1. v4.14 is "not that bad", but there are still many corrections to make.
+2. **Too many settings.** Remove what's useless or doesn't work.
+3. **Straight fly (ship) doesn't feel good.** They can't quite describe what they want. They
+   think the look-ahead should decide whether a stretch is a straight-fly section.
+4. **Look-ahead limits.** They don't understand why the look-ahead has any limits, and ask
+   why it can't nearly play the level in its entirety.
+5. **Slaughterhouse, the jump "around 14%"** (they're unsure of the exact %). The sequence:
+   1. Come out of the dash orb and drop down.
+   2. Get past a 3-spike.
+   3. Right after it, jump onto an elevated 2-block.
+   4. Jump between two elevated single-block platforms over a 3-spike gap.
+
+   They say this "does not feel assisted or good at all". The log data is in section 5.
+6. Holistically: orb timings, ships, waves and moving objects all need to work well.
+
+Earlier complaints that v4.13-4.14 targeted:
+
+- Clicks made "impossible" by the buffer: they could make them with assistance off.
+- Mini-wave spam rhythm broken.
+- Ship felt worse.
+- Menu looked bad.
+
+## 4. Settings inventory: what each one really does
+
+Checked in the code on Dec 18.
+
+| Setting (mod.json key) | In the code | Notes |
+|---|---|---|
+| `delay-ticks` (Max delay) | used | 0-48 ticks; the Timing page sets it |
+| `lookahead-ticks` | used | 30-180 |
+| `plan-ahead` | used | all the "smart" judging (movers, orb tries, wave rhythm, trust checks) |
+| `ship-assist` | used | v4.14 key (was `ship-buffer`); ship inputs judged, max 4 ticks |
+| `full-log` | used | writes `logs/full/*.txt` |
+| `rescue-inputs` (Rescue) | used | auto clicks / auto releases; player turned it off |
+| `wave-rescue` | used | experimental, off by default; turns a wave for you at a wall |
+| `macro-guide`, `macro-guide-file` | used | nudges clicks toward a recorded macro's timings |
+| **`ship-release-help` ("Straight-fly guard")** | **does nothing** | read into `buf.shipGuard`, which no code ever reads (only the log header prints it). A no-op switch. |
+| **`wide-window`, `wide-window-ms` ("Wide clicks")** | **does nothing** | read into `buf.wideEnabled`, never read anywhere else. A no-op switch. |
+| `bind-stage`, `bind-console`, `bind-path`, `bind-forget` | compatibility keybinds | unbound by default |
+| Menu > Tools > Playback | autoplay of macros | needs a Discord link through `https://clickbeforeframes.j6m7hh99sg.workers.dev` (`online.inc`); unrelated to the buffer |
+
+So the "Straight-fly guard" the player keeps trying has done nothing in these versions.
+There is **no straight-fly logic in effect**. The only ship help is `ship-assist`.
+
+Inside the code (not in mod.json) there's a large profile of hidden switches in
+`src/main.cpp` (`cbfprofile`, around lines 80-175). They're fixed on/off flags the player can't
+change: `wave-v46`, `robot-smart`, `ufo-smart`, `predict-move-triggers`, `cbf-sync`, and others.
+
+## 5. Findings from the Dec 17-18 logs
+
+The log files, all v4.14.0:
+
+| File | What it is |
+|---|---|
+| `Cosmic_Cyclone_2026-12-18_12-35-56` | full log, assisted: 107 attempts, 106 deaths, completed |
+| `Cosmic_Cyclone_2026-12-18_12-40-28` | full log, **killswitch off (unassisted)**: 201 attempts, 200 deaths, completed |
+| `Cosmic_Cyclone_2026-12-17_14-13-14` | full log, assisted (Rescue on), no summary |
+| `Slaughterhouse_2026-12-18_12-46-08` | full log, assisted, practice: 79 attempts, 78 deaths |
+| `Tidal_Wave_2026-12-17_01-54-55` | full log, assisted: 63 attempts |
+| `*_console export` files | the in-game console for the same sessions (no new data) |
+
+The Cosmic assisted vs. unassisted runs took 106 and 200 deaths to complete. They were played
+back to back, so practice order may matter: treat this as a hint, not proof.
+
+**After each kind of decision, how often the player died within 45 ticks** (v4.14 assisted
+logs, judged inputs):
+
+| Mode | Decision | Inputs | Died within 45t |
+|---|---|---|---|
+| cube | passed, forecast safe | 190 | 6% |
+| cube | held back (crash save) | 38 | 3% |
+| cube | orb-timing hold | 18 | 6% |
+| cube | no save found (forecast says your click crashes, nothing helps) | 42 | 48% |
+| wave | passed, forecast safe | 985 | 14% |
+| wave | crash save | 206 | 18% |
+| wave | no save | 164 | 60% |
+| ship | passed | 282 | 12% |
+| ship | no save | 24 | 96% |
+| ball | passed | 68 | 1% |
+
+**Forecast accuracy** (checks more than 8 units off): Slaughterhouse 10 of 504 (2%), Tidal 7 of
+251, Cosmic 25 of 614. In the v4.13 logs it was 252 of 2905 (8.7%). The 33 extra player fields
+copied into the ghost in v4.13 may have helped; not proven.
+
+**Spot distrust** (v4.14 "clicks around here are left alone"): 10 times in one Cosmic session,
+2 in Slaughterhouse, 3 in Tidal.
+
+**Log bug:** the Tidal summary says "wave wall rescue: 0 turns made for you, 57 followed by a
+death within 30t". With 0 rescues that count is impossible: the counter in `fullDeath`
+(`logClock - buf.waveRescueClock <= st(30)`) misfires.
+
+**Slaughterhouse 12.4%-13.0%** (x about 3470-3660, speed 0.5x, cube) is very likely the
+"14%" jump. The ship portal follows at 13.2%. Full log lines 45-73:
+
+- **Attempt 2:**
+  - #19 press at 12.00%: a safe jump into the orb.
+  - #21 press at 12.36%, mid-air while falling (vy -9.9). Verdict: "no save, dies in 87t,
+    same crash at any timing (next obstacle)".
+  - Died at 12.69%, crushed / out of bounds. Cause: NO TIMING WORKED.
+- **Attempt 3:**
+  - #26 press at 12.38%, mid-air while falling. Forecast: "fine until it lands (t91)".
+  - Died 37 ticks later by obj 1734. Cause: **FORECAST WRONG**.
+- **Attempt 4:**
+  - #31 press at 12.39%, mid-air: safe.
+  - #33 press on the ground at 12.78% (the 2-block?). Verdict: "as you did it: crash in 4t
+    (obj 216)". **Held back 10 ticks (2.5 frames)**.
+  - #35 press at 12.98%, mid-air. **ORB timing: held back 7 ticks**. Then: "the +7t save's
+    forecast was off (390 units apart at t45)". The forecast went somewhere else entirely,
+    probably at the ship portal.
+  - Survived into the ship.
+- **Reading:**
+  - A press while falling after the dash orb looks like a buffered press for the landing.
+    The forecast assumes a hold of the usual length, so if the player holds through the
+    landing it may disagree with reality. That fits FORECAST WRONG in attempt 3.
+  - The jumps off the platforms were moved by 10 and 7 ticks. At 0.5x that's small in
+    distance but big in feel.
+
+**Ship (Slaughterhouse 13%, 35-45%, 67-74%, 89-91%):** almost all ship inputs pass with
+"safe (48t)", and deaths there are TOO LATE / NEXT INPUT LATE. The ship forecast assumes no
+further input, so "crashes at tN without another input" is the normal state in straight fly.
+There's no notion of "this is a straight-fly corridor, keep it level".
+
+**Look-ahead mechanics** (for the player's question 4):
+
+- **How a forecast works:** it steps the game's own physics and collisions tick by tick:
+  - with **no further input from the player** after the click being judged;
+  - ending at the look-ahead (180 ticks), or earlier at a landing (+6 settle ticks), the next
+    orb, or a mode portal (+20 ticks in the new mode).
+- **Cost per click:** each click tries up to 49 timings (12f), each its own forecast. That's
+  about 300-1500 forecast ticks per click, at roughly 2-15 microseconds per tick (more with
+  many moving objects).
+- **Hard cap:** everything runs inside the click on the game thread, so there's a 4 ms limit
+  per click (3.4 ms budget). The player plays at 480 fps (2 ms frames).
+- **Why it can't "play the whole level":**
+  - The forecast doesn't know the player's future clicks. "Will this click lead somewhere
+    still playable" needs a planner that searches future inputs too.
+  - That planner exists in the code but isn't connected to the buffer: `route.inc`,
+    `beam.inc` and `pathfinder.inc` (v3.0 "tests" 27-82). It's used only by Autoplay to fill
+    gaps in macros. `route.inc` plans up to 10 s ahead, a bit more every tick, with states
+    saved every 0.2 s.
+  - Using it for assistance is a real design option: plan ahead in the background between
+    clicks, not inside them, and judge a click by whether it keeps a planned route alive.
+    It's untested for that purpose.
+
+## 6. Open problems, as I see them
+
+1. **Dead switches** (Fly guard, Wide clicks) confuse the player. Remove them, or make
+   straight fly real.
+2. **Straight fly:**
+   - What's needed: recognize a straight-fly corridor from the forecast or level geometry
+     (a tight corridor where only near-level flight survives), then help keep the ship level.
+     For example, judge ship presses and releases against "still in the corridor after the
+     next feather" instead of "survives 48 ticks with no further input".
+   - The current ship judging can't tell a corridor apart from open flight.
+3. **Buffered presses before a landing** (cube): check how GD 2.2 treats a press held
+   through a landing, and whether the forecast's assumed hold matches.
+4. **Large holds** (10 ticks for a ground jump, 7 for an orb) feel wrong even when they
+   survive. Maybe prefer smaller holds, or cap holds on the ground at a few ticks unless the
+   crash is certain.
+5. **The forecast vs. the real player at portals / gravity / size changes:** the v4.13 logs
+   had 98 of 202 off-checks there. Fewer in v4.14 logs, but not fixed at the root.
+6. **Wave "no save" 60% / ship "no save" 96%:** where the player's click is wrong, the buffer
+   can't help, because it never moves clicks earlier. That's by design.
+7. **Background planning** instead of in-click forecasts, to lift the 4 ms cap (see 5).
+8. **The log counter bug** above.
+
+## 7. How the code is laid out and built
+
+- **Layout:**
+  - `src/main.cpp` includes `src/parts/*.inc` in a fixed order (declaration order matters).
+  - The parts in order: state, ghost_portals, settings, full_log, ghost_player, movers,
+    move_triggers, trust_memory, ghost_sim, search, session, decision, online, macros,
+    macro_guide, online_macros, brain, route, beam, pathfinder, autoplay, rescue_tick, menu,
+    hooks_level, hooks_player, keybinds, hooks_base_layer.
+- **Key places:**
+  - `decision.inc` `intercept()`: every click.
+  - `ghost_sim.inc` `simulateOnce` / `simulate`: the forecast.
+  - `search.inc` `decided()`, `recordLogCheck`: decisions and checks.
+  - `trust_memory.inc`: spot distrust.
+  - `rescue_tick.inc`: per-tick auto inputs and the resumed search.
+  - `full_log.inc`: the log text.
+  - `menu.inc`: the menu.
+- **Build:** no local build. A GitHub Actions workflow (`.github/workflows/v4.yml`) builds on
+  push and writes the `.geode` to the `ci-results` branch.
+- **Verify:**
+  - `python3 tests/verify_package.py <file.geode>`
+  - `python3 tests/run.py`: portable text tests that reassemble the source.
+  - Nothing here can run Geometry Dash; every behavior change is only verified by the
+    player's logs.
+
+## 8. Files in this package
+
+| File | What it is |
+|---|---|
+| `basu.input-buffer-v4.14.0.geode` | the mod as the player has it |
+| `basu-v4.14.0-source.zip` | the whole repository (this brief, `PROJECT_OVERVIEW.md`, `RECENT_CHANGES.md` included) |
+| `basu-v4.14.0-all-source.txt` | `mod.json`, `CMakeLists.txt`, `main.cpp` and every part, in include order, in one text file |
+| `recent-changes-v4.10-v4.14.patch` | the code changes of 4.10-4.14 as patches, one per commit |
+| `PROJECT_OVERVIEW.md`, `RECENT_CHANGES.md`, `HANDOFF.md` | also sent loose |
