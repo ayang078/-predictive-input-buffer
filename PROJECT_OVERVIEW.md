@@ -1,7 +1,14 @@
 # Click Before Frames (BASU input buffer): project overview
 
 This document explains the whole project for someone (a person or another AI) who has the
-source and needs to work on it. It describes v4.15.0. Read it before changing anything.
+source and needs to work on it. It describes v5.0.0. Read it before changing anything.
+
+**v5.0 in one paragraph.** The main path is now the **pilot** (`src/parts/pilot.inc`, section
+4a). Autoplay's route planner plans the level ahead of the player, continuously and from their
+real state, about 2.5 s ahead. Each real input is mapped to the plan's next input of the same
+direction and held until that planned tick. Everything v4.x did (sections 4 and on) is still
+there, but now as the **backup judging**: it handles inputs when the pilot has no plan or doesn't
+want the input. The only settings left are Full log and the keys; on/off is the killswitch.
 
 ## 1. What the mod is
 
@@ -30,14 +37,14 @@ frame). `st(n)` converts a 240-TPS tick count to the current physics rate.
 - v3.7.8: the last version before the branch used today.
 - **v4.0.3 "Legacy"**: a ChatGPT rewrite on top of v3.7.8. Compact menu, fixed profile for most
   old settings. This is the base the current work builds on.
-- **v4.2.0 to v4.15.0**: Claude's work on branch `v4` (see section 11 for each version).
+- **v4.2.0 to v5.0.0**: Claude's work on branch `v4` (see section 11 for each version).
 
 ## 3. Repository layout
 
 | Path | What it is |
 |---|---|
 | `src/main.cpp` | The includes, the setting helpers that the tests extract, and the list of parts in order. Since v4.10 the code lives in `src/parts/*.inc`: one translation unit split into files, included at fixed spots (mostly inside one anonymous namespace, then the menu and the Geode `$modify` hooks). **Order matters**: a helper must be defined or forward-declared before its first use, so new code goes in the part where it's used or an earlier one. Putting the parts back in place gives the old single file byte for byte (`tests/run.py` does that). |
-| `src/parts/` | `state` (constants, the `Buf` struct, panel, `say`/`fullWrite`), `ghost_portals`, `settings`, `full_log`, `ghost_player`, `movers`, `move_triggers`, `trust_memory`, `ghost_sim` (`simulate()`), `search` (time limit, scorers, delay searches), `session`, `decision` (`intercept()`), `online`, `macros`, `macro_guide`, `online_macros`, `brain`, `route`, `beam`, `pathfinder`, `autoplay`, `rescue_tick` (Rescue, Wave wall rescue, `deliverPending()`), `menu`, `hooks_level`, `hooks_player`, `keybinds`, `hooks_base_layer`. |
+| `src/parts/` | `state` (constants, the `Buf` struct, panel, `say`/`fullWrite`), `ghost_portals`, `settings`, `full_log`, `ghost_player`, `movers`, `move_triggers`, `trust_memory`, `ghost_sim` (`simulate()`), `search` (time limit, scorers, delay searches), `session`, `decision` (`intercept()`), `online`, `macros`, `macro_guide`, `online_macros`, `brain`, `route`, `beam`, `pathfinder`, `autoplay`, `pilot` (v5.0: the planned route and the portal calibration), `rescue_tick` (Rescue, Wave wall rescue, `deliverPending()`), `menu`, `hooks_level`, `hooks_player`, `keybinds`, `hooks_base_layer`. |
 | `src/wide.inc` | The "Wide early-click window" (holding very early clicks, in milliseconds), included into `main.cpp`. |
 | `src/assistance_indicator.hpp`, `src/edge_order.hpp` | Small helpers (the green "assistance off" dot, wave edge ordering). |
 | `mod.json` | Geode manifest: version, settings, keybinds. |
@@ -49,7 +56,67 @@ frame). `st(n)` converts a 240-TPS tick count to the current physics rate.
 | `.github/workflows/v4.yml` | **The build used now**: on a push to branch `v4`, builds on Windows and pushes the result to the `ci-results` branch (`latest/status.txt`, `latest/build.log`, `latest/basu.input-buffer.geode`). |
 | `Build-Windows.cmd`, `Verify-Windows-Package.ps1` | Optional local build/verify on Windows. |
 
-## 4. How a click is decided (the core pipeline)
+## 4a. The pilot (v5.0, `pilot.inc`)
+
+**What it does, step by step:**
+
+1. **Planning, every physics step.** `pilotTick()` runs from the physics-step hook (`hooks_player`,
+   after `deliverPending`, while assistance is on). It runs the route planner:
+   - `routeStart` from the real state (button = `buf.appliedInput`);
+   - then `routeExtend` (48-tick steps, `routeChunkTicks`), `routeSprintStep` (the search for an
+     input at the next death: latest timing first, then the window of timings that work;
+     `routeAccept` takes the middle and records `{picked, first, last}` in `route.windows`), and
+     the pathfinder or beam search in wave and ship;
+   - up to `PILOT_AHEAD` (600 ticks) ahead;
+   - with `PILOT_STEP_MS` (1 ms) per physics step, or `PILOT_RUSH_MS` (2 ms) while the plan
+     reaches less than 60 ticks ahead;
+   - each step is cut off at `PILOT_STEP_US` (4 ms). A cut-off step means a restart.
+2. **Plan check.** Before planning, `route.pos` (the planned path) is compared with the player's
+   position. More than `PILOT_DRIFT` (6 units) off means the player left the plan, and it's
+   restarted from them. The same happens when the plan fell behind, after a death or reset, or
+   while an input of the backup judging is waiting. Planned states behind the player are freed.
+3. **Inputs** (`pilotDecide`, called in `intercept()` right after the queue-shift block):
+   - **(1) Now:** the plan already has the button that way at the next step (on time, or late
+     inside the window); the input goes in at once.
+   - **(2) Wait:** the plan's next input (it must be the same direction) has window `[lo, hi]`.
+     The input goes in at `earliest`: `lo + 3` ticks in a window of 8 ticks or more, else the
+     middle. If `earliest` is within `PILOT_EARLY` (48 ticks, 12f), the input is queued for that
+     tick (`queueInput(earliest - tickCount - 1)`, marked `queueFromPilot`). If the input is
+     already at or past `earliest`, it goes in at once (1). Going in off the planned tick makes the
+     plan restart from the player right after.
+   - **(3) Not wanted:** no such input soon. The backup judging decides.
+   - **(0) No plan:** not planned that far, no way found just ahead, the player off the planned
+     path, a distrusted spot, 2-player, dual, or platformer. The backup judging decides.
+   - Cube-like releases (not wave, ship, robot or dash) skip the pilot; they keep their press's
+     hold length as before.
+   - An input made while a planned one waits (`pilotFollow`) goes to the plan's next input of its
+     direction after that one, if that's near.
+4. **Death causes** (`pilotDeathCause`):
+   - **PLAN, YOUR CLICK LATE:** a planned input the player hadn't made.
+   - **OFF PLAN:** the last input was one the plan didn't want.
+   - **PLAN WRONG:** the player was on the plan and it said they'd live. This also calls
+     `distrustAround`, so that spot uses the backup judging for the session.
+   - **PLAN LOST:** the plan had been restarted and wasn't ready again.
+5. **Portal calibration** (`portalLearn`, `PortalCal` in `ghost_portals.inc`):
+   - When the real player's size or mode changes, the nearest matching portal is recorded with
+     the player's x relative to it.
+   - Forecasts (`hooks_base_layer`, ghost only) then don't take that portal before the same x
+     (`portalNotYet`).
+   - Reason: Cosmic Cyclone, v4.15. The forecast took size and mode portals a few ticks early,
+     16 times.
+
+**Why:** in the v4.15 logs, 73 of 133 deaths were the next input coming late after a click the
+buffer had passed or saved. A forecast with no further input can't tell where the route needs
+the input.
+
+**Known limits:**
+- A plan is only as good as the forecast (moving objects, triggers it can't model).
+- Planning cost depends on the level: about 2-15 µs per simulated tick, more with many moving
+  objects.
+- A late input can't be helped.
+- The plan picks one route; the player can't pick another except by leaving it.
+
+## 4. How a click is decided by the backup judging (v4.x pipeline)
 
 All of this runs inside one click and must finish in time (section 6).
 
@@ -183,15 +250,7 @@ within 2 ticks, turning now lives 16 ticks, and turning a tick later wouldn't.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `delay-ticks` | 16 | Max hold-back in ticks (presets in the menu: 0.5f..12f; 12f = 48). |
-| `lookahead-ticks` | 90 | Forecast length (30-180; the user uses 120). Cut automatically when forecasts are slow (v4.8). |
-| `rescue-inputs` | on | Rescue (above). |
-| `ship-assist` | off (v4.14; was `ship-buffer`, on, in 4.12-4.13) | Ship assistance (max 4 ticks). Off = ship inputs outside a corridor untouched, as in 4.0.3. |
-| `straight-fly` | on (v4.15) | Straight fly: ship clicks in a tight corridor judged with your next click at your rhythm (section 4). Works with Ship assistance on or off. |
-| `plan-ahead` | on | All the "judge the next click too" logic (v4.2+). Off = 4.0.3 behavior. |
-| `route-preview` | off (v4.15, test) | Route preview: autoplay's route planner plans ahead of you and the full log compares your clicks with it. Changes no inputs. |
-| `wave-rescue` | off (v4.10) | Wave wall rescue (strict). Before v4.15 it was blocked after the first level session where it fired (clock bug). |
-| `macro-guide` / `macro-guide-file` | off | Align clicks to a GDR/JSON macro of the level. |
+| *(v5.0)* | | The only settings left are `full-log` and the three keys. Everything else is fixed in `cbfprofile`: max delay 48 ticks (12f, wave 4f) and look-ahead 180 for the backup judging; Plan ahead and Straight fly on; Ship assistance, Rescue, Wave rescue, Macro guide, Wide and the Straight-fly guard off. |
 | `full-log` | on | The full log (section 7). |
 | Keybinds | 7 menu, 8 killswitch, F8 copy log | The four compatibility keys are gone (v4.15). |
 
@@ -246,11 +305,8 @@ menu key 7, then **Tools**, then **Logs folder**.
 
 ## 8. Menu and controls
 
-- **7** (any screen, v4.8) opens/closes the menu: Assistance, Wide, Rescue, Straight-fly guard,
-  Plan ahead, Macro guide, Wave wall rescue; **Timing** (presets; "Fine ticks & keys" opens the
-  Geode settings, where Ship assistance is); **Tools** (copy log, statistics, show log
-  panel, run check, pause icon on/off, playback, pick guide macro, logs folder); **Playback**
-  (old autoplay with Discord-linked macros).
+- **7** (any screen, v4.8) opens/closes the menu. v5.0: Assistance (the killswitch) and Full log,
+  then **Tools** (copy log, statistics, logs folder, pause icon, show log) and Settings (the keys).
 - **8** killswitch (a small green dot top-left while assistance is off). **F8** copy log.
 - v4.9.1: no menu icon on screens (pause icon only if turned on in Tools); dark themed menu.
 
@@ -271,6 +327,8 @@ menu key 7, then **Tools**, then **Logs folder**.
   than doing nothing.
 - Deliver built `.geode` files (no local build steps for the user). Logs are automatic.
 - Keep within the per-click time limit. Never leave the real game changed after a forecast.
+- (Dec 18) **One behavior for every mode, nothing to switch or tune.** A click on time or early
+  must become the right click on the right route. Late clicks are out of scope (delay-only).
 
 ## 11. Version history (v4.x)
 
@@ -295,6 +353,7 @@ menu key 7, then **Tools**, then **Logs folder**.
 - **4.10.0**: wave next-turn windows, strict Wave wall rescue (off by default), truer death causes in the full log, code split into parts.
 - **4.11.0**: a landing only counts as safe if the next 6 ticks are survived (or a jump right at landing makes it); saves made without time for a trust check are still watched by their forecast's safe end.
 - **4.12.0**: Rescue works with the alternate jump key; wave saves leave the next turn more time (the v4.10 scoring now actually runs); spam saves need slack; Ship assistance (setting, on); runs through mode portals can count; searches that run out of time go on next tick.
+- **5.0.0**: the pilot (section 4a): the route is planned ahead of the player and each input goes in when it needs it; v4.x is the backup judging. Portal calibration. Settings reduced to Full log and the keys (no stages, look-ahead, or per-mode switches); Rescue and Wave rescue off. Ship inputs are no longer all sent at once by `deliverPending` when Ship assistance is off (v4.15 Straight fly's holds only worked with it on).
 - **4.15.0**: Straight fly (ship clicks in a tight corridor judged with your next click at your rhythm, held back at most half your gap and 4 ticks, for clearly more room from the spikes or when yours crashes); Route preview (test: the route planner plans ahead of you between clicks, at most ~0.6 ms a frame, and the full log compares each click with the timings it found working; changes no inputs); a teleport the forecast didn't model ends a forecast check instead of marking the spot wrong; wave rescue clock fixed (a rescue in an earlier level made every later death count as "after a WAVE RESCUE" and blocked rescues); Wide clicks, Fly guard, Playback, Run check and the 4 compatibility keys removed from the menu and settings.
 - **4.14.0**: spots where a forecast went wrong (a death inside a held-back click's forecast window, or any check more than 12 units off / a different mode, size or gravity within 30 ticks) are left alone for the session, in every mode; no-hitch searches off; already-safe wave turns are never held back, and holds while tapping fast are capped at half the last gap; Ship assistance off by default (new key `ship-assist`); new menu layout; the full log is written to disk only at deaths.
 - **4.13.0**: Rescue tightened (no UFO / swing, crash within 16 ticks, your press is only its copy within 6 ticks and then holds it, a spot it failed at gets no more auto clicks); a search that went on finds a save on its first extra tick or lets your click through, logged as no save; save watch no longer blames deaths past the forecast's safe end; ghost copies 33 more player fields; full-log fixes (forecasts cut short, dual P2 deaths, what differed where a forecast went off); robot hold tries capped at 4.
