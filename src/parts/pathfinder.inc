@@ -541,7 +541,7 @@
             return false;
         }
         auto from = route.cps.back();
-        int length = std::min(st(240), tickCount + st(2400) - from.tick);
+        int length = std::min(st(routeChunkTicks), tickCount + st(routeAheadTicks) - from.tick);  // v4.15: was 240 / 2400
         if (length < st(12)) {
             return false;
         }

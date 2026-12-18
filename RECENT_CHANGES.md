@@ -1,4 +1,4 @@
-# Recent changes (v4.9.1 → v4.14.0) and a brief for diagnosing them
+# Recent changes (v4.9.1 → v4.15.0) and a brief for diagnosing them
 
 Read `PROJECT_OVERVIEW.md` first for how the mod works. This file covers what changed since
 v4.9.1, what each change was based on, and what to suspect. v4.13 answers the player's "v4.12 sucks"
@@ -16,6 +16,10 @@ behavior claim comes from the player's full logs.
 - Dec 14 (v4.11): Fiberglass clicks "are assisted so little"; in Tidal Wave "it ends up assisting
   toward the wrong route"; "if I have a click that I need to click, it just blocks it".
 - Dec 14 (v4.12): "for some reason this sucks". No log of v4.12 has been sent yet.
+- Dec 18 (v4.14): "not that bad" but: too many settings, straight fly still doesn't feel good
+  ("the lookahead should be determining if it's a straight fly session"), why the look-ahead has
+  limits at all, and the Slaughterhouse ~14% part (dash orb, 3-spike, 2-block, single-block
+  platforms) "does not feel assisted or good at all".
 
 Player setup: 0.7x speedhack, 480 FPS, 240 TPS, Click Between Frames loaded, 12f max delay,
 Plan ahead on, Rescue on, Wide off, lookahead 120. **Clicks come in on the alternate (P2-side)
@@ -110,6 +114,55 @@ TOO LATE 53 (43 wave), UNASSISTED 34 (16 ship), OUT OF TIME 10.
    the budget queues the click for 1 tick and `resumeClick` continues from the cut delay. The
    resumed search now gets its own 4 ms `simDeadline` (it had none).
 7. Full log: spam-judged wave inputs set `lastBase` (they showed "not judged" → UNASSISTED).
+
+## v4.15.0 (the player's Dec 17-18 logs and feedback)
+
+Findings (Dec 17-18 logs, v4.14):
+
+- Slaughterhouse 13.2-13.7% (ship, 0.5x, upside down, spikes about 20 units above and below):
+  6 deaths in a row (attempts 4-9). Every ship click there was judged "safe (48t)" and passed;
+  the deaths were TOO LATE / NEXT INPUT LATE / NO TIMING WORKED. The ship check asks whether the
+  ship can still steer out, which is almost always yes in a corridor, so nothing ever helped.
+- Slaughterhouse 12.0-13.1% (cube, the part the player described): 3 passes. One death was the
+  player's missing click (no input for 71t before it), one was a forecast wrong 37t after a
+  passed mid-air press (obj 1734, likely a mover), one pass survived with a +10t ground hold and
+  a +7t orb hold. Then "the +7t save's forecast was off (390 units apart at t45)" took the spot's
+  saves away: the forecast had matched for 45t, then the two were 390 units apart in one tick, a
+  teleport the forecast didn't model, not the click's forecast being wrong.
+- "wave wall rescue: 0 turns made, 57 followed by a death" (Tidal) and "-31720t after a WAVE
+  RESCUE" in every death line: `logClock` restarts at each level but `waveRescueClock` didn't, so
+  after a rescue in one level every later death counted as "after a rescue", and
+  `logClock - waveRescueClock < st(8)` blocked every later rescue. The player had Wave rescue on.
+- Settings: the v4.14 HANDOFF said Fly guard and Wide clicks did nothing. That was wrong: they
+  live in `src/wide.inc` (included from main.cpp outside `src/parts`). Both were off for the
+  player.
+
+Changes:
+1. Straight fly (`straight-fly`, on; `decision.inc` after `bool shipInput`). Corridor = holding
+   and letting go both crash within 40t. Next click planned at the gap two clicks back (3-24t);
+   clearance scored until 8t after it; hold-backs up to min(ship max 4t, next/2), used only when
+   the click as made crashes or passes within 4 units and the hold-back passes 2+ units wider.
+   The early ship gate now lets ship clicks through to this block when Straight fly is on;
+   outside a corridor they pass untouched unless Ship assistance is on.
+2. Route preview (`route-preview`, off, test; `route_preview.inc`). See PROJECT_OVERVIEW section
+   4. `routeExtend` takes its step / reach from `routeChunkTicks` / `routeAheadTicks` (240 / 2400
+   as before for autoplay); `routeAccept` records `route.windows`; `makeSnapsUpTo` makes the
+   hidden players a few at a time.
+3. Teleports: `teleportedApart` (one side moves 90+ units in a tick while the other moves under 30,
+   right after they matched) ends the log check and the Plan-ahead trust check there, without
+   counting the forecast as wrong.
+4. `waveRescueClock` reset at level start; the death counter needs a non-negative age.
+5. Removed from mod.json and the menu: `wide-window`, `wide-window-ms`, `ship-release-help`,
+   `bind-stage`, `bind-console`, `bind-path`, `bind-forget`; Playback and Run check buttons. The
+   code stays; the reads fall back to the profile (off).
+6. Menu switches: Assistance, Plan ahead, Ship assist, Straight fly, Rescue, Wave rescue, Route
+   preview, Macro guide, Full log.
+
+What to suspect if something feels off:
+- Straight fly holds a ship click when your next click comes much earlier or later than your
+  last rhythm (the forecast bets on it). Look for "SAVED ... straight fly" lines before a death.
+- Route preview's cost: the summary line gives ms a frame and the most in one frame. With it off
+  nothing of it runs.
 
 ## v4.14.0 (the player's seven v4.13 logs, Dec 15)
 

@@ -354,6 +354,9 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
             if (down) {
                 ++realPresses;
             }
+            if (auto* pl = GameManager::get()->m_playLayer; pl && static_cast<GJBaseGameLayer*>(pl) == this) {
+                routePreviewInput(pl, down);  // v4.15 (only with Route preview on)
+            }
         }
         if (!buf.simulating && button == 1 && !buf.injecting) {
             // v6 port (v3.6.x): Wide early-click matching and Straight-fly guard see the input first

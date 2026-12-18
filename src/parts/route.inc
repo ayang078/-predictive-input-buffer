@@ -60,6 +60,7 @@
         int recheckFails = 0;  // test 33: re-checks in a row that died sooner than the route
         int beforeLimit = INT_MAX;  // test 32: after a take-back, the next search looks before it
         int bandOffUntil = INT_MIN;  // test 45: the band is off for tests starting before this tick
+        std::vector<std::array<int, 3>> windows;  // v4.15: each accepted click {picked, first, last timing that works}
         bool afterTakeback = false;  // test 37: the next working timing is taken as it is (latest first)
         std::vector<int> orbFirst;  // test 35: clicks in the middle of the orbs passed before the death, tried first
         std::vector<std::pair<int, int>> orbRanges;  // test 39: when the route touches orbs (first, last tick)
@@ -84,6 +85,11 @@
         buf.offscreenFallback = 0;
     }
     constexpr int SNAP_MAX = 48;
+    // v4.15: how much one route step plans (ticks), and how far ahead of you it goes. Autoplay keeps
+    // 240 and 2400 (10 s); Route preview plans in small steps (one step is never cut in two, so a
+    // small one keeps each frame's share short) and 3 s ahead.
+    int routeChunkTicks = 240;
+    int routeAheadTicks = 2400;
     std::vector<PlayerObject*> snapFree;
     std::vector<PlayerObject*> snapAll;
     CCLayer* snapLayer = nullptr;
@@ -109,7 +115,8 @@
         int lastSummary = 0;
     };
     StepCheck stepChk;
-    void makeSnaps(PlayLayer* layer) {
+    // v4.15: Route preview makes them a few at a time (all at once was a hitch mid-attempt)
+    void makeSnapsUpTo(PlayLayer* layer, size_t maxNew) {
         if (snapOwner != layer) {
             stepChk = {};
             pfFree.clear();
@@ -122,7 +129,8 @@
             snapLayer = CCLayer::create();
             snapLayer->retain();
         }
-        while (snapAll.size() < static_cast<size_t>(SNAP_MAX + PF_SNAPS)) {
+        size_t made = 0;
+        while (snapAll.size() < static_cast<size_t>(SNAP_MAX + PF_SNAPS) && made++ < maxNew) {
             auto* s = PlayerObject::create(1, 1, layer, snapLayer, true);
             s->retain();
             s->setVisible(false);
@@ -135,10 +143,14 @@
                 pfFree.push_back(s);
             }
         }
-        if (!stepChk.snap && !pfFree.empty()) {
+        if (!stepChk.snap && !pfFree.empty() && snapAll.size() >= static_cast<size_t>(SNAP_MAX + PF_SNAPS)) {
             stepChk.snap = pfFree.back();
             pfFree.pop_back();
         }
+    }
+
+    void makeSnaps(PlayLayer* layer) {
+        makeSnapsUpTo(layer, SIZE_MAX);
     }
 
     void dropSnaps(bool release) {
@@ -486,6 +498,7 @@
 
     void routeAccept(PlayLayer* layer, PlayerObject* p1, int hi, int lo, int variant) {
         int t = (hi + lo) / 2;  // the middle of the timings that work: room on both sides
+        route.windows.push_back({ t, std::min(hi, lo), std::max(hi, lo) });  // v4.15 (Route preview)
         bool tapMode = routeTapMode(t);
         bool tap = variant == 0 && tapMode;
         if (variant == 1 && routeReclickMode(t)) {

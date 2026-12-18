@@ -176,7 +176,7 @@
         int early = midTick > 0.f ? 1 : 0;
 
         bool anyShip = p1 && (p1->m_isShip || (p2 && p2->m_isShip));
-        if (!p1 || p1->m_isDead || (anyShip && !buf.shipBuffer)) {
+        if (!p1 || p1->m_isDead || (anyShip && !buf.shipBuffer && !buf.straightFly)) {
             resetPending();
             buf.appliedInput = down;
             return false;
@@ -417,6 +417,99 @@
         bool swingPress = down && anySwing && !anyWave && !anyShip && !ufoPress && buf.swingSmart;
         ufoPress = ufoPress || swingPress;
         bool shipInput = anyShip && !anyWave;  // v2.25: press or release, both steer the ship
+
+        // v4.15 straight fly (switch "Straight fly"). The ship's normal check asks "can you still
+        // steer out of this", which is true for almost every click in a straight-fly corridor, so
+        // nothing ever helped there. Here the forecast first decides whether this is a corridor:
+        // holding and letting go both crash within 40 ticks. Then the click is played with your
+        // next click coming at your own feathering rhythm (the gap two clicks back), and each
+        // hold-back up to half that gap (at most the ship max, 4 ticks) is scored by how far the
+        // ship stays from the spikes until 8 ticks after that next click. Your timing is kept
+        // unless it crashes, or passes within 4 units and a hold-back passes clearly wider (2
+        // units more). Slaughterhouse 13.2-13.7% (6 deaths in a row, spikes 20 units above and
+        // below): every click there was judged "safe (48t)" and passed.
+        if (shipInput && buf.straightFly && !dual && !twoPlayer && !resuming && !distrusted && guideK <= 0 && !buf.train &&
+            buf.queue.empty()) {
+            int corridor = st(STRAIGHT_FLY_CORRIDOR);
+            SimEnd eh, el;
+            int holdLife = simulate(layer, p1, p2, dual, 0, true, corridor, -1, corridor, &eh);
+            int dropLife = buf.simAborted ? corridor : simulate(layer, p1, p2, dual, 0, false, corridor, -1, corridor, &el);
+            if (!buf.simAborted && holdLife < corridor && dropLife < corridor) {
+                // ship feathering alternates: the gap before your next click is most like the one
+                // two clicks back (press -> release last time, for a press now)
+                int gap = recentGaps[1] <= st(30) ? recentGaps[1] : (recentGaps[0] <= st(30) ? recentGaps[0] : st(10));
+                int next = std::clamp(gap, st(3), st(24));        // when your next click should come
+                int cap = std::min(maxDelay, std::max(st(1), next / 2));
+                int after = st(8);
+                std::vector<int> turn { next };
+                struct FlyReset {
+                    ~FlyReset() {
+                        buf.plan = nullptr;
+                        buf.trackClear = false;
+                    }
+                } flyReset;
+                auto flyRun = [&](int k, float* clear, int* lived = nullptr) {
+                    buf.plan = &turn;
+                    buf.trackClear = true;
+                    SimEnd e;
+                    int target = std::max(st(2), next - k + after);
+                    int r = simulateOrbs(layer, p1, p2, dual, k, down, target, -1, target, &e);
+                    buf.plan = nullptr;
+                    buf.trackClear = false;
+                    *clear = std::min(buf.minClear, 60.f);
+                    if (lived) {
+                        *lived = r;
+                    }
+                    return r >= target;
+                };
+                std::string tag = midTick > 0.f ? fmt::format(" @{:.2f}", midTick) : std::string();
+                float c0 = 0.f;
+                int r0 = 0;
+                bool ok0 = flyRun(0, &c0, &r0);
+                int pick = 0;
+                float pickC = ok0 ? c0 : -1.f;
+                if (!ok0 || c0 < 4.f) {
+                    for (int k = 1; k <= cap && !clickOverTime(); ++k) {
+                        float c = 0.f;
+                        bool ok = flyRun(k, &c);
+                        if (buf.simAborted) {
+                            break;
+                        }
+                        if (ok && (pickC < 0.f ? true : c > pickC + 2.f)) {
+                            pick = k;
+                            pickC = c;
+                        }
+                    }
+                }
+                buf.lastHorizon = next + after;
+                if (pick > 0 && !buf.simAborted) {
+                    buf.coreDone = true;
+                    buf.lastBase = r0;  // as you did it (with your next click at your rhythm)
+                    noteSave(layer, pick);
+                    say("SAVED {}{} +{}t ({:g}f)  straight fly: {} -> passes spikes by {:.1f} units [your next click in ~{}t]",
+                        down ? "press" : "release", tag, pick, pick * TICK,
+                        ok0 ? fmt::format("passes spikes by {:.1f}", c0) : std::string("crashes as you did it"), pickC, next);
+                    decided(layer, p1, p2, dual, pick, down, horizon, -1);
+                    buf.shift = pick;
+                    queueInput(pick - early, down);
+                    return true;
+                }
+                if (buf.explain || !ok0) {
+                    say("straight fly: {}{} {} (corridor: holding dies in {}t, letting go in {}t; your next click in ~{}t)",
+                        down ? "press" : "release", tag, ok0 ? fmt::format("fine, {:.1f} units from spikes", c0) : std::string("crashes and no hold-back fixes it"),
+                        holdLife, dropLife, next);
+                }
+                buf.lastBase = r0;
+                decided(layer, p1, p2, dual, 0, down, horizon, -1);
+                buf.appliedInput = down;
+                return false;
+            }
+        }
+        if (shipInput && !buf.shipBuffer) {
+            resetPending();  // v4.15: outside a corridor ship clicks are left alone unless Ship assist is on
+            buf.appliedInput = down;
+            return false;
+        }
 
         // v4.3 wave spam (Plan ahead): in a fast zigzag every input "died" at your next one (the
         // normal check wants 16 quiet ticks after a turn), so nothing was ever saved and each input

@@ -1,9 +1,28 @@
-# Handoff brief: Click Before Frames (BASU), v4.14.0
+# Handoff brief: Click Before Frames (BASU), v4.15.0
 
 This is for another model (or person) picking up the mod. Read it first, then
 `PROJECT_OVERVIEW.md` (how the mod works), then `RECENT_CHANGES.md` (every change since
 4.9.1 and the evidence behind it). Everything below about the player's latest feedback
 comes from Dec 17-18 2026.
+
+## 0. What changed in v4.15.0 (Dec 18), and a correction
+
+Built and package-checked; not yet played. Details in `RECENT_CHANGES.md` ("v4.15.0").
+
+- **Correction:** the v4.14 version of this brief said Fly guard (`ship-release-help`) and Wide
+  clicks (`wide-window`) did nothing. Wrong: both are implemented in `src/wide.inc`, which
+  `main.cpp` includes outside `src/parts`. Both were off for the player. v4.15 removes both
+  switches (the code stays, switched off).
+- **Straight fly** (new, on): ship clicks in a tight corridor (holding and letting go both crash
+  within 40 ticks) are judged with the player's next click planned at their rhythm, scored by
+  clearance from hazards; held back at most min(4t, half the gap) and only for a clear gain.
+- **Route preview** (new, off, test): the route planner runs between clicks and the full log
+  compares each click with the timings it found working. Changes no inputs. This is the first
+  step toward the "background planner" idea in sections 5 and 6.
+- **Fixes:** an unmodeled teleport no longer marks a spot as untrusted; the wave rescue clock no
+  longer carries over between levels (it blocked Wave rescue, which the player has on, and made
+  every death read "-31720t after a WAVE RESCUE").
+- **Removed:** Wide clicks, Fly guard, the four compatibility keybinds, Playback and Run check.
 
 ## 1. What this is
 
@@ -79,15 +98,14 @@ Checked in the code on Dec 18.
 | `ship-assist` | used | v4.14 key (was `ship-buffer`); ship inputs judged, max 4 ticks |
 | `full-log` | used | writes `logs/full/*.txt` |
 | `rescue-inputs` (Rescue) | used | auto clicks / auto releases; player turned it off |
-| `wave-rescue` | used | experimental, off by default; turns a wave for you at a wall |
+| `wave-rescue` | used | experimental, off by default; turns a wave for you at a wall. **The player has it on.** Before v4.15 it was blocked after its first turn in a game session (clock bug, fixed). |
 | `macro-guide`, `macro-guide-file` | used | nudges clicks toward a recorded macro's timings |
-| **`ship-release-help` ("Straight-fly guard")** | **does nothing** | read into `buf.shipGuard`, which no code ever reads (only the log header prints it). A no-op switch. |
-| **`wide-window`, `wide-window-ms` ("Wide clicks")** | **does nothing** | read into `buf.wideEnabled`, never read anywhere else. A no-op switch. |
-| `bind-stage`, `bind-console`, `bind-path`, `bind-forget` | compatibility keybinds | unbound by default |
-| Menu > Tools > Playback | autoplay of macros | needs a Discord link through `https://clickbeforeframes.j6m7hh99sg.workers.dev` (`online.inc`); unrelated to the buffer |
-
-So the "Straight-fly guard" the player keeps trying has done nothing in these versions.
-There is **no straight-fly logic in effect**. The only ship help is `ship-assist`.
+| `ship-release-help` ("Straight-fly guard") | **removed in v4.15** | it did work (correction: `wide::shipControl` in `src/wide.inc` pressed or let go for you at the last moment); the player had it off. Replaced by `straight-fly`. |
+| `wide-window`, `wide-window-ms` ("Wide clicks") | **removed in v4.15** | it did work (`src/wide.inc`); the player had it off. |
+| `straight-fly` | used (v4.15, on) | ship corridor help, see section 0 |
+| `route-preview` | used (v4.15, off) | test, changes no inputs, see section 0 |
+| `bind-stage`, `bind-console`, `bind-path`, `bind-forget` | **removed in v4.15** | compatibility keybinds, never used |
+| Menu > Tools > Playback | **removed from the menu in v4.15** | autoplay of macros; needs a Discord link through `https://clickbeforeframes.j6m7hh99sg.workers.dev` (`online.inc`); unrelated to the buffer |
 
 Inside the code (not in mod.json) there's a large profile of hidden switches in
 `src/main.cpp` (`cbfprofile`, around lines 80-175). They're fixed on/off flags the player can't
@@ -191,9 +209,8 @@ There's no notion of "this is a straight-fly corridor, keep it level".
 
 ## 6. Open problems, as I see them
 
-1. **Dead switches** (Fly guard, Wide clicks) confuse the player. Remove them, or make
-   straight fly real.
-2. **Straight fly:**
+1. ~~Dead switches~~: removed in v4.15 (and they weren't dead, see section 0).
+2. **Straight fly** (v4.15 is a first version; check its "straight fly" log lines):
    - What's needed: recognize a straight-fly corridor from the forecast or level geometry
      (a tight corridor where only near-level flight survives), then help keep the ship level.
      For example, judge ship presses and releases against "still in the corridor after the
@@ -208,8 +225,9 @@ There's no notion of "this is a straight-fly corridor, keep it level".
    had 98 of 202 off-checks there. Fewer in v4.14 logs, but not fixed at the root.
 6. **Wave "no save" 60% / ship "no save" 96%:** where the player's click is wrong, the buffer
    can't help, because it never moves clicks earlier. That's by design.
-7. **Background planning** instead of in-click forecasts, to lift the 4 ms cap (see 5).
-8. **The log counter bug** above.
+7. **Background planning** instead of in-click forecasts, to lift the 4 ms cap (see 5). v4.15's
+   Route preview measures whether the planner's working timings match the player's clicks.
+8. ~~The log counter bug~~: fixed in v4.15.
 
 ## 7. How the code is laid out and built
 
@@ -217,8 +235,10 @@ There's no notion of "this is a straight-fly corridor, keep it level".
   - `src/main.cpp` includes `src/parts/*.inc` in a fixed order (declaration order matters).
   - The parts in order: state, ghost_portals, settings, full_log, ghost_player, movers,
     move_triggers, trust_memory, ghost_sim, search, session, decision, online, macros,
-    macro_guide, online_macros, brain, route, beam, pathfinder, autoplay, rescue_tick, menu,
-    hooks_level, hooks_player, keybinds, hooks_base_layer.
+    macro_guide, online_macros, brain, route, beam, pathfinder, autoplay, route_preview (v4.15),
+    rescue_tick, menu, hooks_level, hooks_player, keybinds, hooks_base_layer.
+  - `src/wide.inc` (Wide clicks and the old Straight-fly guard) is included by `main.cpp`
+    between the parts, outside `src/parts`.
 - **Key places:**
   - `decision.inc` `intercept()`: every click.
   - `ghost_sim.inc` `simulateOnce` / `simulate`: the forecast.

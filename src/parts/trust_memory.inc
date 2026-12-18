@@ -46,6 +46,8 @@
         int slice = 0;
         int delay = 0;
         int release = -1;  // the forecast lets go here: if the game still holds then, you held longer
+        CCPoint lastReal;  // v4.15: for teleport checks (see teleportedApart)
+        bool haveLast = false;
     } trust;
     std::unordered_map<int, int> untrusted;  // slice -> times a save's forecast was off there
     std::unordered_map<int, int> autoUntrusted;  // v4.13: slice -> deaths after an auto click there
@@ -97,6 +99,16 @@
                 return;
             }
             float err = ccpDistance(real->getPosition(), trust.path[trust.index]);
+            if (trust.haveLast && trust.index > 0 &&
+                teleportedApart(trust.lastReal, real->getPosition(), trust.path[trust.index - 1], trust.path[trust.index],
+                    ccpDistance(trust.lastReal, trust.path[trust.index - 1]))) {
+                trust.active = false;  // v4.15: a teleport the forecast didn't model, not a wrong save
+                say("plan: the +{}t save's forecast matched for {}t, then a teleport it didn't predict ({:.0f} units): spot kept",
+                    trust.delay, trust.index, err);
+                return;
+            }
+            trust.lastReal = real->getPosition();
+            trust.haveLast = true;
             if (err > 8.f) {
                 distrust(fmt::format("{:.0f} units apart", err).c_str(), trust.index);
                 return;

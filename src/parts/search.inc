@@ -348,6 +348,7 @@
             trust.limit = std::min(limit, st(90));
             trust.active = !buf.simAborted && trust.limit > delay + st(4);
             trust.index = buf.firstStep < 1.f ? 0 : -1;
+            trust.haveLast = false;  // v4.15
             trust.slice = sliceOf(p1);
             trust.delay = delay;
             // v4.4: only a robot's height depends on the hold (a cube's forecast ends at its landing)

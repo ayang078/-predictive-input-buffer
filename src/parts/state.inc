@@ -15,6 +15,9 @@
     // turns in your last seven logs, most by 6 ticks, and broke your spam rhythm (worst on the
     // first taps after a respawn, before your rhythm is known again).
     constexpr bool WAVE_SAFE_TURN_DELAYS = false;
+    // v4.15 straight fly: the ship is in a corridor when holding and letting go would both crash
+    // within this many ticks (with no further input)
+    constexpr int STRAIGHT_FLY_CORRIDOR = 40;
     // v4.13 Rescue: it only clicks for you when doing nothing crashes within this many ticks (it
     // used to from 24, ahead of your own click: in your v4.12 logs your press came 2-14 ticks after
     // it and the auto click's jump died), and only your press within RESCUE_COPY ticks after it
@@ -224,7 +227,9 @@
         std::chrono::steady_clock::time_point simDeadline{};
         bool wideEnabled = false;
         int wideWindowMs = 500;
-        bool shipGuard = true;
+        bool shipGuard = false;      // v4.15: its switch is gone (wide.inc's guard; Straight fly replaces it)
+        bool straightFly = true;     // v4.15: ship corridor help (see decision.inc)
+        bool routePreview = false;   // v4.15: route planner in watch-only mode (see routePreviewTick)
         std::vector<int> const* plan = nullptr;  // v3.0 autoplay: ticks (from now) at which the ghost flips its button
         std::vector<std::pair<void*, int>> orbTouches;
         std::vector<int> orbTouchLast;  // v3.0 test 35: the last tick each of those orbs was still touched  // v3.0 test 8: orbs the planning ghost touched, and when    // v3.0 autoplay: only surviving the whole look-ahead counts (no "landed = safe")
@@ -573,7 +578,27 @@
         std::vector<std::array<float, 3>> notes;  // vy, mode code, flags (1 upside down, 2 mini)
         std::array<float, 3> offYou {}, offGhost {};
         CCPoint offYouPos, offGhostPos;
-    } logCheck, logPending;  // the running check, and the one this click just recorded
+        // v4.15: a teleport one side has and the other doesn't (a teleport portal or trigger the
+        // forecast didn't model) ends the check there instead of counting as the click's forecast
+        // being wrong. Slaughterhouse 13%: matched for 45t, then 390 units apart in one tick.
+        CCPoint lastReal;
+        bool haveLast = false;
+        int teleportAt = -1;
+        float teleportDist = 0.f;
+    } logCheck, logPending;
+
+    // v4.15: one tick where you (or the forecast) moved this far while the other moved little,
+    // right after they matched, is a teleport, not the click's forecast going wrong
+    constexpr float TELEPORT_JUMP = 90.f;
+    constexpr float TELEPORT_CALM = 30.f;
+    bool teleportedApart(CCPoint youPrev, CCPoint youNow, CCPoint ghostPrev, CCPoint ghostNow, float prevErr) {
+        if (prevErr > 8.f) {
+            return false;
+        }
+        float you = ccpDistance(youPrev, youNow);
+        float ghost = ccpDistance(ghostPrev, ghostNow);
+        return (you > TELEPORT_JUMP && ghost < TELEPORT_CALM) || (ghost > TELEPORT_JUMP && you < TELEPORT_CALM);
+    }  // the running check, and the one this click just recorded
 
     std::array<float, 3> playerNote(PlayerObject* p) {
         float mode = p->m_isDart ? 1.f : p->m_isShip ? 2.f : p->m_isBird ? 3.f : p->m_isBall ? 4.f : p->m_isRobot ? 5.f
@@ -592,6 +617,16 @@
                 return;
             }
             float err = ccpDistance(real->getPosition(), logCheck.path[logCheck.index]);
+            if (logCheck.haveLast && logCheck.index > 0 && logCheck.offAt < 0 &&
+                teleportedApart(logCheck.lastReal, real->getPosition(), logCheck.path[logCheck.index - 1], logCheck.path[logCheck.index],
+                    ccpDistance(logCheck.lastReal, logCheck.path[logCheck.index - 1]))) {
+                logCheck.teleportAt = logCheck.index;
+                logCheck.teleportDist = err;
+                logCheck.active = false;  // compared up to here; the rest isn't about the click
+                return;
+            }
+            logCheck.lastReal = real->getPosition();
+            logCheck.haveLast = true;
             logCheck.maxErr = std::max(logCheck.maxErr, err);
             if (logCheck.wrongAt < 0 && logCheck.index <= st(30) && err > 8.f) {
                 bool differs = false;

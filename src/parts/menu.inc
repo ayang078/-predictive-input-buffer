@@ -149,10 +149,12 @@ class BufferMenu : public geode::Popup {
         char const* label;
         char const* key;  // nullptr = Assistance (the killswitch)
     };
+    // v4.15: Wide clicks and Fly guard are off the menu (both off in your setup; the new Straight
+    // fly replaces the guard), Straight fly and Route preview are new
     static constexpr std::array<Switch, 9> Switches { {
-        { "Assistance", nullptr }, { "Plan ahead", "plan-ahead" }, { "Rescue", "rescue-inputs" },
-        { "Wide clicks", "wide-window" }, { "Fly guard", "ship-release-help" }, { "Ship assist", "ship-assist" },
-        { "Wave rescue", "wave-rescue" }, { "Macro guide", "macro-guide" }, { "Full log", "full-log" },
+        { "Assistance", nullptr }, { "Plan ahead", "plan-ahead" }, { "Ship assist", "ship-assist" },
+        { "Straight fly", "straight-fly" }, { "Rescue", "rescue-inputs" }, { "Wave rescue", "wave-rescue" },
+        { "Route preview", "route-preview" }, { "Macro guide", "macro-guide" }, { "Full log", "full-log" },
     } };
 
     Page m_page = Page::Buffer;
@@ -376,19 +378,12 @@ class BufferMenu : public geode::Popup {
                     mod->setSavedValue("pause-button", !mod->getSavedValue<bool>("pause-button", false));
                     render(Page::Tools);
                 });
-            button("Playback", cell(1, 2, bodyTop), sz, [this] {
-                account::refresh();
-                render(Page::Playback);
-            });
+            // v4.15: Playback (autoplay with a Discord link) and Run check are off the menu
             if (layer) {
-                button(buf.panelOpen ? "Hide log" : "Show log", cell(0, 3, bodyTop), sz, [this] {
+                button(buf.panelOpen ? "Hide log" : "Show log", cell(1, 2, bodyTop), sz, [this] {
                     buf.panelOpen = !buf.panelOpen;
                     refreshPanel();
                     render(Page::Tools);
-                });
-                button("Run check", cell(1, 3, bodyTop), sz, [] {
-                    benchPending = true;
-                    FLAlertLayer::create("Run check", "Restart from the beginning to check your recorded run. See Statistics for the result.", "OK")->show();
                 });
             }
             text(m_pageNode, "Macro guide: " + guideStatus(), { Width / 2.f, 50.f }, 0.3f, Width - 2.f * Pad, { 0.5f, 0.5f }, ColorMuted);

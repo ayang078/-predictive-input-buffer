@@ -1,3 +1,14 @@
+# v4.15.0
+
+From your Dec 17-18 logs and what you said about v4.14:
+
+- **Straight fly.** At Slaughterhouse 13.2-13.7% (the ship right after the part you described) you died 6 times in a row between spikes about 20 units above and below you, and every one of your ship clicks there was judged "safe" and passed. The old ship check only asked whether you could still steer out, which in a corridor is almost always yes. Now the forecast decides whether you're in a corridor (holding and letting go would both crash within 40 ticks). There, each ship click is played with your next click coming at your own feathering rhythm, and it's held back (at most half your gap and at most 4 ticks) only when that keeps the ship clearly further from the spikes, or when yours as made would crash. Switch: Straight fly (on). It works whether Ship assist is on or off.
+- **Route preview (test, off by default).** This is the "why can't the look-ahead just play the level" idea. The route planner autoplay uses plans the level ahead of you in the background, about 0.6 ms a frame, and starts over from you after each click. It changes none of your clicks. With it on, the full log notes for each click which timings the planner found working there and where yours fell. Turn it on for a few runs (menu, Route preview) and send me the logs: that tells us whether it's good enough to judge clicks with. Turn it off if you see any stutter.
+- **A teleport no longer takes a spot's saves away.** At Slaughterhouse 13% a held-back orb click's forecast matched you for 45 ticks, then you were teleported 390 units in one tick, which the forecast didn't know about, and the mod stopped helping there for the session. Now a sudden teleport just ends the check.
+- **Wave wall rescue works again.** After it turned once in one level, the mod thought every later moment was "just after a rescue" and never turned again (your Tidal log: 0 turns, and every death "-31720t after a WAVE RESCUE"). Fixed. You had it on, so you may now see WAVE RESCUE turns.
+- **Fewer settings.** Gone: Wide clicks, Straight-fly guard (both were off for you; Straight fly replaces the guard), the four compatibility keys, and the Playback and Run check buttons. I told you before that Wide clicks and the guard did nothing; that was wrong, they worked, you just had them off.
+- **The 12.0-13.1% cube part:** the deaths there weren't caused by the buffer. One was a missing click, one a forecast miss after a passed mid-air press (most likely a moving object). The pass that made it got a 10-tick hold on the 2-block and a 7-tick orb hold. I didn't change the cube there; tell me if it feels different with the teleport fix.
+
 # v4.14.0
 
 From your seven v4.13 logs (New Record, Zodiac, Acu, EKO, Fiberglass, Tidal Wave, Cosmic Cyclone):

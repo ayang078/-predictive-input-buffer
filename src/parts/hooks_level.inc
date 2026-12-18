@@ -240,6 +240,11 @@ class $modify(BufPlayLayer, PlayLayer) {
         applyStage();
         exportLines.clear();
         logClock = 0;
+        // v4.15: the clock restarts, so a wave rescue from an earlier level would look like it was
+        // made just now (negative age): every death counted as "after a WAVE RESCUE" (Tidal: 0
+        // turns, 57 deaths "after" one) and rescues were blocked
+        buf.waveRescueClock = -100000;
+        buf.waveRescued = false;
         moversBuilt = -1;      // v4.8
         buf.tickCostUs = 0.0;  // v4.8
         fullOpen(this);  // v4.7
@@ -425,6 +430,7 @@ class $modify(BufPlayLayer, PlayLayer) {
         buf.ghost2 = nullptr;
         buf.ghostLayer = nullptr;
         dropGhosts();  // with the ghosts gone this only clears pointers and state
+        routePreviewEnd();  // v4.15
         forgetAutoplay();
     }
 
@@ -445,6 +451,7 @@ class $modify(BufPlayLayer, PlayLayer) {
         buf.heatNode = nullptr;
         memoryKey.clear();
         stopAutoplay("");
+        routePreviewEnd();  // v4.15: before its hidden players are let go
         dropSnaps(true);
         dropGhosts();
         PlayLayer::onQuit();
@@ -482,6 +489,8 @@ class $modify(BufPlayLayer, PlayLayer) {
         // v4.12: your input rhythm starts over with the attempt (the gap across a restart isn't one)
         recentGaps[0] = recentGaps[1] = recentGaps[2] = 1000;
         logCheck.active = false;  // v4.14
+        preview.restart = true;   // v4.15: Route preview starts over from you
+        preview.pending.clear();
         buf.sinceInput = 999;
         buf.rapid = 0;
         wideForget();

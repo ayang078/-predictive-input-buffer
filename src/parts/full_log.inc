@@ -40,10 +40,11 @@
         text += fmt::format("wave: v4.6 {} margin {} horizon {} spam gap {} | robot smart {} | spider smart {} | ship {} (max {}t)\n",
             buf.waveV46, buf.waveMargin, buf.waveHorizon, buf.spamGap, buf.robotSmart, buf.spiderSmart, buf.shipBuffer, buf.shipMaxDelay);
         // v3.7.7: the assists you can switch, and whether Wide can work in this level
-        text += fmt::format("wide {} ({} ms){} | straight-fly guard {} | rescue {} | killswitch {}\n", buf.wideEnabled ? "on" : "OFF",
-            buf.wideWindowMs, (layer && layer->m_level && layer->m_level->m_twoPlayerMode) ? " (2-player level: not used)" : "",
-            buf.shipGuard ? "on" : "off", buf.autoNormalRuns ? "on" : "off", buf.killed ? "OFF (all assistance off)" : "ready");
-        text += fmt::format("plan ahead {} | macro guide: {}\n", buf.planAhead ? "on" : "off", guideStatus());  // v4.2
+        // v4.15: Wide clicks and the straight-fly guard switches are gone (neither did anything)
+        text += fmt::format("straight fly {} | rescue {} | killswitch {}\n", buf.straightFly ? "on" : "off",
+            buf.autoNormalRuns ? "on" : "off", buf.killed ? "OFF (all assistance off)" : "ready");
+        text += fmt::format("plan ahead {} | route preview {} | macro guide: {}\n", buf.planAhead ? "on" : "off",
+            buf.routePreview ? "on (test, changes no inputs)" : "off", guideStatus());  // v4.2
         // v4.13: auto clicks are Rescue's (on with Rescue after your first press, cube/ball/robot/spider
         // only, within {} ticks of a crash); the old "auto-click false" here was a setting Rescue
         // overrides every tick
@@ -125,6 +126,8 @@
         return name.substr(0, 40);
     }
 
+    std::string routePreviewSummary();  // v4.15 (route_preview.inc)
+
     void fullClose(char const* why) {
         if (!fullLog.open) {
             return;
@@ -140,6 +143,9 @@
             if (buf.waveRescue || fullLog.waveRescues > 0) {
                 fullWrite(fmt::format("wave wall rescue: {} turns made for you, {} followed by a death within 30t", fullLog.waveRescues,
                     fullLog.waveRescueDeaths));
+            }
+            if (auto preview = routePreviewSummary(); !preview.empty()) {
+                fullWrite(preview);  // v4.15
             }
             std::vector<std::pair<int, int>> spots(fullLog.deathPct.begin(), fullLog.deathPct.end());
             std::sort(spots.begin(), spots.end(), [](auto const& a, auto const& b) { return a.second > b.second; });
@@ -272,6 +278,10 @@
                 logCheck.offAt, where);
         }
         if (logCheck.compared > 0) {
+            if (logCheck.teleportAt >= 0) {  // v4.15
+                return fmt::format("forecast matched for {}t (within {:.1f} units), then a teleport it didn't predict moved you {:.0f} units",
+                    logCheck.compared, logCheck.maxErr, logCheck.teleportDist);
+            }
             return fmt::format("forecast matched for {}t (within {:.1f} units)", logCheck.compared, logCheck.maxErr);
         }
         return {};
@@ -474,7 +484,7 @@
         std::string check = checkText();
         int kind = 0;
         std::string cause = deathCause(gapM >= 0 ? gapM : 0, check, &kind);
-        if (logClock - buf.waveRescueClock <= st(30)) {
+        if (logClock >= buf.waveRescueClock && logClock - buf.waveRescueClock <= st(30)) {
             ++fullLog.waveRescueDeaths;
             last += fmt::format(" | {}t after a WAVE RESCUE", logClock - buf.waveRescueClock);
         }

@@ -1,7 +1,7 @@
 # Click Before Frames (BASU input buffer): project overview
 
 This document explains the whole project for someone (a person or another AI) who has the
-source and needs to work on it. It describes v4.14.0. Read it before changing anything.
+source and needs to work on it. It describes v4.15.0. Read it before changing anything.
 
 ## 1. What the mod is
 
@@ -30,7 +30,7 @@ frame). `st(n)` converts a 240-TPS tick count to the current physics rate.
 - v3.7.8: the last version before the branch used today.
 - **v4.0.3 "Legacy"**: a ChatGPT rewrite on top of v3.7.8. Compact menu, fixed profile for most
   old settings. This is the base the current work builds on.
-- **v4.2.0 to v4.14.0**: Claude's work on branch `v4` (see section 11 for each version).
+- **v4.2.0 to v4.15.0**: Claude's work on branch `v4` (see section 11 for each version).
 
 ## 3. Repository layout
 
@@ -87,6 +87,23 @@ All of this runs inside one click and must finish in time (section 6).
      (≥ 4 ticks later, window not much narrower) is used, or one needing no next turn at all.
    - **Ship** (v4.12, setting `ship-buffer`; since v4.14 `ship-assist`, **off by default**): ship inputs are searched up to 4 ticks with
      `shipScore` (safe if a recovery input 8/16/24 ticks before the crash works); only full saves.
+   - **Straight fly** (v4.15, setting `straight-fly`, on; block right after `bool shipInput` in
+     `intercept`): a corridor is when holding and letting go both crash within
+     `STRAIGHT_FLY_CORRIDOR` (40) ticks with no further input. Then the click is simulated with the
+     player's next click planned at `next` = the gap two clicks back (`recentGaps[1]`, 3-24
+     ticks), through `buf.plan`, and scored by clearance (`buf.trackClear` / `minClear`, hazards
+     only) until 8 ticks after `next`. Hold-backs up to `min(maxDelay, next/2)` are tried only if
+     the click as made crashes or passes within 4 units; one is used only if it survives and
+     passes at least 2 units wider. Outside a corridor ship clicks pass untouched unless Ship
+     assistance is on. Logged as "SAVED ... straight fly" or "straight fly: ...".
+   - **Route preview** (v4.15, setting `route-preview`, off; `route_preview.inc`): autoplay's
+     route planner (`routeStart` / `routeExtend` / `routeSprintStep`, pathfinder, beam) runs in
+     the physics-step hook between clicks, at most `PREVIEW_FRAME_MS` (0.6 ms) a frame, 48-tick
+     steps, 3 s ahead, each step cut off at 2 ms (then the route starts over). It starts over
+     from the player after every input. At each press (and wave / ship release) the full log
+     gets a "route preview" line: the planner's first click and the window of timings it found
+     working (`route.windows`, recorded in `routeAccept`), relative to the player's click. The
+     summary has the totals and the cost. Nothing it finds changes an input.
    - **Ran out of time** (`no-hitch-searches`, on in v4.12-4.13, **off since v4.14**: the click goes through on time): the click waits one tick and the
      search goes on from where it stopped (`resumeClick`, with its own 4 ms limit). Since v4.13
      only once (`MAX_RESUMES` 1) and only while the crash is more than 2 ticks past where it
@@ -169,17 +186,23 @@ within 2 ticks, turning now lives 16 ticks, and turning a tick later wouldn't.
 | `delay-ticks` | 16 | Max hold-back in ticks (presets in the menu: 0.5f..12f; 12f = 48). |
 | `lookahead-ticks` | 90 | Forecast length (30-180; the user uses 120). Cut automatically when forecasts are slow (v4.8). |
 | `rescue-inputs` | on | Rescue (above). |
-| `wide-window` / `wide-window-ms` | off / 500 | Hold very early clicks (in ms) until they would work. |
-| `ship-release-help` | on | Straight-fly guard for ship. |
-| `ship-assist` | off (v4.14; was `ship-buffer`, on, in 4.12-4.13) | Ship assistance (max 4 ticks). Off = ship inputs untouched, as in 4.0.3. |
-| `wave-rescue` | off (v4.10) | Wave wall rescue (strict). |
+| `ship-assist` | off (v4.14; was `ship-buffer`, on, in 4.12-4.13) | Ship assistance (max 4 ticks). Off = ship inputs outside a corridor untouched, as in 4.0.3. |
+| `straight-fly` | on (v4.15) | Straight fly: ship clicks in a tight corridor judged with your next click at your rhythm (section 4). Works with Ship assistance on or off. |
 | `plan-ahead` | on | All the "judge the next click too" logic (v4.2+). Off = 4.0.3 behavior. |
+| `route-preview` | off (v4.15, test) | Route preview: autoplay's route planner plans ahead of you and the full log compares your clicks with it. Changes no inputs. |
+| `wave-rescue` | off (v4.10) | Wave wall rescue (strict). Before v4.15 it was blocked after the first level session where it fired (clock bug). |
 | `macro-guide` / `macro-guide-file` | off | Align clicks to a GDR/JSON macro of the level. |
 | `full-log` | on | The full log (section 7). |
-| Keybinds | 7 menu, 8 killswitch, F8 copy log | Others kept for compatibility. |
+| Keybinds | 7 menu, 8 killswitch, F8 copy log | The four compatibility keys are gone (v4.15). |
 
 Every older (v3.x) setting not listed is fixed by the `cbfprofile` namespace (`cbfSetting<T>()`
 returns either the live setting or the fixed profile value).
+
+**Removed in v4.15** (their code stays, switched off through the profile): `wide-window` /
+`wide-window-ms` (Wide early-click window, `src/wide.inc`) and `ship-release-help` (the v3.7
+Straight-fly guard, `wide::shipControl`, which pressed or let go for you at the last moment; the
+v4.15 Straight fly replaces it). The user had both off. Note: HANDOFF.md for v4.14 wrongly said
+these two did nothing; they live in `src/wide.inc`, which is included outside `src/parts`.
 
 **Stages** (`STAGES`): 0.5f, 1f, 2f, 4f, 6f, 8f, 10f, 12f, custom, off. Wave is capped at 4f.
 
@@ -272,6 +295,7 @@ menu key 7, then **Tools**, then **Logs folder**.
 - **4.10.0**: wave next-turn windows, strict Wave wall rescue (off by default), truer death causes in the full log, code split into parts.
 - **4.11.0**: a landing only counts as safe if the next 6 ticks are survived (or a jump right at landing makes it); saves made without time for a trust check are still watched by their forecast's safe end.
 - **4.12.0**: Rescue works with the alternate jump key; wave saves leave the next turn more time (the v4.10 scoring now actually runs); spam saves need slack; Ship assistance (setting, on); runs through mode portals can count; searches that run out of time go on next tick.
+- **4.15.0**: Straight fly (ship clicks in a tight corridor judged with your next click at your rhythm, held back at most half your gap and 4 ticks, for clearly more room from the spikes or when yours crashes); Route preview (test: the route planner plans ahead of you between clicks, at most ~0.6 ms a frame, and the full log compares each click with the timings it found working; changes no inputs); a teleport the forecast didn't model ends a forecast check instead of marking the spot wrong; wave rescue clock fixed (a rescue in an earlier level made every later death count as "after a WAVE RESCUE" and blocked rescues); Wide clicks, Fly guard, Playback, Run check and the 4 compatibility keys removed from the menu and settings.
 - **4.14.0**: spots where a forecast went wrong (a death inside a held-back click's forecast window, or any check more than 12 units off / a different mode, size or gravity within 30 ticks) are left alone for the session, in every mode; no-hitch searches off; already-safe wave turns are never held back, and holds while tapping fast are capped at half the last gap; Ship assistance off by default (new key `ship-assist`); new menu layout; the full log is written to disk only at deaths.
 - **4.13.0**: Rescue tightened (no UFO / swing, crash within 16 ticks, your press is only its copy within 6 ticks and then holds it, a spot it failed at gets no more auto clicks); a search that went on finds a save on its first extra tick or lets your click through, logged as no save; save watch no longer blames deaths past the forecast's safe end; ghost copies 33 more player fields; full-log fixes (forecasts cut short, dual P2 deaths, what differed where a forecast went off); robot hold tries capped at 4.
 

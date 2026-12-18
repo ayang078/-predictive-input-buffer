@@ -81,6 +81,7 @@ class $modify(BufPlayerObject, PlayerObject) {
                     deliverPending(layer, this);
                 }
                 livePath(layer, this);
+                routePreviewTick(layer, this);  // v4.15 (only with Route preview on)
             }
         }
 

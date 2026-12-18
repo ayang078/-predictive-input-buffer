@@ -66,8 +66,7 @@ namespace {
             readSettings();
             refreshAssistanceDisplay();
         });
-        for (auto* key : { "wide-window", "rescue-inputs", "ship-release-help", "plan-ahead", "macro-guide", "wave-rescue",
-                 "ship-assist", "full-log" }) {
+        for (auto* key : { "rescue-inputs", "plan-ahead", "macro-guide", "ship-assist", "straight-fly", "route-preview", "wave-rescue", "full-log" }) {
             listenForSettingChanges<bool>(key, [](bool) {
                 readSettings();
                 if (auto* layer = GameManager::get()->m_playLayer; layer && layer == buf.owner) {
@@ -81,7 +80,7 @@ namespace {
                 guideLoad(layer, true);  // v4.2: a new guide macro picked
             }
         });
-        for (auto* key : { "lookahead-ticks", "wide-window-ms" }) {
+        for (auto* key : { "lookahead-ticks" }) {
             listenForSettingChanges<int64_t>(key, [](int64_t) { readSettings(); });
         }
     }
@@ -136,11 +135,12 @@ namespace {
     }
 
     void setupKeybinds() {
-        char const* binds[] = { "bind-stage", "bind-menu", "bind-export", "bind-console", "bind-path", "bind-forget", "bind-toggle" };
-        for (int i = 0; i < 7; ++i) {
-            listenForKeybindSettingPresses(binds[i], [i](Keybind const&, bool down, bool repeat, double) {
+        // v4.15: only the three keys that are still settings (the four compatibility keys are gone)
+        std::pair<char const*, int> binds[] = { { "bind-menu", 1 }, { "bind-export", 2 }, { "bind-toggle", 6 } };
+        for (auto [key, action] : binds) {
+            listenForKeybindSettingPresses(key, [action](Keybind const&, bool down, bool repeat, double) {
                 if (down && !repeat) {
-                    keyAction(i);
+                    keyAction(action);
                 }
                 return false;
             });
