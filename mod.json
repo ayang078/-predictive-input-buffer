@@ -6,12 +6,100 @@
 		"mac": "2.2091",
 		"ios": "2.2091"
 	},
-	"version": "v5.0.0",
+	"version": "v4.15.0",
 	"id": "basu.input-buffer",
 	"name": "Click Before Frames",
 	"developer": "BASU",
-	"description": "BASU 5.0.0: the route through each level is planned ahead of you, and every click you make on time or early goes in when that route needs it, in every mode. Nothing to tune: on / off and a full log of every level you play.",
+	"description": "BASU 4.15.0: the 4.0.3 Legacy buffer with Plan ahead (moving objects, tight gaps, wave spam, straight fly), 10f / 12f stages, last-moment Rescue, an optional macro guide and a full log of every level you play.",
 	"settings": {
+		"delay-ticks": {
+			"type": "int",
+			"name": "Maximum input delay (ticks)",
+			"default": 16,
+			"min": 0,
+			"max": 48,
+			"description": "How far an early click can be moved to the moment that works. 0 turns assistance off. At 240 TPS 4 ticks are 1 frame: 16 = 4f, 32 = 8f, 40 = 10f, 48 = 12f. The menu's Timing presets set this. More delay saves earlier clicks but the click can land later than you pressed; it never rewinds a late click. Wave stays capped at 4f.",
+			"control": {
+				"arrows": true,
+				"arrow-step": 1,
+				"slider": false,
+				"input": true
+			}
+		},
+		"lookahead-ticks": {
+			"type": "int",
+			"name": "Lookahead (ticks)",
+			"default": 90,
+			"min": 30,
+			"max": 180,
+			"description": "How far each forecast looks after a click. At 240 TPS, 90 ticks are 375 ms. Longer sees more but each click has a hard 4 ms limit, so 180 means fewer timings get tried; 90 to 120 works best.",
+			"control": {
+				"arrows": true,
+				"arrow-step": 10,
+				"slider": false,
+				"input": true
+			}
+		},
+		"rescue-inputs": {
+			"type": "bool",
+			"name": "Rescue inputs",
+			"default": true,
+			"description": "After your first press in an attempt, clicks for you at the last moment a click still makes it, when you haven't clicked yet (a late jump over spikes, a late orb, a late flap). Your own late press right after is ignored, so it doesn't jump twice. Cube, ball, UFO, robot, spider and swing; never wave or ship. With Wide on, grounded cubes also get Wide's checks."
+		},
+		"ship-assist": {
+			"type": "bool",
+			"name": "Ship assistance",
+			"default": false,
+			"description": "Off by default (since 4.14: the ship felt worse with it). On = ship presses and releases are judged like the other modes and held back at most 4 ticks (1 frame at 60 fps), only when your input as you made it crashes even if you steer again in time and a slightly later one is safe. Off = ship inputs go straight to the game, as in 4.0.3."
+		},
+		"straight-fly": {
+			"type": "bool",
+			"name": "Straight fly (ship)",
+			"default": true,
+			"description": "In a tight ship corridor (holding and letting go would both crash within 40 ticks), each ship click is checked with your next click coming at your own feathering rhythm, and held back at most half your last gap (and at most 4 ticks) when that keeps the ship clearly further from the spikes, or when your click as made would crash. Works with Ship assistance on or off."
+		},
+		"plan-ahead": {
+			"type": "bool",
+			"name": "Plan ahead",
+			"default": true,
+			"description": "Smarter judging. Objects that are moving right now are put where they'll be (not where they were), whatever moves them. Tight spots (headhitters, gaps): of the timings that make it, the one that passes spikes widest is used, not the one that only just scrapes by, even when your own timing would make it by a hair. A click that takes you into your next orb only counts as safe if that orb can still be clicked (it's tried a quarter, half and three quarters into the orb); a safe one waits a tick or two if that leaves the orb easier. Saves are checked with you half a tick ahead or behind (when there's time); later orbs may be hit a little late like you would; wave spam is judged by your own rhythm; a robot save never counts on a shorter hold than you use. Every judged click's forecast is compared with what really happens; where it goes clearly wrong, or you die right after a held-back click while its forecast said you'd be fine, clicks around that spot are left alone for the rest of the session. Off = the 4.0.3 behavior."
+		},
+		"route-preview": {
+			"type": "bool",
+			"name": "Route preview (test)",
+			"default": false,
+			"description": "Test, off by default; changes none of your clicks. The route planner (the one autoplay uses) plans the level ahead of you in the background, about 0.6 ms a frame, starting over from you after each of your clicks. The full log then notes, for each click, the window of timings the planner found working there and where yours fell in it, and the summary has the totals and the time it cost. Turn it on for a few runs and send the logs; turn it off if you see any stutter."
+		},
+		"wave-rescue": {
+			"type": "bool",
+			"name": "Wave wall rescue (strict)",
+			"default": false,
+			"description": "Off by default. In the wave, turns for you only at the very last moment before a wall you can no longer miss: doing nothing hits something within 2 ticks, turning right now lives at least 16 ticks (or reaches a portal), and turning one tick later would no longer make it. Your own matching turn right after it is skipped (already done). Follows the Rescue inputs rule for normal runs. Every turn it makes is written to the full log (WAVE RESCUE lines, with the object it dodged)."
+		},
+		"macro-guide": {
+			"type": "bool",
+			"name": "Macro guide",
+			"default": false,
+			"description": "Uses a GDR macro of the level as a reference: when the bot's next click is up to the max delay after yours, your click is moved onto the bot's tick if the forecast says it makes it. Late clicks, or bot timings the forecast doesn't trust, are left to the buffer. Not used from a start position. Experimental."
+		},
+		"macro-guide-file": {
+			"type": "file",
+			"name": "Macro guide file",
+			"default": "",
+			"description": "The macro for Macro guide (.gdr or .gdr.json, GDR format from xdBot and most 2.2 bots; GDR2 isn't read). Leave empty to use <level id>.gdr in the Macros folder. A macro made for another level is not used.",
+			"control": {
+				"dialog": "open",
+				"filters": [
+					{
+						"files": [
+							"*.gdr",
+							"*.json"
+						],
+						"description": "GDR macros"
+					}
+				]
+			}
+		},
 		"full-log": {
 			"type": "bool",
 			"default": true,

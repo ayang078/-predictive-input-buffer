@@ -70,7 +70,7 @@
         buf.wideWindowMs = static_cast<int>(std::clamp<int64_t>(cbfSetting<int64_t>("wide-window-ms"), 100, 1000));
         buf.shipGuard = false;  // v4.15: the "Straight-fly guard" switch (wide.inc) is gone; Straight fly replaces it
         buf.straightFly = cbfSetting<bool>("straight-fly");    // v4.15
-        buf.pilotOn = true;  // v5.0: always (on / off is the killswitch)
+        buf.routePreview = cbfSetting<bool>("route-preview");  // v4.15
         buf.planAhead = cbfSetting<bool>("plan-ahead");  // v4.2
         buf.waveRescue = cbfSetting<bool>("wave-rescue");  // v4.10
         buf.fullLogOn = cbfSetting<bool>("full-log");     // v4.7

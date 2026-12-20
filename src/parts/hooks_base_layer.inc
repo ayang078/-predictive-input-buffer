@@ -262,9 +262,6 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
                     if (buf.harmless.contains(object)) {
                         continue;
                     }
-                    if (isGhost(player) && portalNotYet(player, object)) {
-                        continue;  // v5.0: you take it further on (seen this session)
-                    }
                     if (buf.haveStartRects && buf.simTick <= 1 && object->m_objectType != GameObjectType::TeleportOrb &&
                         (r.intersectsRect(buf.realRect1) || r.intersectsRect(buf.realRect2))) {
                         buf.harmless.insert(object);
@@ -282,9 +279,6 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
                 }
                 else if (size) {
                     bool mini = object->m_objectType == GameObjectType::MiniSizePortal;
-                    if (isGhost(player) && portalNotYet(player, object)) {
-                        continue;  // v5.0: you take it further on (seen this session)
-                    }
                     if ((player->m_vehicleSize < 1.f) != mini) {
                         player->togglePlayerScale(mini, true);
                     }
@@ -360,7 +354,9 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
             if (down) {
                 ++realPresses;
             }
-
+            if (auto* pl = GameManager::get()->m_playLayer; pl && static_cast<GJBaseGameLayer*>(pl) == this) {
+                routePreviewInput(pl, down);  // v4.15 (only with Route preview on)
+            }
         }
         if (!buf.simulating && button == 1 && !buf.injecting) {
             // v6 port (v3.6.x): Wide early-click matching and Straight-fly guard see the input first
@@ -392,7 +388,6 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
             buf.searchCut = false;
             buf.killerSeen = false;
             logPending = {};  // v4.9: filled by this click's decision
-            buf.planNote.clear();  // v5.0
             auto start = std::chrono::steady_clock::now();
             // v4.12: the alternate (P2-side) key arms it too in a one-player level
             if ((isPlayer1 || !(m_level && m_level->m_twoPlayerMode)) && down && buf.autoNormalRuns) {
