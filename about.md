@@ -1,3 +1,12 @@
+# v4.16.0
+
+From your Kyouki log (583 deaths, 151 of them at 72%):
+
+- **Early clicks at "untrusted" spots get fixed again.** When the forecast goes wrong somewhere, that spot gets left alone for the rest of the session. In Kyouki that happened at 71 spots, about 15% of the level, including 72%. There, the forecast was right for the first 16-29 ticks after a jump and only wrong after that. But your early jumps, which hit the first spike 4 ticks later (and the forecast had that part right), went through untouched, and you died again and again. Your jumps that worked there came 3-14 ticks later than the ones that died.
+  - **Now:** at such a spot, if your click would crash inside the stretch the forecast got right, it's still held back. The timing it's moved to is the middle of the timings that get through that stretch, not the edge of them, because past that stretch the forecast can't be trusted. Anything else there is still left alone.
+  - **This covers** cube, ball, UFO, spider and swing presses. Wave, ship and robot are unchanged.
+- **The death line tells the truth about these.** A click that was left alone used to say "TOO LATE: no later timing dodges it", even though no other timing was ever tried. Now it says "LEFT ALONE".
+
 # v4.15.0
 
 From your Dec 17-18 logs and what you said about v4.14:

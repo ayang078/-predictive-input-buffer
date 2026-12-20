@@ -216,6 +216,7 @@
         int turnTick = -1;           // first tick (from the input on) it moved that way
         bool simDeadlineOn = false;  // stop a forecast mid-run at simDeadline
         bool simAborted = false;
+        bool leftAlone = false;  // v4.16: this click was left alone (its spot's forecast went wrong earlier)
         bool clickExpired = false;   // a forecast of this click ran out of time
         bool rescueArmed = false;    // Rescue: a fresh P1 press happened this attempt
         // v4.10 Wave wall rescue (strict, off by default): see tryWaveRescue
@@ -539,6 +540,7 @@
         int lastKind = 0;     // 0 none yet, 1 not checked (assistance off / ship), 2 safe as you did it, 3 crash as you did it, 4 held back
         int lastCrash = -1;   // as you did it: crashes this many ticks after your click
         bool lastCut = false; // its search ran out of time
+        bool lastLeftAlone = false;  // v4.16: it was left alone (untrusted spot)
         int lastNo = 0;       // its input number
         int checkNo = 0;      // the input the running forecast check belongs to
         int checks = 0, checksOff = 0;

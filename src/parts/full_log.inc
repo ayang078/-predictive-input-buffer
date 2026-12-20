@@ -388,6 +388,7 @@
             fullLog.lastKind = !checked ? 1 : held && (judged || recorded) ? 4 : !judged ? 1 : buf.lastBase >= buf.lastHorizon ? 2 : 3;
             fullLog.lastCrash = judged && buf.lastBase < buf.lastHorizon && !buf.lastBaseCut ? std::max(0, buf.lastBase) : -1;
             fullLog.lastCut = buf.searchCut || buf.simAborted || buf.lastBaseCut;
+            fullLog.lastLeftAlone = checked && buf.leftAlone;  // v4.16
             fullLog.lastNeedBy = checked ? buf.lastNeedBy : -1;  // counted from your click
             fullLog.lastMatterClock = logClock;
             fullLog.lastHorizonT = checked && judged ? buf.lastHorizon + (held ? shift : 0) : 0;
@@ -408,6 +409,12 @@
             return "UNASSISTED: the input wasn't judged (assistance off, a mode it leaves alone, or a release that only followed its press)";
         }
         if (k == 3) {
+            if (fullLog.lastLeftAlone) {  // v4.16: no timing was searched, so "too late" would be a guess
+                *kindOut = 3;
+                return fmt::format("LEFT ALONE: as you did it crashes in {}t; this spot's forecast went wrong earlier this session, so "
+                                   "no other timing was tried",
+                    std::max(0, fullLog.lastCrash));
+            }
             if (fullLog.lastCut) {
                 *kindOut = 2;
                 if (fullLog.lastCrash < 0) {  // v4.13

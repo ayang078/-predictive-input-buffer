@@ -976,10 +976,59 @@
         // trusted here. Leave the input alone.
         int slice = sliceOf(p1);
         if (distrusted) {
+            // v4.16: the forecast here went wrong only after it had matched you for `verified` ticks. A
+            // press that crashes inside that stretch crashes for real (that part of the forecast was
+            // right), so it's still moved to a timing that gets through that stretch: the middle of the
+            // first run of timings that do (margin on both sides, since beyond it the forecast isn't
+            // trusted). Anything else here is left alone as before. Robot (hold height), wave and ship
+            // aren't touched here.
+            int verified = verifiedNear(slice);
+            int window = verified - st(2);
+            if (buf.planAhead && down && !anyWave && !shipInput && !robotPress && !anyRobot && !dual && !twoPlayer && !resuming &&
+                guideK <= 0 && !buf.train && window >= st(8) && base < window && !baseCut && !buf.simAborted &&
+                clickMs() < HARD_MS * 0.6) {
+                int k0 = -1;
+                int k1 = -1;
+                for (int k = std::max(1, searchFrom); k <= maxDelay && !clickOverTime(); ++k) {
+                    SimEnd e;
+                    int r = spiderPress ? spiderScore(layer, p1, p2, dual, k, window, releaseAfter, window, &e)
+                          : ufoPress    ? ufoScore(layer, p1, p2, dual, k, window, releaseAfter, window, &e)
+                                        : simulateOrbs(layer, p1, p2, dual, k, down, window, releaseAfter, window, &e);
+                    if (buf.simAborted) {
+                        break;
+                    }
+                    if (r >= window) {
+                        if (k0 < 0) {
+                            k0 = k;
+                        }
+                        k1 = k;
+                        if (k1 - k0 >= st(16)) {
+                            break;
+                        }
+                    }
+                    else if (k0 >= 0) {
+                        break;  // the first run of working timings ended
+                    }
+                }
+                if (k0 > 0 && !buf.simAborted) {
+                    int pick = std::min((k0 + k1) / 2, k0 + st(8));
+                    buf.coreDone = true;
+                    buf.lastHorizon = window;
+                    noteSave(layer, pick);
+                    say("SAVED {}{} +{}t ({:g}f)  {}->{}t  [forecast here was right for {}t, so saved within that: timings +{}..+{} get "
+                        "through, the middle]",
+                        down ? "press" : "release", tickTag, pick, pick * TICK, base, window, verified, k0, k1);
+                    decided(layer, p1, p2, dual, pick, down, window, releaseAfter);
+                    buf.shift = pick;
+                    queueInput(pick - early, down);
+                    return true;
+                }
+            }
             if (tickCount - untrustNoted > st(120)) {
                 untrustNoted = tickCount;
                 say("plan: the forecast was wrong at this spot earlier, input left alone");
             }
+            buf.leftAlone = true;  // v4.16 (death line)
             decided(layer, p1, p2, dual, 0, down, horizon, releaseAfter);
             buf.appliedInput = down;
             return false;

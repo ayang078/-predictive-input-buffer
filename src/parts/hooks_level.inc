@@ -261,6 +261,7 @@ class $modify(BufPlayLayer, PlayLayer) {
         benchBestTicks = benchSavedTicks();
         loadProfile();
         untrusted.clear();      // v4.3 trust check: per level session
+        verifiedFor.clear();    // v4.16
         autoUntrusted.clear();  // v4.13
         followedStrikes.clear();  // v4.14
         clearSaveMarks();

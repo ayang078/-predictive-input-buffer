@@ -50,6 +50,37 @@
         bool haveLast = false;
     } trust;
     std::unordered_map<int, int> untrusted;  // slice -> times a save's forecast was off there
+    // v4.16: per untrusted slice, how long a forecast from here matched you before it went wrong
+    // (the shortest seen; 0 = not known). Kyouki 72% (151 deaths): the forecast there was right for
+    // 16-29 ticks and then off, so the spot was left alone, and every early jump (the first spike
+    // hit 4 ticks after it, which the forecast had right) went through unhelped and died.
+    std::unordered_map<int, int> verifiedFor;
+
+    void noteVerified(int slice, int ticks) {
+        ticks = std::max(0, ticks);
+        auto it = verifiedFor.find(slice);
+        if (it == verifiedFor.end()) {
+            verifiedFor[slice] = ticks;
+        }
+        else {
+            it->second = std::min(it->second, ticks);
+        }
+    }
+
+    // the shortest stretch a forecast near this slice was right for (0 = not known)
+    int verifiedNear(int slice) {
+        int best = INT_MAX;
+        bool any = false;
+        for (int s = slice - 1; s <= slice + 1; ++s) {
+            if (!untrusted.contains(s)) {
+                continue;
+            }
+            any = true;
+            auto it = verifiedFor.find(s);
+            best = std::min(best, it == verifiedFor.end() ? 0 : it->second);
+        }
+        return any ? best : 0;
+    }
     std::unordered_map<int, int> autoUntrusted;  // v4.13: slice -> deaths after an auto click there
     // v4.11: a save made without time to record its forecast (slow clicks skip the trust check):
     // a death before its forecast's safe end (+ the settle ticks) with no new press since still
@@ -86,6 +117,7 @@
     void distrust(char const* how, int at) {
         trust.active = false;
         ++untrusted[trust.slice];
+        noteVerified(trust.slice, at);  // v4.16: it matched you this long
         say("plan: the +{}t save's forecast was off ({} at t{}): no more saves at this spot this session", trust.delay, how, at);
     }
 
@@ -136,6 +168,7 @@
         // after that, even 1 tick (Shardscapes: "fine until t125", died at t126), is a later obstacle
         if (at >= 0 && at <= saveWatch.until) {
             ++untrusted[saveWatch.slice];
+            noteVerified(saveWatch.slice, 0);  // v4.16: no record of how long it matched
             say("plan: you died {}t after the +{}t save here (its forecast said fine until t{}): no more saves at this spot this session",
                 at, saveWatch.delay, saveWatch.safeAt);
         }
@@ -147,13 +180,15 @@
     constexpr float DISTRUST_RADIUS = 45.f;
     int distrustNoted = -100000;
 
-    void distrustAround(float x, std::string const& why) {
+    // matched: how many ticks the forecast had been right before it went wrong (0 = not known)
+    void distrustAround(float x, std::string const& why, int matched = 0) {
         int lo = static_cast<int>(std::floor((x - DISTRUST_RADIUS) / 15.f));
         int hi = static_cast<int>(std::floor((x + DISTRUST_RADIUS) / 15.f));
         bool fresh = false;
         for (int s = lo; s <= hi; ++s) {
             fresh = fresh || !untrusted.contains(s);
             ++untrusted[s];
+            noteVerified(s, matched);  // v4.16
         }
         if (fresh) {
             say("plan: {} at x {:.0f}: clicks around here are left alone for the rest of this session", why, x);
@@ -247,7 +282,8 @@
         }
         logCheck.distrusted = true;
         distrustAround(logCheck.clickX, fmt::format("the forecast was {:.0f} units off {}t after a click", logCheck.wrongErr,
-                                                    logCheck.wrongAt));
+                                                    logCheck.wrongAt),
+            logCheck.wrongAt);
     }
 
     void trustDeath() {

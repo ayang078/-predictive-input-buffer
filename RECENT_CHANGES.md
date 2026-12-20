@@ -1,4 +1,4 @@
-# Recent changes (v4.9.1 → v4.15.0) and a brief for diagnosing them
+# Recent changes (v4.9.1 → v4.16.0) and a brief for diagnosing them
 
 Read `PROJECT_OVERVIEW.md` first for how the mod works. This file covers what changed since
 v4.9.1, what each change was based on, and what to suspect. v4.13 answers the player's "v4.12 sucks"
@@ -114,6 +114,44 @@ TOO LATE 53 (43 wave), UNASSISTED 34 (16 ship), OUT OF TIME 10.
    the budget queues the click for 1 tick and `resumeClick` continues from the cut delay. The
    resumed search now gets its own 4 ms `simDeadline` (it had none).
 7. Full log: spam-judged wave inputs set `lastBase` (they showed "not judged" → UNASSISTED).
+
+## v4.16.0 (Kyouki_2026-12-20_12-46-08, v4.15)
+
+Findings (2353 inputs, 583 deaths, completed in practice):
+- **Cube presses:** after a save, 1% died within 60t (75 saves); passed, 43% (162); no save,
+  66% (47).
+- **71 spots were distrusted** (v4.14 `distrustAround` and the trust check), about 15% of the
+  level.
+- **Kyouki 72% (151 deaths):** the forecast matched for 16-29t after a jump, then went 11-14
+  units off, so the spot was distrusted. Then:
+  - Early ground jumps (x 29780-29810, as made: obj 177 in 4t, which the forecast had right)
+    were left alone and died.
+  - The jumps that got through were made at x 29811-29828.
+  - Across the level, 42 cube deaths came right after a press "left alone" (24 logged, 18 with
+    the note throttled) that crashed within 2-7t.
+- **Death causes for those read "TOO LATE: no later timing dodges it"**, but no timing was
+  searched.
+- **Not fixed:**
+  - 48 ship deaths "FORECAST WRONG: you died at tN before the t(N+5..15) crash, matched within
+    0.0 units". The forecast is in the same place but doesn't hit the spike; most likely moving
+    hazards a few ticks off.
+  - 54 forecast checks show the forecast in another size, mode or gravity than the player.
+
+Changes:
+1. **`verifiedFor`** (`trust_memory.inc`): per untrusted slice, the shortest time a forecast
+   matched before it went wrong.
+   - It comes from `logCheck.wrongAt` (`checkDistrustStep`) and `trust.index` (`distrust`).
+   - Where that isn't known (`saveMarkDeath`, `saveWatchDeath`), it's 0.
+   - `verifiedNear(slice)` gives the minimum over slice ±1.
+2. **`decision.inc`, distrusted block:**
+   - **When:** a non-wave, non-ship, non-robot press whose as-made crash `base` is under
+     `verified - 2` (and that window is at least 8t).
+   - **What:** it searches delays 1..maxDelay with that short window as the horizon.
+   - **Pick:** the middle of the first run of delays that get through (capped at the first + 8).
+   - Logged as "SAVED ... [forecast here was right for Nt ...]".
+   - A death after such a save goes through `saveMarkDeath` (matched 0), which leaves the spot
+     fully alone from then on.
+3. **"LEFT ALONE" death cause** (`buf.leftAlone`, `fullLog.lastLeftAlone`).
 
 ## v5.0.0: rejected and reverted (Dec 20)
 

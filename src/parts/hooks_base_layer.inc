@@ -388,6 +388,7 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
             buf.searchCut = false;
             buf.killerSeen = false;
             logPending = {};  // v4.9: filled by this click's decision
+            buf.leftAlone = false;  // v4.16
             auto start = std::chrono::steady_clock::now();
             // v4.12: the alternate (P2-side) key arms it too in a one-player level
             if ((isPlayer1 || !(m_level && m_level->m_twoPlayerMode)) && down && buf.autoNormalRuns) {

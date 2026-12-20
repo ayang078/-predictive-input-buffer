@@ -1,7 +1,7 @@
 # Click Before Frames (BASU input buffer): project overview
 
 This document explains the whole project for someone (a person or another AI) who has the
-source and needs to work on it. It describes v4.15.0. Read it before changing anything.
+source and needs to work on it. It describes v4.16.0. Read it before changing anything.
 
 ## 1. What the mod is
 
@@ -30,7 +30,7 @@ frame). `st(n)` converts a 240-TPS tick count to the current physics rate.
 - v3.7.8: the last version before the branch used today.
 - **v4.0.3 "Legacy"**: a ChatGPT rewrite on top of v3.7.8. Compact menu, fixed profile for most
   old settings. This is the base the current work builds on.
-- **v4.2.0 to v4.15.0**: Claude's work on branch `v4` (see section 11 for each version).
+- **v4.2.0 to v4.16.0**: Claude's work on branch `v4` (see section 11 for each version).
 
 ## 3. Repository layout
 
@@ -295,6 +295,7 @@ menu key 7, then **Tools**, then **Logs folder**.
 - **4.10.0**: wave next-turn windows, strict Wave wall rescue (off by default), truer death causes in the full log, code split into parts.
 - **4.11.0**: a landing only counts as safe if the next 6 ticks are survived (or a jump right at landing makes it); saves made without time for a trust check are still watched by their forecast's safe end.
 - **4.12.0**: Rescue works with the alternate jump key; wave saves leave the next turn more time (the v4.10 scoring now actually runs); spam saves need slack; Ship assistance (setting, on); runs through mode portals can count; searches that run out of time go on next tick.
+- **4.16.0**: at a spot left alone because its forecast went wrong, a press that crashes within the stretch the forecast had been right for (`verifiedFor`, from the check that went wrong) is still moved: to the middle of the first run of timings that get through that stretch (cube, ball, UFO, spider, swing). Death lines say LEFT ALONE instead of guessing TOO LATE for clicks that weren't searched.
 - **4.15.0**: Straight fly (ship clicks in a tight corridor judged with your next click at your rhythm, held back at most half your gap and 4 ticks, for clearly more room from the spikes or when yours crashes); Route preview (test: the route planner plans ahead of you between clicks, at most ~0.6 ms a frame, and the full log compares each click with the timings it found working; changes no inputs); a teleport the forecast didn't model ends a forecast check instead of marking the spot wrong; wave rescue clock fixed (a rescue in an earlier level made every later death count as "after a WAVE RESCUE" and blocked rescues); Wide clicks, Fly guard, Playback, Run check and the 4 compatibility keys removed from the menu and settings.
 - **4.14.0**: spots where a forecast went wrong (a death inside a held-back click's forecast window, or any check more than 12 units off / a different mode, size or gravity within 30 ticks) are left alone for the session, in every mode; no-hitch searches off; already-safe wave turns are never held back, and holds while tapping fast are capped at half the last gap; Ship assistance off by default (new key `ship-assist`); new menu layout; the full log is written to disk only at deaths.
 - **4.13.0**: Rescue tightened (no UFO / swing, crash within 16 ticks, your press is only its copy within 6 ticks and then holds it, a spot it failed at gets no more auto clicks); a search that went on finds a save on its first extra tick or lets your click through, logged as no save; save watch no longer blames deaths past the forecast's safe end; ghost copies 33 more player fields; full-log fixes (forecasts cut short, dual P2 deaths, what differed where a forecast went off); robot hold tries capped at 4.
