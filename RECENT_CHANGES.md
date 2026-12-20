@@ -115,6 +115,13 @@ TOO LATE 53 (43 wave), UNASSISTED 34 (16 ship), OUT OF TIME 10.
    resumed search now gets its own 4 ms `simDeadline` (it had none).
 7. Full log: spam-judged wave inputs set `lastBase` (they showed "not judged" → UNASSISTED).
 
+## v5.0.0: rejected and reverted (Dec 20)
+
+v5.0.0 ("the pilot": a background route planner that held each input until the planned one,
+with all settings removed) was played and rejected: "actually horrific, remove all those
+changes and never do that again". It has been fully reverted; the code is v4.15.0 again. Do not
+reintroduce it. HANDOFF.md section 00 has the details.
+
 ## v4.15.0 (the player's Dec 17-18 logs and feedback)
 
 Findings (Dec 17-18 logs, v4.14):

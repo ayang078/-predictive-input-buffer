@@ -49,20 +49,18 @@ deaths):
   ~17t and needed a second click. The forecast's hold assumption makes "safe" mean something the
   player didn't do.
 
-The design that fits the spec (what I'm building as v5):
+**Tried and rejected: v5.0.0 "the pilot" (Dec 18). Do not bring it back.**
 
-- **A route planner runs in the background, from the player's real state, ahead of them.** It's
-  the one `route.inc` / `pathfinder.inc` already contain, used by autoplay. It decides which
-  clicks the route needs, when (the middle of the window of timings that work), and which way.
-- **Each real input maps to the plan's next input of the same direction.** If the player is
-  early or on time, the input is held until the planned tick. If the plan doesn't want that
-  input soon, the input goes through as made and the planner replans from there; inputs are
-  never blocked.
-- **When the player follows the plan,** reality matches the plan and no replanning is needed.
-  When they deviate (late, or an extra click), the planner replans from the real state.
-- **The v4.x click-time judging stays as the fallback** wherever the planner has no plan.
-- **Ghost portals calibrated from reality:** where the player is seen taking a size or mode
-  portal, forecasts take that portal at the same position from then on.
+- **What it was.** Autoplay's route planner (`route.inc` / `pathfinder.inc`) ran in the
+  background from the player's real state, about 2.5 s ahead. Each real input was held until
+  the plan's next input of the same direction (up to 12f), or went in at once inside the
+  plan's window. The v4.x judging was only a fallback.
+- **What else v5 changed.** All settings were removed except Full log (12f and look-ahead 180
+  fixed; Rescue and Wave rescue off). Portals were calibrated from where the player took them.
+- **The player's verdict after playing it (Dec 20):** "actually horrific, remove all those
+  changes and never do that again".
+- **Now:** fully reverted. The code is v4.15.0 exactly (commit `bdc5f29`), and the spec above
+  still stands. Any new approach must be something other than that pilot design.
 
 ## 0. What changed in v4.15.0 (Dec 18), and a correction
 
