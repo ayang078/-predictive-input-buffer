@@ -1,4 +1,4 @@
-# Handoff brief: Click Before Frames (BASU), v5.0.0
+# Handoff brief: Click Before Frames (BASU), v4.15.0
 
 This is for another model (or person) picking up the mod. Read it first, then
 `PROJECT_OVERVIEW.md` (how the mod works), then `RECENT_CHANGES.md` (every change since
@@ -63,13 +63,6 @@ The design that fits the spec (what I'm building as v5):
 - **The v4.x click-time judging stays as the fallback** wherever the planner has no plan.
 - **Ghost portals calibrated from reality:** where the player is seen taking a size or mode
   portal, forecasts take that portal at the same position from then on.
-
-**Status: built as v5.0.0** (`pilot.inc`). Built and package-checked, not yet played. See
-PROJECT_OVERVIEW section 4a, and RECENT_CHANGES "v5.0.0", which also lists what to suspect. The
-first v5 logs to read:
-- the "pilot:" summary line (how many inputs went by the plan, restarts, cost per step);
-- the "[plan: ...]" notes on inputs;
-- the PLAN death causes.
 
 ## 0. What changed in v4.15.0 (Dec 18), and a correction
 
@@ -302,7 +295,7 @@ There's no notion of "this is a straight-fly corridor, keep it level".
   - `src/main.cpp` includes `src/parts/*.inc` in a fixed order (declaration order matters).
   - The parts in order: state, ghost_portals, settings, full_log, ghost_player, movers,
     move_triggers, trust_memory, ghost_sim, search, session, decision, online, macros,
-    macro_guide, online_macros, brain, route, beam, pathfinder, autoplay, pilot (v5.0),
+    macro_guide, online_macros, brain, route, beam, pathfinder, autoplay, route_preview (v4.15),
     rescue_tick, menu, hooks_level, hooks_player, keybinds, hooks_base_layer.
   - `src/wide.inc` (Wide clicks and the old Straight-fly guard) is included by `main.cpp`
     between the parts, outside `src/parts`.
@@ -326,8 +319,8 @@ There's no notion of "this is a straight-fly corridor, keep it level".
 
 | File | What it is |
 |---|---|
-| `basu.input-buffer-v5.0.0.geode` | the mod (v5.0.0, the pilot) |
-| `basu-v5.0.0-source.zip` | the whole repository (this brief, `PROJECT_OVERVIEW.md`, `RECENT_CHANGES.md` included) |
-| `basu-v5.0.0-all-source.txt` | `mod.json`, `CMakeLists.txt`, `main.cpp`, every part in include order, and `wide.inc`, `assistance_indicator.hpp`, `edge_order.hpp`, in one text file |
-| `recent-changes-v4.10-v5.0.patch` | the code changes of 4.10-5.0 as patches, one per commit |
+| `basu.input-buffer-v4.15.0.geode` | the mod as the player has it |
+| `basu-v4.15.0-source.zip` | the whole repository (this brief, `PROJECT_OVERVIEW.md`, `RECENT_CHANGES.md` included) |
+| `basu-v4.15.0-all-source.txt` | `mod.json`, `CMakeLists.txt`, `main.cpp`, every part in include order, and `wide.inc`, `assistance_indicator.hpp`, `edge_order.hpp`, in one text file |
+| `recent-changes-v4.10-v4.15.patch` | the code changes of 4.10-4.15 as patches, one per commit |
 | `PROJECT_OVERVIEW.md`, `RECENT_CHANGES.md`, `HANDOFF.md` | also sent loose |

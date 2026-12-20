@@ -1,17 +1,3 @@
-# v5.0.0
-
-A different design, from what you said after v4.15: *as long as I click, on time or early, it should be the right click, in every mode, on the right route, with nothing to switch or tune.*
-
-- **The route is planned ahead of you.** While you play, the mod plans the level about 2.5 seconds ahead of where you are, in the background. It works out which clicks the level needs (press and release, every mode, orbs included), the timings that work for each one, and which way through. It picks the middle of each window.
-- **Your click becomes the planned click.** If you click early (up to 12f), your click waits and goes in when the planned route needs it: in the middle of a tight window of timings that work, or just inside a wide one. If your click is already inside the window, it goes in at once. This works the same for cube, ship, wave, ball, UFO, robot, spider and swing, presses and releases. If you click a little late but the timing still works, it goes in at once.
-- **Nothing is ever blocked.** A click the plan doesn't want right then, or any click where there's no plan yet, is judged the old way (v4.15) and usually goes through as you made it. The plan is then redone from where you are.
-- **When you follow the plan, nothing has to be replanned.** The mod only replans from where you are if you leave the plan, for example with a late click or a click it didn't want.
-- **Portals are taken where you take them.** In your Cosmic Cyclone log the forecast took size and mode portals a few ticks before you did (it thought you were a mini wave when you weren't), and you died 20 times at 52% because of it. Once you've gone through a portal, forecasts take it at the same place for the rest of the session.
-- **No settings to tune.** No 8F/12F, no look-ahead, no per-mode switches. The menu has Assistance on/off and the full log.
-- **Gone: Rescue and Wave rescue,** which clicked for you. Only your own clicks are used now.
-- **Not possible: a click made too late can't be moved earlier.** If you click after the last timing that works, the click goes in as you made it.
-- **New log lines:** each input says what the plan did with it, for example "[plan: the planned press, 5t after yours (timings that work: -3t to +9t from yours)]". Deaths say whether you were on the plan ("PLAN WRONG": the level did something the forecast can't see, and that spot then uses the old judging), late for a planned click ("PLAN, YOUR CLICK LATE"), or off the plan ("OFF PLAN"). The summary has the totals and what the planning cost.
-
 # v4.15.0
 
 From your Dec 17-18 logs and what you said about v4.14:

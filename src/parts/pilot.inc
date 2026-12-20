@@ -11,8 +11,7 @@
     // level needs (press and release, every mode, orbs included), and for each one the window of
     // timings that work; it takes the middle of that window. Then:
     //   - your input of the same kind as the plan's next one, made before it (up to 12f early), waits
-    //     and goes in when that planned input can: an early click becomes the planned click (in a
-    //     wide window of timings that work, from 3 ticks past its start; in a narrow one, its middle)
+    //     and goes in at the planned tick: an early or on-time click becomes the planned click
     //   - an input the plan already had (you're on time or late inside its window) goes in at once
     //   - an input the plan doesn't want soon, or any input where there's no plan (still planning,
     //     no way found, a spot where its forecast went wrong, 2-player or dual), goes to the v4.15
@@ -246,16 +245,7 @@
     //   1: now (the plan has it already: on time, or late inside its window)
     //   2: at *target (it waits for the planned tick)
     //   3: the plan doesn't want it soon (the backup judging decides)
-    // a release changes the path in wave, ship and robot (and ends a dash); elsewhere it doesn't (a
-    // cube's release only matters for jumping again on landing; it keeps its press's hold length)
-    bool pilotReleaseMatters(PlayerObject* p1) {
-        return p1 && (p1->m_isDart || p1->m_isShip || p1->m_isRobot || p1->m_isDashing);
-    }
-
     int pilotDecide(PlayLayer* layer, PlayerObject* p1, bool down, int* target) {
-        if (!down && !pilotReleaseMatters(p1)) {
-            return 0;
-        }
         if (!pilotReady(layer, p1)) {
             ++pilot.noPlan;
             return 0;
@@ -293,40 +283,24 @@
                 break;
             }
         }
-        if (f < 0 || f > route.end) {
+        if (f < 0 || f > route.end || f - next > st(PILOT_EARLY)) {
             ++pilot.notWanted;
             return 3;
         }
-        // Not always the middle: inside a wide window, as soon as it's safely in (3 ticks past its
-        // first timing that works), so a click that's already in time isn't held for nothing; in a
-        // narrow window (under 8 ticks), its middle. Going in off the planned tick means it's planned
-        // again from you right after.
         auto [lo, hi] = pilotWindow(f);
-        int margin = hi - lo >= st(8) ? st(3) : (hi - lo) / 2;
-        int earliest = std::min(f, lo + margin);
-        if (earliest - next > st(PILOT_EARLY)) {
-            ++pilot.notWanted;
-            return 3;
-        }
-        if (next >= earliest) {
-            buf.planNote = fmt::format("plan: inside the window of the planned {} ({:+}t to {:+}t from yours), at once", down ? "press" : "release",
-                lo - next, hi - next);
-            ++pilot.atOnce;
-            return 1;
-        }
-        *target = earliest;
+        *target = f;
         ++pilot.waited;
-        pilot.waitSum += earliest - next;
+        pilot.waitSum += f - next;
         buf.planNote = lo < hi ? fmt::format("plan: the planned {}, {}t after yours (timings that work: {:+}t to {:+}t from yours)",
-                                     down ? "press" : "release", earliest - next, lo - next, hi - next)
-                               : fmt::format("plan: the planned {}, {}t after yours", down ? "press" : "release", earliest - next);
+                                     down ? "press" : "release", f - next, lo - next, hi - next)
+                               : fmt::format("plan: the planned {}, {}t after yours", down ? "press" : "release", f - next);
         return 2;
     }
 
     // an input made while a planned one is still waiting: the plan's next input of its kind after
     // that one, if it's near (else -1, and it's shifted with the waiting one as before)
     int pilotFollow(PlayLayer* layer, PlayerObject* p1, bool down) {
-        if (!queueFromPilot || buf.queue.empty() || (!down && !pilotReleaseMatters(p1)) || !pilotReady(layer, p1)) {
+        if (!queueFromPilot || buf.queue.empty() || !pilotReady(layer, p1)) {
             return -1;
         }
         int last = tickCount + 1 + buf.queue.back().ticksLeft;  // the tick the waiting one goes in at

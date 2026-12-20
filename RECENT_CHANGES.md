@@ -1,4 +1,4 @@
-# Recent changes (v4.9.1 → v5.0.0) and a brief for diagnosing them
+# Recent changes (v4.9.1 → v4.15.0) and a brief for diagnosing them
 
 Read `PROJECT_OVERVIEW.md` first for how the mod works. This file covers what changed since
 v4.9.1, what each change was based on, and what to suspect. v4.13 answers the player's "v4.12 sucks"
@@ -114,53 +114,6 @@ TOO LATE 53 (43 wave), UNASSISTED 34 (16 ship), OUT OF TIME 10.
    the budget queues the click for 1 tick and `resumeClick` continues from the cut delay. The
    resumed search now gets its own 4 ms `simDeadline` (it had none).
 7. Full log: spam-judged wave inputs set `lastBase` (they showed "not judged" → UNASSISTED).
-
-## v5.0.0 (the player's spec of Dec 18 13:38, and Cosmic_Cyclone_2026-12-18_13-32-02)
-
-The spec (HANDOFF section 00):
-- A click on time or early must become the right click, in every mode, on the right route.
-- No switches or tuning.
-
-Findings (v4.15, 969 inputs, 133 deaths):
-- 73 NEXT INPUT LATE (66 in wave).
-- 16 forecast checks where the forecast was in another size or mode than the player, at the same
-  x, about 10 units apart. Each time the forecast had taken the portal a few ticks early. At 52%
-  this cost 20 deaths.
-- Cube 8.0%, 11 deaths: the forecast's held press re-jumps on landing; the player let go.
-
-Changes:
-1. **The pilot** (`pilot.inc`; PROJECT_OVERVIEW section 4a). The route planner plans from the
-   player's real state, between clicks, every physics step (1-2 ms, 48-tick steps, 600 ticks
-   ahead). Each input:
-   - goes in at once if the plan already has it;
-   - waits for the plan's next input of its direction, up to 12f;
-   - otherwise goes to the v4.x judging (the "backup judging").
-
-   The plan is restarted when the player is more than 6 units off its path. New death causes:
-   PLAN WRONG, PLAN YOUR CLICK LATE, OFF PLAN, PLAN LOST. The summary gets a "pilot:" line.
-2. **Portal calibration** (`portalLearn`, `portalNotYet`). Where the player is seen taking a size
-   or mode portal, forecasts (ghost only) take it at the same x for the rest of the level session.
-   Each one learned is logged as "portal: you took obj N at +x units from its middle".
-3. **Settings:**
-   - Only `full-log` and the keys remain.
-   - `cbfprofile::delayTicks()` is 48 and `lookahead()` is 180.
-   - `rescue()` is false. `plan-ahead` and `straight-fly` are on in the profile.
-   - The menu has Assistance and Full log, then Tools and Settings. The Timing page is unreachable.
-4. **`deliverPending`:** it no longer sends every waiting ship input at once when Ship assistance
-   is off. That bug made v4.15's Straight fly holds work only with Ship assistance on.
-5. **Tests:** `settings_test` expects the v5 profile.
-
-What to suspect:
-- **Stutter:** the pilot plans on every physics step. The summary line gives ms per step and the
-  maximum. Heavy moving-object levels cost the most.
-- **"PLAN WRONG" deaths:** where the ghost doesn't match the level. Each one turns the pilot off
-  around that spot for the session.
-- **Many restarts:** the plan picks the middle of each window. A player who's consistently late
-  inside the window leaves the path by a few units each time, and the 6-unit drift limit
-  restarts the plan. If restarts dominate, consider re-anchoring (`routeRebase`) instead of
-  restarting when the button state matches.
-- **Ship:** the plan's feathering can differ a lot from the player's. Inputs it doesn't want go
-  to the backup judging, and the plan restarts.
 
 ## v4.15.0 (the player's Dec 17-18 logs and feedback)
 
