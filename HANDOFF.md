@@ -1,4 +1,4 @@
-# Handoff brief: Click Before Frames (BASU), v4.15.0
+# Handoff brief: Click Before Frames (BASU), v4.17.0
 
 This is for another model (or person) picking up the mod. Read it first, then
 `PROJECT_OVERVIEW.md` (how the mod works), then `RECENT_CHANGES.md` (every change since
@@ -59,8 +59,14 @@ deaths):
   fixed; Rescue and Wave rescue off). Portals were calibrated from where the player took them.
 - **The player's verdict after playing it (Dec 20):** "actually horrific, remove all those
   changes and never do that again".
-- **Now:** fully reverted. The code is v4.15.0 exactly (commit `bdc5f29`), and the spec above
-  still stands. Any new approach must be something other than that pilot design.
+- **Now:** fully reverted. The code went back to v4.15.0 exactly (commit `bdc5f29`), and the spec
+  above still stands. Any new approach must be something other than that pilot design.
+- **Since then (on top of v4.15, no pilot):**
+  - **v4.16.0:** short saves at distrusted spots, inside the stretch the forecast got right.
+  - **v4.17.0:** a dash orb press is no longer held because the forecast never lets go of the
+    dash. The v4.13 / v4.14 save-death checks finally run (they were cleared before being judged).
+    A first-tick teleport no longer switches a spot off.
+  - See RECENT_CHANGES.md.
 
 ## 0. What changed in v4.15.0 (Dec 18), and a correction
 

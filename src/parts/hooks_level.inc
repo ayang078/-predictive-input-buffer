@@ -207,15 +207,17 @@ class $modify(BufPlayLayer, PlayLayer) {
         buf.appliedInput = false;
         buf.autoReleased = false;
         buf.autoClicked = false;
-        saveWatch.active = false;  // v4.13
-        autoWatch.active = false;
-        clearSaveMarks();  // v4.14 (a death already judged them)
         buf.waveRescued = false;
         buf.rapid = 0;
         forgetPress();
         fullDeath(this, player, object);  // v4.7 (before the forecast check's own line)
         memoryDeath();
         trustDeath();
+        // v4.17: forgotten only after trustDeath judged them. They were cleared a few lines before it,
+        // so "you died after a held-back click" (v4.13 / v4.14) never fired once in any log.
+        saveWatch.active = false;  // v4.13
+        autoWatch.active = false;
+        clearSaveMarks();  // v4.14
         logCheck.active = false;  // v4.14: also without the full log (it runs either way now)
         benchFinish();
         refreshHeatmap();

@@ -217,6 +217,11 @@
         bool simDeadlineOn = false;  // stop a forecast mid-run at simDeadline
         bool simAborted = false;
         bool leftAlone = false;  // v4.16: this click was left alone (its spot's forecast went wrong earlier)
+        // v4.17 dash: the ghost lets go of a dash this many ticks after the press (-1: it holds it, v2.16)
+        int dashLetGo = -1;
+        int ghostDashStart = -1;     // the last forecast: tick its dash began (-1: no dash)
+        bool dashCrashSeen = false;  // a forecast since this was cleared crashed while still dashing
+        int dashCrashStart = -1;     // that forecast's dash start
         bool clickExpired = false;   // a forecast of this click ran out of time
         bool rescueArmed = false;    // Rescue: a fresh P1 press happened this attempt
         // v4.10 Wave wall rescue (strict, off by default): see tryWaveRescue
@@ -619,6 +624,15 @@
                 return;
             }
             float err = ccpDistance(real->getPosition(), logCheck.path[logCheck.index]);
+            // v4.17: you and the forecast start from the same spot, and no forecast error opens a gap of
+            // 30+ units in one tick: that's a teleport or a respawn (Fiberglass: "174 units off 0t after a
+            // click", "71 units off 0t", "49 units off 0t", each leaving the spot alone for the session)
+            if (!logCheck.haveLast && err > TELEPORT_CALM) {
+                logCheck.teleportAt = logCheck.index;
+                logCheck.teleportDist = err;
+                logCheck.active = false;
+                return;
+            }
             if (logCheck.haveLast && logCheck.index > 0 && logCheck.offAt < 0 &&
                 teleportedApart(logCheck.lastReal, real->getPosition(), logCheck.path[logCheck.index - 1], logCheck.path[logCheck.index],
                     ccpDistance(logCheck.lastReal, logCheck.path[logCheck.index - 1]))) {

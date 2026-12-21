@@ -242,6 +242,14 @@
 
     enum class SimEnd { Ok, StopSearch };
 
+    // v4.17: a forecast crashed while its ghost was still dashing (it never lets go of a dash)
+    void noteDashCrash(bool dashing) {
+        if (dashing && buf.ghostDashStart >= 0 && buf.dashLetGo < 0) {
+            buf.dashCrashSeen = true;
+            buf.dashCrashStart = buf.ghostDashStart;
+        }
+    }
+
     // Returns ticks survived after the input (horizon = fully safe).
     // releaseAfter: ticks after the input at which the ghost does the opposite (-1 = never).
     // stopAt: stop as soon as this many ticks were survived (the caller already knows
@@ -294,6 +302,8 @@
         int goalTapEnd = -1;
         buf.laterOrbTouched = false;
         buf.orbUsedTick = -1;
+        buf.ghostDashStart = -1;  // v4.17
+        bool dashingNow = false;
 
         bool second = dual && buf.ghost2 && p2;
         buf.simSecond = second;
@@ -469,6 +479,15 @@
                     }
                 }
             }
+            // v4.17: this forecast ends the dash here, the way you can by letting go
+            if (buf.dashLetGo >= 0 && down && tick == delay + buf.dashLetGo && buf.held1 &&
+                (buf.ghost1->m_isDashing || (second && buf.ghost2->m_isDashing))) {
+                pressGhost(buf.ghost1, false);
+                if (second) {
+                    pressGhost(buf.ghost2, false);
+                }
+                releaseAfter = -1;
+            }
             // v2.16: a dash lasts as long as you hold, so the ghost doesn't let go mid-dash.
             if (down && releaseAfter >= 0 && tick == delay + releaseAfter && buf.ghost1->m_isDashing) {
                 ++releaseAfter;
@@ -509,6 +528,10 @@
             // step is only the rest of that tick; after it, ghost and game are on the same
             // tick boundaries again.
             float stepDt = tick == 0 ? dt * buf.firstStep : dt;
+            dashingNow = buf.ghost1->m_isDashing || (second && buf.ghost2->m_isDashing);  // v4.17
+            if (dashingNow && buf.ghostDashStart < 0) {
+                buf.ghostDashStart = tick;
+            }
             auto t1 = timeIt ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point {};
             advanceGhost(buf.ghost1, stepDt);
             if (second) {
@@ -517,6 +540,7 @@
             releaseAutoClicks();
             if (buf.ghostDied) {
                 died = true;
+                noteDashCrash(dashingNow || buf.ghost1->m_isDashing || (second && buf.ghost2->m_isDashing));  // v4.17
                 break;
             }
 
@@ -534,6 +558,7 @@
             }
             if (buf.ghostDied) {
                 died = true;
+                noteDashCrash(dashingNow || buf.ghost1->m_isDashing || (second && buf.ghost2->m_isDashing));  // v4.17
                 break;
             }
             if (buf.yBand && std::abs(buf.ghost1->getPositionY() - buf.yBandCenter) > buf.yBandHalf) {

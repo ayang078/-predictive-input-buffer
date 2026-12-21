@@ -6,11 +6,11 @@
 		"mac": "2.2091",
 		"ios": "2.2091"
 	},
-	"version": "v4.16.0",
+	"version": "v4.17.0",
 	"id": "basu.input-buffer",
 	"name": "Click Before Frames",
 	"developer": "BASU",
-	"description": "BASU 4.16.0: the 4.0.3 Legacy buffer with Plan ahead (moving objects, tight gaps, wave spam, straight fly), 10f / 12f stages, last-moment Rescue, an optional macro guide and a full log of every level you play.",
+	"description": "BASU 4.17.0: the 4.0.3 Legacy buffer with Plan ahead (moving objects, tight gaps, wave spam, straight fly), 10f / 12f stages, last-moment Rescue, an optional macro guide and a full log of every level you play.",
 	"settings": {
 		"delay-ticks": {
 			"type": "int",

@@ -1,3 +1,14 @@
+# v4.17.0
+
+From your Fiberglass, Kyouki and Cosmic Cyclone logs (Dec 21):
+
+- **The dash orb.** When you pressed in the dash orb, the forecast kept dashing until it hit a spike 40 ticks later. In the game, you end a dash by letting go, and you did. So it held your press 15-18 ticks (4 frames), and held that late you died 5 ticks after the press went in. That happened 5 times in a row, until you turned the buffer off.
+  - **Now:** when the forecast only crashes because it's still holding a dash, it tries letting go of the dash. If letting go at some point makes it, your press goes through exactly as you made it.
+- **"Leave this spot alone after a held click killed me" never actually ran.** Since v4.13 the mod was supposed to stop holding clicks at a spot once you died right after one of its held clicks, inside the time its forecast said was safe. That check was wiped a few lines before it ran, so it never fired once in any of your logs. That's why the same bad hold could repeat attempt after attempt.
+  - **Now it runs.** If you died with no click of yours in between, the spot is left alone after that one death. If you clicked again before dying, it takes two deaths near each other.
+  - **Wave and ship:** only a death with no input of yours after the held one counts, since your own inputs steer those.
+- **Fewer spots switched off by mistake.** A forecast check that was 49-174 units off on its very first tick (Fiberglass ship part, 3 times) used to switch the spot off for the session. One tick can't open a gap that big, so it was a teleport or a respawn, not a wrong forecast. Those no longer count.
+
 # v4.16.0
 
 From your Kyouki log (583 deaths, 151 of them at 72%):

@@ -1,4 +1,4 @@
-# Recent changes (v4.9.1 → v4.16.0) and a brief for diagnosing them
+# Recent changes (v4.9.1 → v4.17.0) and a brief for diagnosing them
 
 Read `PROJECT_OVERVIEW.md` first for how the mod works. This file covers what changed since
 v4.9.1, what each change was based on, and what to suspect. v4.13 answers the player's "v4.12 sucks"
@@ -114,6 +114,55 @@ TOO LATE 53 (43 wave), UNASSISTED 34 (16 ship), OUT OF TIME 10.
    the budget queues the click for 1 tick and `resumeClick` continues from the cut delay. The
    resumed search now gets its own 4 ms `simDeadline` (it had none).
 7. Full log: spam-judged wave inputs set `lastBase` (they showed "not judged" → UNASSISTED).
+
+## v4.17.0 (Dec 21 console exports: Fiberglass, Kyouki, Cosmic Cyclone, v4.16)
+
+The player: "that dash orb was literally impossible with the buffer on … so i turned it on and off to
+click it." These logs are console exports (no input or death lines). The Dec 15 Fiberglass full log
+has the same spot: input #220, ball on ground at x 6665, speed 4x.
+- "as you did it: crash in 40t (obj 218)", then "SAVED press +16t 39->120".
+- The player let go 13t after the press.
+- DEATH 21t after the click: crushed, "FORECAST WRONG (after a save)".
+- Dec 21: the same +15..18t save, death 4-5t after it fired, 5 attempts in a row. Then
+  killswitch off at 6001 and on at 6585.
+
+Findings:
+1. **The forecast never lets go of a dash.** `ghost_sim.inc` v2.16 extends `releaseAfter` while the
+   ghost is dashing, so the as-is press dashed until it hit a spike, and the search held the press
+   instead.
+2. **The save-death checks never ran.** `destroyPlayer` called `saveWatch.active = false`,
+   `autoWatch.active = false` and `clearSaveMarks()` before `trustDeath()`, which is where
+   `saveWatchDeath` and `saveMarkDeath` judge them.
+   - None of their messages appears in any log since v4.13.
+   - Replaying the rule over the old full logs: 85 deaths with no press after a held click, inside
+     its vouched window (non-wave / ship).
+3. **False distrust on the first tick.** Fiberglass "the forecast was 174 / 71 / 49 units off 0t
+   after a click" (ship). `logCheckStep`'s teleport test needs a previous tick, so the first tick
+   always counted as wrong.
+
+Changes:
+1. **Save-death checks run.** In `hooks_level.inc` the clears now come after `trustDeath()`.
+   - In `saveMarkDeath`, steered (wave / ship) marks no longer collect "followed" strikes. Only a
+     death with no input after the save counts for them; 53 such cases in old logs would otherwise
+     have struck wave spots.
+2. **Dash let-go test.**
+   - **Recording:** `buf.dashLetGo` makes the ghost let go at that tick if still dashing. Each
+     forecast records `ghostDashStart`, and `noteDashCrash` sets `dashCrashSeen` /
+     `dashCrashStart` when it dies dashing.
+   - **In `decision.inc`, after runBase:** for a non-wave, non-ship press whose as-is crash came
+     mid-dash, let-go points from dash start +3t to the crash -2t are tried in 3t steps (at most 12),
+     with `simulateOrbs` to min(horizon, crash + 40).
+   - **Result:** if one lives, base = horizon (no hold). Logged as "dash: holding the dash crashes
+     at tN, letting go of it at tM makes it …".
+3. **First-tick guard.** In `logCheckStep` and `trustStep`, an error > `TELEPORT_CALM` (30) before
+   any matched tick ends the check as a teleport, with no distrust.
+
+Not changed, noted:
+- Kyouki dual UFO + ship (P2): about 45 deaths with "SAVED press +4t 5->48 [max 4]" at each
+  respawn, then a release "too late". There's no evidence the hold caused them, and it needs a full
+  log to judge.
+- Fiberglass dual ball + spider: P2 spider forecast teleports into a spike at t0, giving partial
+  "+6..9t 0->12 (wider)" saves. v4.6's first-tick rule excludes dual.
 
 ## v4.16.0 (Kyouki_2026-12-20_12-46-08, v4.15)
 

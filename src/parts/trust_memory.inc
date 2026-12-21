@@ -131,6 +131,10 @@
                 return;
             }
             float err = ccpDistance(real->getPosition(), trust.path[trust.index]);
+            if (!trust.haveLast && err > TELEPORT_CALM) {
+                trust.active = false;  // v4.17: apart on the very first tick: a teleport or respawn, not the save
+                return;
+            }
             if (trust.haveLast && trust.index > 0 &&
                 teleportedApart(trust.lastReal, real->getPosition(), trust.path[trust.index - 1], trust.path[trust.index],
                     ccpDistance(trust.lastReal, trust.path[trust.index - 1]))) {
@@ -247,6 +251,9 @@
                 continue;  // past where its forecast vouched for you: a later obstacle, not this save
             }
             bool followed = m.steered ? realInputs > m.inputs : realPresses > m.presses;
+            if (followed && m.steered) {
+                continue;  // v4.17: wave / ship: your own inputs after it decide the path, not this save
+            }
             if (!followed) {
                 distrustAround(m.x, m.safeWhy == -2 ? fmt::format("you died {}t after a held-back click (its search ran out of time)", at)
                                                    : fmt::format("you died {}t after a held-back click whose forecast said fine until t{}", at,

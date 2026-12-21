@@ -606,8 +606,12 @@
                  : shipInput     ? shipScore(layer, p1, p2, dual, 0, down, horizon, horizon, &end)
                                  : simulateOrbs(layer, p1, p2, dual, 0, down, horizon, releaseAfter, horizon, &end);
         };
+        buf.dashCrashSeen = false;  // v4.17
+        buf.dashCrashStart = -1;
         int base = runBase();
         bool baseCut = buf.simAborted;  // v4.13: out of time before its end (not a crash at that tick)
+        bool baseDashCrash = buf.dashCrashSeen;
+        int baseDashStart = buf.dashCrashStart;
         int baseHold = robotUsedHold;  // v2.82: the hold that made pressing now safe
         bool baseOrbFail = base < horizon && buf.aheadFails > 0;  // v4.5: pressing now gets to the next orb, but can't click it
         bool baseSwitched = buf.lastRunSwitched;
@@ -620,6 +624,38 @@
             if (at >= 0) {
                 buf.baseEscape = at;
                 buf.baseCrash = base;
+                base = horizon;
+            }
+        }
+        // v4.17 dash orbs: the forecast holds a dash until it crashes (v2.16), but you end a dash by
+        // letting go. Fiberglass's dash orb (ball, 4x): pressed in the orb, the forecast dashed on and hit
+        // a spike 39-40t later, so the press was held 15-18t; held that long it died 4-5t after firing,
+        // 5 times in a row, until you turned the buffer off and clicked it yourself. If letting go of the
+        // dash at some point makes it, your press is fine as you made it and goes through untouched.
+        if (down && baseDashCrash && baseDashStart >= 0 && base < horizon && !baseCut && !cubeStyleWave && !anyWave && !shipInput &&
+            end != SimEnd::StopSearch && !buf.simAborted && clickMs() < HARD_MS * 0.5) {
+            int length = std::min(horizon, base + st(40));
+            int letGo = -1;
+            int tries = 0;
+            for (int at = baseDashStart + st(3); at <= base - st(2) && tries < 12; at += st(3), ++tries) {
+                if (clickOverTime() || clickMs() > HARD_MS * 0.6) {
+                    break;
+                }
+                buf.dashLetGo = at;
+                SimEnd e;
+                int r = simulateOrbs(layer, p1, p2, dual, 0, down, length, releaseAfter, length, &e);
+                buf.dashLetGo = -1;
+                if (buf.simAborted) {
+                    break;
+                }
+                if (r >= length) {
+                    letGo = at;
+                    break;
+                }
+            }
+            if (letGo >= 0) {
+                say("dash: holding the dash crashes at t{}, letting go of it at t{} makes it: your press goes through as you made it",
+                    base, letGo);
                 base = horizon;
             }
         }
