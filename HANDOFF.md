@@ -1,4 +1,4 @@
-# Handoff brief: Click Before Frames (BASU), v4.17.0
+# Handoff brief: Click Before Frames (BASU), v4.18.0
 
 This is for another model (or person) picking up the mod. Read it first, then
 `PROJECT_OVERVIEW.md` (how the mod works), then `RECENT_CHANGES.md` (every change since
@@ -66,6 +66,10 @@ deaths):
   - **v4.17.0:** a dash orb press is no longer held because the forecast never lets go of the
     dash. The v4.13 / v4.14 save-death checks finally run (they were cleared before being judged).
     A first-tick teleport no longer switches a spot off.
+  - **v4.18.0:** a hold longer than the forecast's tap no longer counts as a wrong forecast.
+    Held cube / ball presses aim for the middle of the working timings. Early presses before a
+    spike the jump would hit are searched past it. A switched-off spot gets another try after
+    3 deaths there.
   - See RECENT_CHANGES.md.
 
 ## 0. What changed in v4.15.0 (Dec 18), and a correction

@@ -1,4 +1,4 @@
-# Recent changes (v4.9.1 → v4.17.0) and a brief for diagnosing them
+# Recent changes (v4.9.1 → v4.18.0) and a brief for diagnosing them
 
 Read `PROJECT_OVERVIEW.md` first for how the mod works. This file covers what changed since
 v4.9.1, what each change was based on, and what to suspect. v4.13 answers the player's "v4.12 sucks"
@@ -114,6 +114,65 @@ TOO LATE 53 (43 wave), UNASSISTED 34 (16 ship), OUT OF TIME 10.
    the budget queues the click for 1 tick and `resumeClick` continues from the cut delay. The
    resumed search now gets its own 4 ms `simDeadline` (it had none).
 7. Full log: spam-judged wave inputs set `lastBase` (they showed "not judged" → UNASSISTED).
+
+## v4.18.0 (Dec 21 full logs: Shadow KOCMOC, KOCMOC, Fiberglass; Kyouki console)
+
+### Findings
+
+**Shadow KOCMOC mini double spikes (0.5x, x ~760 and ~1065)**
+- **The forecast is a tick or two generous at both ends of a narrow window.** KOCMOC: 764 and 768
+  were judged safe and died; 767 lived. Shadow: the +5t save from 760 (to ~765) died; 766 lived.
+- **The search returns the smallest working delay.** v2.28 robust and v4.4 wider only run with
+  time left, and these clicks took 3.3 ms (237 movers).
+- **The second spot was distrusted** by a check that went off at t21. You held 45t, so the cube
+  re-jumped on landing while the forecast had let go at its tap. That left 4 LEFT ALONE deaths.
+- **1.2%: "NO TIMING WORKED" from x 268.** `sameCrash` stopped after delays +1..+4 all crashed at
+  t15-16. Not pressing lived to t28, and pressing 17t later lived.
+
+**Fiberglass 45-46% (UFO mini into wave mini): about 70 deaths, 43 of them LEFT ALONE**
+- **Distrust came from:**
+  - checks on UFO presses held 16t into the wave portal (you vy +9.6, forecast -9.6, at t14);
+  - one gravity mismatch at x 15918;
+  - one save-death.
+- **#595 (x 15697)** was "fine until t47" and died at t17, 6 times. Not explained.
+
+**Kyouki (console):** 25 spots distrusted in one session. Over all logs, holds longer than the tap
+explain 2 of 2 KOCMOC, 4 of 7 Shadow and 11 of 36 Dec 20 Kyouki check distrusts (including 72%).
+
+### Changes
+
+1. **Hold excuse.**
+   - **Where:** `LogCheck.releaseAt` (delay + releaseAfter, for presses) and `Trust.tapEnd`.
+   - **Rule:** once the game still holds past it, a gap over 8 units ends the check, and no
+     distrust follows. It's reported as "then you were still holding after its tap".
+   - **Death cause:** YOUR HOLD.
+   - The existing robot `trust.release` rule is unchanged.
+2. **Aim.**
+   - **Which presses:** cube / ball saves from `searchDelay` (`groundPress`), not dual, not from
+     memory, not resumed, with `saved - early >= 2`. These get `QueuedInput.aim*`.
+   - **When:** `deliverPending` runs `aimHeldPress` once, a tick after the click, with a 3 ms
+     deadline.
+   - **What it tries:** `simulateOrbs` at delays ticksLeft+0..+8 from the current state.
+   - **Pick:** a + min((b-a)/2, 4), where [a, b] is the first working run. Every queued input
+     and `buf.shift` move by the pick.
+   - **The click's checks after a move:** trust and logCheck are turned off. saveWatch and the
+     click's save mark are extended.
+3. **Too-late probe.**
+   - **When:** `sameCrash` stops `searchDelay` on a press with k < base - 1.
+   - **Probe:** `noPressLivesPast` runs a skipPress forecast to base+3.
+   - **If it lives:** the search continues from base - 2 (`pressCausedCrash`).
+   - No-hitch is off since v4.14; its gate also accepts this case if it's ever turned back on.
+4. **Left-alone retry.** `leftAloneDeath(x)`, from `destroyPlayer`, runs when the last click was
+   left alone within 90t.
+   - After 3 deaths within 30 units, it clears `untrusted` / `verifiedFor` within ±60 units.
+   - It logs "trying again at this spot".
+
+### Not changed
+
+- **Portal / gravity timing mismatches.** Many Kyouki distrusts are 8-10 units with mode / size /
+  gravity differing at t2-t20. Calibration was part of the rejected v5.
+- **Fiberglass #595.**
+- **OUT OF TIME on very mover-heavy levels.** KOCMOC: 16 deaths, 1000+ movers, 18 us per tick.
 
 ## v4.17.0 (Dec 21 console exports: Fiberglass, Kyouki, Cosmic Cyclone, v4.16)
 

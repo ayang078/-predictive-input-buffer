@@ -292,6 +292,86 @@
         }
     }
 
+    // v4.18: a held press is aimed into the timings that make it, not at the first one. The search
+    // takes the earliest timing whose forecast clears, so a forecast a tick or two off puts you right
+    // on the edge. Shadow KOCMOC's mini double spikes (0.5x): your press at x 760 was held to x 765,
+    // the first timing the forecast said cleared, and you landed on the second spike; x 766 cleared in
+    // the next attempts (and in KOCMOC, 764 and 768 died, 767 cleared: a 3-unit window). The click
+    // itself has no time left for this, so it's done on the next tick, from where you are then: the
+    // timings up to 8 ticks later are tried, and the press moves to the middle of the run that makes
+    // it (at most 4 ticks later). Your release moves with it, so your hold stays the same.
+    void aimHeldPress(PlayLayer* layer) {
+        auto& q = buf.queue.front();
+        int horizon = q.aimHorizon;
+        q.aimHorizon = 0;  // once
+        auto* p1 = layer->m_player1;
+        if (q.resume || !q.down || q.ticksLeft < 1 || !p1 || p1->m_isDead || buf.killed) {
+            return;
+        }
+        int r0 = q.ticksLeft;
+        int maxR = q.aimMax - (q.aimFrom - q.ticksLeft);
+        if (maxR <= r0) {
+            return;
+        }
+        int release = q.aimRelease;
+        float clickX = q.aimX;
+        auto deadline = buf.simDeadline;
+        bool deadlineOn = buf.simDeadlineOn;
+        buf.simDeadline = std::chrono::steady_clock::now() + std::chrono::microseconds(3000);
+        buf.simDeadlineOn = true;
+        buf.simAborted = false;
+        int a = -1;
+        int b = -1;
+        for (int d = 0; d <= st(8) && r0 + d <= maxR; ++d) {
+            SimEnd e;
+            int r = simulateOrbs(layer, p1, layer->m_player2, false, r0 + d, true, horizon, release, horizon, &e);
+            if (buf.simAborted || e == SimEnd::StopSearch) {
+                break;
+            }
+            if (r >= horizon) {
+                if (a < 0) {
+                    a = d;
+                }
+                b = d;
+            }
+            else if (a >= 0 || d >= st(2)) {
+                break;  // the run ended, or nothing near this timing makes it from here
+            }
+        }
+        buf.simDeadline = deadline;
+        buf.simDeadlineOn = deadlineOn;
+        buf.simAborted = false;
+        sweepGhostLayer();
+        if (a < 0) {
+            return;
+        }
+        int pick = a + std::min((b - a) / 2, st(4));
+        if (pick <= 0) {
+            return;
+        }
+        for (auto& e : buf.queue) {
+            e.ticksLeft += pick;  // the press and what's queued after it (your release)
+        }
+        buf.shift += pick;
+        // the checks of this click were recorded for the old timing
+        trust.active = false;
+        if (std::abs(logCheck.clickX - clickX) < 0.5f) {
+            logCheck.active = false;
+        }
+        if (saveWatch.active) {
+            saveWatch.until += pick;
+            saveWatch.safeAt += pick;
+        }
+        {
+            auto& m = saveMarks[(saveMarkNext + saveMarks.size() - 1) % saveMarks.size()];  // this click's
+            if (m.active && std::abs(m.x - clickX) < 0.5f && m.safeWhy != -2) {
+                m.safeAt += pick;
+            }
+        }
+        say("aim: press moved {}t later, into the middle of the timings that make it ({} of the next {} work from here)", pick,
+            b - a + 1, b + 1);
+    }
+
     void deliverPending(PlayLayer* layer, PlayerObject* player) {
         if (buf.sinceInput <= 998) {
             ++buf.sinceInput;
@@ -375,6 +455,10 @@
             return;
         }
 
+        // v4.18: once, a tick after the click
+        if (buf.queue.front().aimHorizon > 0 && buf.queue.front().ticksLeft < buf.queue.front().aimFrom) {
+            aimHeldPress(layer);
+        }
         // Check before decrementing: an input queued with N ticks fires right before
         // physics step N, which is exactly what simulate(delay = N) tested.
         while (!buf.queue.empty() && buf.queue.front().ticksLeft <= 0) {

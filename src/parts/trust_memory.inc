@@ -46,6 +46,8 @@
         int slice = 0;
         int delay = 0;
         int release = -1;  // the forecast lets go here: if the game still holds then, you held longer
+        int tapEnd = -1;      // v4.18: any press: where the forecast's tap ends (see LogCheck::releaseAt)
+        bool heldPast = false;
         CCPoint lastReal;  // v4.15: for teleport checks (see teleportedApart)
         bool haveLast = false;
     } trust;
@@ -143,6 +145,15 @@
                     trust.delay, trust.index, err);
                 return;
             }
+            if (trust.tapEnd >= 0 && trust.index > trust.tapEnd && buf.appliedInput) {
+                trust.heldPast = true;  // v4.18
+            }
+            if (trust.heldPast && err > 8.f) {
+                trust.active = false;  // v4.18: a gap while you held longer than its tap (a cube re-jumps on landing)
+                say("plan: the +{}t save's forecast matched for {}t, then you held longer than its tap: spot kept", trust.delay,
+                    trust.index);
+                return;
+            }
             trust.lastReal = real->getPosition();
             trust.haveLast = true;
             if (err > 8.f) {
@@ -197,6 +208,42 @@
         if (fresh) {
             say("plan: {} at x {:.0f}: clicks around here are left alone for the rest of this session", why, x);
         }
+    }
+
+    // v4.18: a spot that's left alone gets another try after you died there 3 times with your click
+    // left alone. Fiberglass 45-46% (UFO into wave): four forecast misses switched the whole part off
+    // for the session, and you died there 55 more times with nothing held back. If the forecast is
+    // still wrong there, the next miss switches it off again.
+    struct LeftAloneSpot {
+        float x;
+        int deaths;
+    };
+    std::vector<LeftAloneSpot> leftAloneSpots;
+    constexpr int LEFT_ALONE_RETRY = 3;
+
+    void leftAloneDeath(float x) {
+        LeftAloneSpot* spot = nullptr;
+        for (auto& s : leftAloneSpots) {
+            if (std::abs(s.x - x) <= 30.f) {
+                spot = &s;
+                break;
+            }
+        }
+        if (!spot) {
+            leftAloneSpots.push_back({ x, 0 });
+            spot = &leftAloneSpots.back();
+        }
+        if (++spot->deaths < LEFT_ALONE_RETRY) {
+            return;
+        }
+        int lo = static_cast<int>(std::floor((spot->x - DISTRUST_RADIUS - 15.f) / 15.f));
+        int hi = static_cast<int>(std::floor((spot->x + DISTRUST_RADIUS + 15.f) / 15.f));
+        for (int s = lo; s <= hi; ++s) {
+            untrusted.erase(s);
+            verifiedFor.erase(s);
+        }
+        say("plan: {} deaths at x {:.0f} with your clicks left alone: trying again at this spot", spot->deaths, spot->x);
+        spot->deaths = 0;
     }
 
     // v4.14 outcome check. Every held-back click is remembered for a moment. Dying while its forecast

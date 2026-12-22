@@ -1065,6 +1065,7 @@
                 say("plan: the forecast was wrong at this spot earlier, input left alone");
             }
             buf.leftAlone = true;  // v4.16 (death line)
+            buf.leftAloneX = p1->getPositionX();
             decided(layer, p1, p2, dual, 0, down, horizon, releaseAfter);
             buf.appliedInput = down;
             return false;
@@ -1081,6 +1082,7 @@
         int saved = 0;
         bool fromMemory = false;
         crashFixed = false;
+        pressCausedCrash = false;  // v4.18
         // v2.13 memory: the delay that worked here on earlier runs is tried first, so the
         // same gap gets the same save every time.
         // The same judgement this mode's search uses, for a single delay.
@@ -1138,7 +1140,7 @@
         // v4.13: only while later timings can still matter: a timing at or past the crash can't
         // (the ghost dies before the input fires), and a crash this close leaves nothing to search
         if (saved <= 0 && buf.noHitch && budgetCutK > 0 && budgetCutK < maxDelay && resumes < MAX_RESUMES &&
-            budgetCutK + st(2) < base && base >= st(6) && !(anyWave && buf.waveV46)) {
+            (budgetCutK + st(2) < base || (groundPress && pressCausedCrash)) && base >= st(6) && !(anyWave && buf.waveV46)) {
             QueuedInput next { std::max(0, 1 - early), down, true, budgetCutK, (resuming ? resumeEntry.elapsed : 0) + 1, resumes + 1 };
             if (buf.explain) {
                 say("search goes on next tick (tried up to +{}t of {}t)", budgetCutK + (resuming ? resumeEntry.elapsed : 0),
@@ -1316,6 +1318,16 @@
         decided(layer, p1, p2, dual, saved, down, horizon, releaseAfter);
         buf.shift = saved;
         queueInput(saved - early, down);
+        // v4.18: checked on the next tick for where it sits among the timings that make it
+        if (groundPress && !dual && !twoPlayer && !fromMemory && !resuming && buf.planAhead && saved - early >= 2 && saved < maxDelay &&
+            !buf.train) {
+            auto& q = buf.queue.back();
+            q.aimHorizon = horizon;
+            q.aimRelease = releaseAfter;
+            q.aimFrom = q.ticksLeft;
+            q.aimMax = maxDelay - early;
+            q.aimX = p1->getPositionX();
+        }
         return true;
     }
 

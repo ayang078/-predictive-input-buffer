@@ -250,6 +250,7 @@
     void recordLogCheck(PlayLayer* layer, PlayerObject* p1, PlayerObject* p2, bool dual, int delay, bool down, int horizon, int releaseAfter,
         bool fromTrust) {
         logPending = {};
+        logPending.releaseAt = down && releaseAfter >= 0 ? delay + releaseAfter : -1;  // v4.18
         if (fromTrust) {
             logPending.path = trust.path;
             logPending.limit = trust.limit;
@@ -353,6 +354,8 @@
             trust.delay = delay;
             // v4.4: only a robot's height depends on the hold (a cube's forecast ends at its landing)
             trust.release = down && releaseAfter >= 0 && p1->m_isRobot ? delay + releaseAfter : -1;
+            trust.tapEnd = down && releaseAfter >= 0 ? delay + releaseAfter : -1;  // v4.18
+            trust.heldPast = false;
         }
         // v4.11: no recorded forecast for this save: watch it by its forecast's safe end instead
         if (delay > 0 && buf.planAhead && !steered && !trust.active && delay < static_cast<int>(buf.safeAtByDelay.size()) &&
@@ -848,6 +851,27 @@
     // their whole time budget on exactly that, on almost every input.
     constexpr int SAME_CRASH_TRIES = 4;
     bool crashFixed = false;  // the last search stopped for that reason
+    bool pressCausedCrash = false;  // v4.18: the last search found that not pressing lives past the crash
+
+    // v4.18: does NOT pressing at all live past the tick a press now crashes at? Then that crash is
+    // the press's own (you jump into it), and a press held until after it can still work, so the
+    // search goes on past it instead of calling the click too late. Shadow KOCMOC 1.2%: pressed 17t
+    // before the jump (upside down, a spike between), "NO TIMING WORKED", died; the next attempts
+    // pressed 17t later and lived.
+    bool noPressLivesPast(PlayLayer* layer, PlayerObject* p1, PlayerObject* p2, bool dual, int crashAt) {
+        if (crashAt < 0 || clickOverTime()) {
+            return false;
+        }
+        int len = crashAt + st(3);
+        buf.skipPress = true;
+        bool orbClick = buf.orbClick;
+        buf.orbClick = false;
+        SimEnd e;
+        int ret = simulate(layer, p1, p2, dual, 0, true, len, -1, len, &e);
+        buf.skipPress = false;
+        buf.orbClick = orbClick;
+        return !buf.simAborted && ret >= len;
+    }
 
     bool sameCrash(int k, int ret, int base, int& streak) {
         if (streak >= 0 && std::abs(k + ret - base) <= 1) {
@@ -1052,6 +1076,8 @@
         int waveBestK = 0;
         int waveBestRet = base;
         budgetCutK = 0;
+        pressCausedCrash = false;
+        bool probed = false;
         for (int k = searchFrom; k <= maxDelay; ++k) {
             SimEnd end;
             // Wave needs the full run to compare gains; elsewhere reaching `target` is enough.
@@ -1083,6 +1109,16 @@
                 }
             }
             else if (ret < target && sameCrash(k, ret, base, sameStreak)) {
+                // v4.18: unless not pressing lives past that crash (it's the press's own): then go on
+                // from just before it, where a press starts to come after it
+                if (down && !probed && k < base - st(1) && noPressLivesPast(layer, p1, p2, dual, base)) {
+                    probed = true;
+                    pressCausedCrash = true;
+                    crashFixed = false;
+                    sameStreak = 0;
+                    k = std::max(k, base - st(2));
+                    continue;
+                }
                 break;
             }
             else if (ret >= target) {

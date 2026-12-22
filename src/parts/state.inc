@@ -104,6 +104,13 @@
         int from = 0;      // first delay (from then) not tried yet
         int elapsed = 0;   // ticks since your click
         int resumes = 0;
+        // v4.18 aim (see aimHeldPress): a held cube / ball press checks once, while it waits, where it
+        // sits in the timings that make it
+        int aimHorizon = 0;  // 0: no check
+        int aimRelease = -1;
+        int aimFrom = 0;     // ticksLeft when queued
+        int aimMax = 0;      // the buffer's limit, in ticks from then
+        float aimX = 0.f;
     };
 
     struct ObjSnapshot {
@@ -217,6 +224,7 @@
         bool simDeadlineOn = false;  // stop a forecast mid-run at simDeadline
         bool simAborted = false;
         bool leftAlone = false;  // v4.16: this click was left alone (its spot's forecast went wrong earlier)
+        float leftAloneX = 0.f;  // v4.18: where
         // v4.17 dash: the ghost lets go of a dash this many ticks after the press (-1: it holds it, v2.16)
         int dashLetGo = -1;
         int ghostDashStart = -1;     // the last forecast: tick its dash began (-1: no dash)
@@ -592,6 +600,14 @@
         bool haveLast = false;
         int teleportAt = -1;
         float teleportDist = 0.f;
+        // v4.18: the forecast lets go of a press here (its tap). If the game is still holding after
+        // that, a cube re-jumps when it lands and the forecast doesn't: a gap from then on is your
+        // longer hold, not the forecast being wrong. Shadow KOCMOC 4.7%: you held 45t, re-jumped on
+        // landing at t21, and that spot (the second set of mini double spikes) was left alone for the
+        // session; you died there 4 more times with nothing held back.
+        int releaseAt = -1;
+        bool heldPast = false;
+        int heldAt = -1;
     } logCheck, logPending;
 
     // v4.15: one tick where you (or the forecast) moved this far while the other moved little,
@@ -639,6 +655,14 @@
                 logCheck.teleportAt = logCheck.index;
                 logCheck.teleportDist = err;
                 logCheck.active = false;  // compared up to here; the rest isn't about the click
+                return;
+            }
+            if (logCheck.releaseAt >= 0 && logCheck.index > logCheck.releaseAt && buf.appliedInput) {
+                logCheck.heldPast = true;  // v4.18
+            }
+            if (logCheck.heldPast && err > 8.f && logCheck.offAt < 0) {
+                logCheck.heldAt = logCheck.index;  // v4.18: your longer hold, not a wrong forecast
+                logCheck.active = false;
                 return;
             }
             logCheck.lastReal = real->getPosition();

@@ -282,6 +282,11 @@
                 return fmt::format("forecast matched for {}t (within {:.1f} units), then a teleport it didn't predict moved you {:.0f} units",
                     logCheck.compared, logCheck.maxErr, logCheck.teleportDist);
             }
+            if (logCheck.heldAt >= 0) {  // v4.18
+                return fmt::format("forecast matched for {}t (within {:.1f} units), then you were still holding after its tap and "
+                                   "moved apart (a held cube re-jumps when it lands): not counted against the forecast",
+                    logCheck.compared, logCheck.maxErr);
+            }
             return fmt::format("forecast matched for {}t (within {:.1f} units)", logCheck.compared, logCheck.maxErr);
         }
         return {};
@@ -457,6 +462,13 @@
             *kindOut = 5;
             return fmt::format("NEXT INPUT LATE{}: without another input its forecast crashes at t{}, and you died at t{}", after,
                 logCheck.safeAt, gap);
+        }
+        // v4.18: it matched until you held on past its tap (a held cube re-jumps when it lands)
+        if (checkedRun && logCheck.heldAt >= 0 && gap >= logCheck.heldAt) {
+            *kindOut = 5;
+            return fmt::format("YOUR HOLD{}: the forecast matched you for {}t, then you were still holding after its tap (a held cube "
+                               "re-jumps when it lands) and the run went elsewhere; you died {}t after the click",
+                after, logCheck.heldAt, gap);
         }
         *kindOut = 6;
         if (checkedRun && logCheck.offAt >= 0) {

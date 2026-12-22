@@ -1,3 +1,12 @@
+# v4.18.0
+
+From your Shadow KOCMOC, KOCMOC, Fiberglass and Kyouki logs (Dec 21):
+
+- **Spots switched off for good now get another try.** When a forecast missed somewhere, that spot was left alone for the rest of the session. In Fiberglass, 4 misses switched off the UFO-to-wave part at 45-46%, and you died there about 55 more times with nothing held back. Your Kyouki session switched off 25 spots. Now, after 3 deaths at a spot with your clicks left alone, the mod tries again there. If the forecast misses again, it switches off again.
+- **Holding longer than a tap no longer counts as a wrong forecast.** The forecast assumes you tap. If you keep holding, a cube jumps again when it lands, and a UFO press you hold into a wave portal makes the wave go up. Both used to be counted as the forecast being wrong, and switched the spot off. That's what happened at the Fiberglass UFO-to-wave portal and at the second mini double spikes in Shadow KOCMOC. It was also behind 11 of the 36 spots switched off in your Dec 20 Kyouki log, including 72%. Now a gap that only opens while you're holding past the tap isn't counted.
+- **A held click aims for the middle of the timings that work.** It used to take the first one, right on the edge. On the mini double spikes at 0.5x, only about 3 units of timing work: x 764 and 768 died, 767 cleared. The forecast was a tick or two generous at both ends, so your press held to x 765 still landed on the second spike, while 766 cleared. Now, a tick after you click, the held press checks the timings just after it and moves to the middle of the ones that work, at most 4 ticks (1 frame) later. Your release moves with it. This is for cube and ball.
+- **An early click before a spike you jump into isn't called too late anymore.** Shadow KOCMOC 1.2%: you pressed 17 ticks before the jump, with a spike right in front that the jump itself would hit. The mod saw every wait crash at the same moment and stopped looking ("NO TIMING WORKED"). Now it first checks whether not pressing gets past that spike, and if so it keeps looking for a press after it. That's how you cleared it on the next attempts.
+
 # v4.17.0
 
 From your Fiberglass, Kyouki and Cosmic Cyclone logs (Dec 21):

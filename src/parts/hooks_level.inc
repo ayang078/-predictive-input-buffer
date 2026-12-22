@@ -213,6 +213,9 @@ class $modify(BufPlayLayer, PlayLayer) {
         fullDeath(this, player, object);  // v4.7 (before the forecast check's own line)
         memoryDeath();
         trustDeath();
+        if (buf.leftAlone && buf.sinceInput <= st(90)) {
+            leftAloneDeath(buf.leftAloneX);  // v4.18
+        }
         // v4.17: forgotten only after trustDeath judged them. They were cleared a few lines before it,
         // so "you died after a held-back click" (v4.13 / v4.14) never fired once in any log.
         saveWatch.active = false;  // v4.13
@@ -263,6 +266,7 @@ class $modify(BufPlayLayer, PlayLayer) {
         benchBestTicks = benchSavedTicks();
         loadProfile();
         untrusted.clear();      // v4.3 trust check: per level session
+        leftAloneSpots.clear();  // v4.18
         verifiedFor.clear();    // v4.16
         autoUntrusted.clear();  // v4.13
         followedStrikes.clear();  // v4.14
