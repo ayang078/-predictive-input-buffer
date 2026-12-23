@@ -203,8 +203,8 @@ class $modify(BufPlayerObject, PlayerObject) {
             if (!buf.smart || !isGhost(this)) {
                 return;
             }
-            if (buf.orbsUsed.contains(ring)) {
-                return;
+            if (buf.orbsUsed.contains(ring) || realUsedOrb(this, ring)) {
+                return;  // v4.20: nor one you already used
             }
             snapshotObject(ring);
             // v2.43: the game can still refuse the orb inside ringJump, so the orb only counts
@@ -212,8 +212,9 @@ class $modify(BufPlayerObject, PlayerObject) {
             double vy = m_yVelocity;
             bool upsideDown = m_isUpsideDown;
             bool dashing = m_isDashing;
+            float px = getPositionX(), py = getPositionY();  // v4.20: a spider orb moves you instead
             PlayerObject::ringJump(ring, skipCheck);
-            if (m_yVelocity != vy || m_isUpsideDown != upsideDown || m_isDashing != dashing) {
+            if (m_yVelocity != vy || m_isUpsideDown != upsideDown || m_isDashing != dashing || getPositionX() != px || getPositionY() != py) {
                 buf.orbsUsed.insert(ring);
                 if (buf.orbUsedTick < 0) {
                     buf.orbUsedTick = buf.simTick;
@@ -221,7 +222,15 @@ class $modify(BufPlayerObject, PlayerObject) {
             }
             return;
         }
+        // v4.20: an orb you really used (it changed your motion or gravity, as the ghost's check above)
+        double vy = m_yVelocity;
+        bool upsideDown = m_isUpsideDown;
+        bool dashing = m_isDashing;
+        float px = getPositionX(), py = getPositionY();
         PlayerObject::ringJump(ring, skipCheck);
+        if (m_yVelocity != vy || m_isUpsideDown != upsideDown || m_isDashing != dashing || getPositionX() != px || getPositionY() != py) {
+            noteRealOrb(this, ring);
+        }
     }
 
     // Dash orbs don't go through ringJump.
@@ -231,6 +240,9 @@ class $modify(BufPlayerObject, PlayerObject) {
             if (buf.orbUsedTick < 0) {
                 buf.orbUsedTick = buf.simTick;
             }
+        }
+        else if (!buf.simulating) {
+            noteRealOrb(this, ring);  // v4.20
         }
         PlayerObject::startDashing(ring);
     }

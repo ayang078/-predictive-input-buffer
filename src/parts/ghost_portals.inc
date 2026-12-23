@@ -5,6 +5,41 @@
         return p && (p == buf.ghost1 || p == buf.ghost2);
     }
 
+    // v4.20: the orb was already used by the real player this ghost stands in for (ghost 1 is
+    // player 1, ghost 2 is player 2), so the ghost can't use it again. Before, every forecast
+    // made while you were still inside the orb you'd just clicked let the ghost click it again:
+    // on Shardscapes' double / triple green orbs and the mini robot's blue orbs, 40 of 57 failed
+    // forecast checks were a release where the forecast changed gravity within 4 ticks and you
+    // didn't, each switching its spot off, and the second click of a double orb could look like a
+    // crash and be moved 3-12 ticks later.
+    bool realUsedOrb(PlayerObject* ghost, GameObject* ring) {
+        // a route forecast going on from a saved route state (buf.simFrom) may start behind you,
+        // before you used those orbs: it keeps the old rule
+        if (!ring || buf.simFrom) {
+            return false;
+        }
+        return buf.realOrbs[ghost == buf.ghost2 ? 1 : 0].contains(ring);
+    }
+
+    // Called from the real player's orb hooks: remembers an orb you really used.
+    void noteRealOrb(PlayerObject* player, RingObject* ring) {
+        auto* pl = GameManager::get()->m_playLayer;
+        if (!ring || !pl || isGhost(player) || ring->m_isMultiActivate) {
+            return;
+        }
+        int who = player == pl->m_player1 ? 0 : (player == pl->m_player2 ? 1 : -1);
+        if (who < 0) {
+            return;
+        }
+        buf.realOrbs[who].insert(ring);
+        // full log only: where your orbs are and which kind (object id), for reading orb parts later
+        if (fullLog.open) {
+            fullWrite(fmt::format("[{:>6}] orb used{} at x {:.0f}, y {:.0f} (obj {}), you at x {:.0f}, y {:.0f}", logClock,
+                who == 1 ? " by P2" : "", ring->getPositionX(), ring->getPositionY(), ring->m_objectID, player->getPositionX(),
+                player->getPositionY()));
+        }
+    }
+
     // v2.79 predict through portals: a mode portal the ghost reaches switches the ghost's own
     // mode (the player's toggles, no effects), and the prediction keeps going instead of
     // stopping there. Only the ghost changes; the level's floor / ceiling for the new mode

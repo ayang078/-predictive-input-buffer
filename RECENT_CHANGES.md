@@ -1,4 +1,4 @@
-# Recent changes (v4.9.1 → v4.19.0) and a brief for diagnosing them
+# Recent changes (v4.9.1 → v4.20.0) and a brief for diagnosing them
 
 Read `PROJECT_OVERVIEW.md` first for how the mod works. This file covers what changed since
 v4.9.1, what each change was based on, and what to suspect. v4.13 answers the player's "v4.12 sucks"
@@ -114,6 +114,69 @@ TOO LATE 53 (43 wave), UNASSISTED 34 (16 ship), OUT OF TIME 10.
    the budget queues the click for 1 tick and `resumeClick` continues from the cut delay. The
    resumed search now gets its own 4 ms `simDeadline` (it had none).
 7. Full log: spam-judged wave inputs set `lastBase` (they showed "not judged" → UNASSISTED).
+
+## v4.20.0 (Dec 23: Shardscapes x2, Fiberglass, v4.18)
+
+The player: robot clicks with red orbs, double blue orbs, double green orbs and a triple green
+orb "all feel bad".
+
+| Log | Attempts | Deaths | LEFT ALONE | Check failures |
+|---|---|---|---|---|
+| Shardscapes 12-07 (all robot) | 122 | 112 | 37 | 34 |
+| Shardscapes 12-10 | 62 | 61 | 9 | 23 |
+| Fiberglass 12-03 | 86 | 85 | 7 | 20 |
+
+### Findings
+
+**The ghost re-used orbs you had already used.**
+- In a forecast, `canBeActivatedByPlayer` let the ghost use any orb it hadn't used in that run
+  (`orbsUsed`, cleared per run). The game doesn't let you use an orb twice (unless it's set to
+  multi activate). Every forecast made while you were still inside an orb you'd just clicked could
+  click it again: on a release by the "assume you click orbs" auto click, on a press as the orb
+  the press went to.
+- Shardscapes: 40 of 57 check failures were a release where the forecast changed gravity at
+  t2-t4 and you kept yours (30 green-orb jumps, 10 blue-orb flips). Examples:
+  - Green orbs, 69% (x 15440-15480), 81% (x 18100-18135), 89% (x 19950): "you robot vy 7.8 /
+    forecast robot upside down vy -10.79" at t2.
+  - Blue orbs, mini robot at 0.5x, 22% (x 4856, 5098): the forecast flipped back at t4.
+- Each one switched the spot off: 46 LEFT ALONE deaths in the two Shardscapes logs.
+- Presses on the second orb of a pair sometimes forecast no orb jump at all while you got one
+  (#374 at x 15462, #279 at x 12550): consistent with the press going to the used orb.
+
+**The check counted a release's forecast orb click as "your click used the orb".**
+- The check limit took any orb use within 2 ticks of the input as the input's own, so a release
+  whose forecast auto-clicked an orb at t1-t2 was compared through that click.
+
+**"ORB timing" moved orb clicks you'd already landed.**
+- `alignOrb` with Plan ahead tried other timings whenever pressing now used the orb but crashed
+  anywhere in the look-ahead (through later orbs it clicks by itself), then took the middle of the
+  safe timings. That gave moves of 3-12 ticks:
+  - Shardscapes 68%: 5 of 11 tries.
+  - Shardscapes 70.7%: 4 of 12 tries.
+  - Shardscapes 69.26% (#310, x 15455, the second green orb): +6t.
+  - Fiberglass 56.6% (cube, 4x): 5 of 5 tries, +5 to +12t. You died in the robot part after the
+    portal each time.
+
+**Not changed: most NO TIMING WORKED deaths had forecasts that matched to 0.0 units.** The click
+needed to be earlier, which a delay-only buffer can't do.
+
+### Changes
+1. `buf.realOrbs[2]`: orbs the real P1 / P2 used this attempt.
+   - Filled by the real `ringJump` (motion, gravity, dash or position changed) and `startDashing`.
+   - Multi-activate orbs are excepted.
+   - Cleared in `resetLevel`, `init` and `onQuit`.
+   - The ghost's `canBeActivatedByPlayer`, `ringJump` and `playerTouchedRing` treat them as used:
+     no auto click, not "your next orb", not `firstOrbTick`.
+   - Route forecasts from a saved state (`simFrom`) keep the old rule.
+2. `orbCheckLimit` (forecast check and trust check):
+   - Only a press's own orb use extends the check to the next orb.
+   - A use after the forecast's auto click (`autoOrbTick`) doesn't count as the press's own.
+   - No check goes past the forecast's first auto orb click.
+3. `alignOrb`, when pressing now already uses the orb:
+   - If `nextClickAt` finds a later click that makes it, the press is left alone (the v2.83 rule,
+     which only applied when no timing was fully safe).
+   - Otherwise the pick stays within 3 ticks of the first safe timing, not the middle.
+4. Full log: "orb used at x, y (obj id), you at x, y" for each real orb use.
 
 ## v4.19.0 (Dec 23: Kyouki x2, Cosmic Cyclone, v4.18)
 

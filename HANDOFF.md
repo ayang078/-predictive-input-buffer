@@ -1,4 +1,4 @@
-# Handoff brief: Click Before Frames (BASU), v4.19.0
+# Handoff brief: Click Before Frames (BASU), v4.20.0
 
 This is for another model (or person) picking up the mod. Read it first, then
 `PROJECT_OVERVIEW.md` (how the mod works), then `RECENT_CHANGES.md` (every change since
@@ -72,6 +72,10 @@ deaths):
     3 deaths there.
   - **v4.19.0:** a mode or gravity change a tick off (8-12 units) no longer switches a spot off.
     Speed changes are logged.
+  - **v4.20.0:** the forecast can no longer use an orb you already used (it re-clicked it while
+    you were still inside it). Forecast checks stop at the forecast's own orb clicks. An orb click
+    you already landed is left alone when your next click handles what follows, and any move stays
+    small.
   - See RECENT_CHANGES.md.
 
 ## 0. What changed in v4.15.0 (Dec 18), and a correction

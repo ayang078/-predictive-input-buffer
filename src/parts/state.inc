@@ -323,7 +323,12 @@
         bool dashAutoRelease = false;  // v2.16: let go of a dash for you when it would crash
         bool autoDash = false;       // v2.16: the current auto-release ended a dash
         std::unordered_set<GameObject*> orbsUsed;  // v2.16: orbs the ghost actually used this run
-        bool moreTime = true;        // v2.43: at spots you keep dying, delay to give you more time
+        // v4.20: orbs you (player 1 / player 2) really used this attempt. The ghost starts where you are,
+        // often still inside the orb you just clicked, and it may not use that orb again: the game doesn't
+        // let you (unless the orb is set to multi activate).
+        std::unordered_set<GameObject*> realOrbs[2];
+        int autoOrbTick = -1;        // v4.20: first tick the current run clicked an orb for you (the forecast's guess)
+        bool moreTime = true;       // v2.43: at spots you keep dying, delay to give you more time
         bool ballSmart = true;       // v2.45: ball landing rules + spam guard
         bool swingSmart = true;      // v2.51: swing "could you have flipped back" scoring + spam guard
         bool train = false;          // v2.51: training mode: predict, never delay, show how early you were

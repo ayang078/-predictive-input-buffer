@@ -268,6 +268,8 @@ class $modify(BufPlayLayer, PlayLayer) {
         untrusted.clear();      // v4.3 trust check: per level session
         leftAloneSpots.clear();  // v4.18
         verifiedFor.clear();    // v4.16
+        buf.realOrbs[0].clear();  // v4.20
+        buf.realOrbs[1].clear();
         autoUntrusted.clear();  // v4.13
         followedStrikes.clear();  // v4.14
         clearSaveMarks();
@@ -447,6 +449,8 @@ class $modify(BufPlayLayer, PlayLayer) {
             exportConsole(true);
         }
         fullClose("left the level");  // v4.7
+        buf.realOrbs[0].clear();  // v4.20: no stale object pointers across levels
+        buf.realOrbs[1].clear();
         assist::OffDot::sync(this, true);
         wideForget();
         benchFinish();
@@ -493,6 +497,9 @@ class $modify(BufPlayLayer, PlayLayer) {
 
     void resetLevel() {
         moversBuilt = -1;  // v4.8: objects go back to their start, the cached movers are stale
+        // v4.20: a restart / respawn resets the orbs too
+        buf.realOrbs[0].clear();
+        buf.realOrbs[1].clear();
         // v4.12: your input rhythm starts over with the attempt (the gap across a restart isn't one)
         recentGaps[0] = recentGaps[1] = recentGaps[2] = 1000;
         logCheck.active = false;  // v4.14

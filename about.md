@@ -1,3 +1,12 @@
+# v4.20.0
+
+From your Dec 23 Shardscapes and Fiberglass logs (orb clicks that feel bad):
+
+- **The forecast no longer clicks an orb you already used.** The game only lets you use an orb once, but the forecast could use it again. Right after you clicked an orb, every forecast made while you were still inside it could click that orb a second time. In your two Shardscapes runs, 40 of 57 failed forecast checks were this: you let go just after a green or blue orb, and within 4 ticks the forecast flipped gravity while you didn't. Each one switched that spot off, and 46 deaths came with your clicks left alone there. It also made the second click of a double orb look like a crash. Now an orb you used is used for the forecast too.
+- **Orb clicks you've already landed are left alone.** When your press already used the orb but the forecast crashed somewhere later, the mod moved your click 3 to 12 ticks later. It did that at the same orbs on try after try: Shardscapes 68% on 5 of 11 tries, Fiberglass 56.6% on 5 of 5. Now, if a click of yours after it makes it, your orb click goes through as you made it. If it still needs moving, it moves at most 3 ticks past the first timing that works.
+- **Forecast checks stop where the forecast guessed an orb click for you.** A check could run through an orb click the forecast made by itself and call the difference "the forecast is wrong here".
+- **The full log shows each orb you use** (where it is and which kind), so double and triple orb parts can be read exactly next time.
+
 # v4.19.0
 
 From your Dec 23 Kyouki and Cosmic Cyclone logs:

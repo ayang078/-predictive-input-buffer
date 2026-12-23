@@ -74,6 +74,7 @@
         GameObject* ring = buf.goalRing;
         int goalTick = buf.goalTick, goalEnd = buf.goalEnd, goalLast = buf.goalLastTouch;
         int orbUsed = buf.orbUsedTick, firstOrb = buf.firstOrbTick, lastOrb = buf.lastOrbTick, laterOrb = buf.laterOrbTick;
+        int autoOrb = buf.autoOrbTick;  // v4.20
         bool laterTouched = buf.laterOrbTouched, touched = buf.touchedOrb, switched = buf.lastRunSwitched, died = buf.ghostDied;
         bool portal = buf.ghostHitPortal;
         int leftGround = buf.leftGroundTick, turn = buf.turnTick;
@@ -112,6 +113,7 @@
         buf.goalEnd = goalEnd;
         buf.goalLastTouch = goalLast;
         buf.orbUsedTick = orbUsed;
+        buf.autoOrbTick = autoOrb;
         buf.firstOrbTick = firstOrb;
         buf.lastOrbTick = lastOrb;
         buf.laterOrbTick = laterOrb;
@@ -246,6 +248,30 @@
         drift.maxAt = 0;
     }
 
+    // How far a recorded forecast is compared with what you really do, given the orbs in it. Your
+    // click used an orb: until the forecast reaches the next one. Otherwise until it touches its first
+    // orb (it clicks later orbs by itself; you may not, or not on that tick).
+    // v4.20: only a press uses an orb itself. A release's forecast that clicked an orb within 2 ticks
+    // was taken as "your click used the orb" and compared through the forecast's own orb click (Shardscapes:
+    // you let go just after a green orb, the forecast clicked an orb and flipped, you didn't: "forecast
+    // wrong", spot switched off). And no comparison goes past an orb click the forecast made for you.
+    int orbCheckLimit(int limit, int delay, bool down) {
+        bool ownOrb = down && buf.orbUsedTick >= 0 && buf.orbUsedTick <= delay + st(2) &&
+            (buf.autoOrbTick < 0 || buf.autoOrbTick > buf.orbUsedTick);
+        if (ownOrb) {
+            if (buf.laterOrbTick >= 0) {
+                limit = std::min(limit, buf.laterOrbTick);
+            }
+        }
+        else if (buf.firstOrbTick >= 0) {
+            limit = std::min(limit, buf.firstOrbTick);
+        }
+        if (buf.autoOrbTick >= 0) {
+            limit = std::min(limit, buf.autoOrbTick);
+        }
+        return limit;
+    }
+
     // v4.9 full log: see LogCheck (next to FullLog)
     void recordLogCheck(PlayLayer* layer, PlayerObject* p1, PlayerObject* p2, bool dual, int delay, bool down, int horizon, int releaseAfter,
         bool fromTrust) {
@@ -285,15 +311,7 @@
                 logPending.notes.clear();
                 return;
             }
-            int limit = static_cast<int>(logPending.path.size());
-            if (buf.orbUsedTick >= 0 && buf.orbUsedTick <= delay + st(2)) {
-                if (buf.laterOrbTick >= 0) {
-                    limit = std::min(limit, buf.laterOrbTick);
-                }
-            }
-            else if (buf.firstOrbTick >= 0) {
-                limit = std::min(limit, buf.firstOrbTick);
-            }
+            int limit = orbCheckLimit(static_cast<int>(logPending.path.size()), delay, down);  // v4.20
             if (p1->m_isRobot && down && releaseAfter > 0) {
                 limit = std::min(limit, delay + releaseAfter);  // your real hold can differ from the forecast's
             }
@@ -333,16 +351,7 @@
             buf.recordPath = nullptr;
             buf.orbClick = orbClick;
             buf.orbAfterFirst = orbAfter;
-            int limit = static_cast<int>(trust.path.size());
-            if (buf.orbUsedTick >= 0 && buf.orbUsedTick <= delay + st(2)) {
-                // your click used the orb: compared until the forecast reaches the next orb
-                if (buf.laterOrbTick >= 0) {
-                    limit = std::min(limit, buf.laterOrbTick);
-                }
-            }
-            else if (buf.firstOrbTick >= 0) {
-                limit = std::min(limit, buf.firstOrbTick);  // the forecast hits later orbs by itself; you may not
-            }
+            int limit = orbCheckLimit(static_cast<int>(trust.path.size()), delay, down);  // v4.20
             if (p1->m_isRobot && releaseAfter > 0) {
                 limit = std::min(limit, delay + releaseAfter);  // your real hold can differ from the forecast's
             }
@@ -516,6 +525,19 @@
         if (nowUsed && (now >= horizon || !(buf.orbTiming || buf.planNow))) {
             return 0;  // pressing now uses the orb and is safe: nothing to fix
         }
+        // v4.20: your click already uses the orb and only crashes later: when a click of yours after it
+        // makes that safe, the orb click is left alone (as v2.83 did when no timing was fully safe). On
+        // Shardscapes and Fiberglass, orb clicks you'd already landed were held back 3-12 ticks again and
+        // again at the same orbs (Shardscapes 68%: 5 of 11 tries, 70.7%: 4 of 12; Fiberglass 56.6%: 5 of 5).
+        if (nowUsed) {
+            int nowNext = nextClickAt(layer, p1, p2, dual, 0, true, horizon, releaseAfter, now);
+            if (nowNext >= 0) {
+                if (buf.explain) {
+                    say("orb: press now uses it -> {}t, fine if you click again by t{}: left alone", now, nowNext);
+                }
+                return 0;
+            }
+        }
         // every tick from just before the orb to the last tick inside it
         int from = nowUsed ? 1 : std::max(1, touch - 1);
         int to = std::min(maxDelay, std::max(leave, touch + st(6)));
@@ -571,6 +593,17 @@
             }
         }
         buf.trackClear = false;
+        if (safeStart >= 0 && nowUsed) {
+            // v4.20: you clicked inside the orb already: a move stays near the first timing that's safe
+            // (at most 3 ticks into the safe stretch), not its middle (+6 to +12 ticks on long orbs)
+            int capEnd = std::min(safeEnd, safeStart + 2 * st(3));
+            if (capEnd < safeEnd) {
+                safeEnd = capEnd;
+                if (static_cast<int>(clearAt.size()) > safeEnd - safeStart + 1) {
+                    clearAt.resize(safeEnd - safeStart + 1);
+                }
+            }
+        }
         if (safeStart >= 0) {
             // the middle of the safe stretch, checked from there outwards for robustness
             int mid = (safeStart + safeEnd) / 2;

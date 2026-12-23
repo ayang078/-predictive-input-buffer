@@ -144,8 +144,8 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
             // check already "spent" it, so the ghost could only click an orb on the very
             // first tick it touched it. Now an orb is only spent once the ghost used it.
             if (typeinfo_cast<RingObject*>(object)) {
-                if (buf.orbsUsed.contains(object)) {
-                    return false;
+                if (buf.orbsUsed.contains(object) || realUsedOrb(player, object)) {
+                    return false;  // v4.20: or you used it already
                 }
                 snapshotObject(object);
                 return true;
@@ -461,6 +461,12 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
             if (!buf.smart || !isGhost(player)) {
                 return;
             }
+            if (realUsedOrb(player, ring)) {
+                // v4.20: an orb you already used isn't "your next orb" and isn't clicked for you
+                snapshotObject(ring);  // whatever the game changes on it is put back after the forecast
+                GJBaseGameLayer::playerTouchedRing(player, ring);
+                return;
+            }
             snapshotObject(ring);
             buf.touchedOrb = true;
             if (buf.firstOrbTick < 0) {
@@ -530,6 +536,9 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
             else if (!held && !autoClick) {
                 player->pushButton(PlayerButton::Jump);
                 autoClick = true;
+                if (buf.autoOrbTick < 0) {
+                    buf.autoOrbTick = buf.simTick;  // v4.20
+                }
             }
         }
     }

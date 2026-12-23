@@ -302,6 +302,7 @@
         int goalTapEnd = -1;
         buf.laterOrbTouched = false;
         buf.orbUsedTick = -1;
+        buf.autoOrbTick = -1;     // v4.20
         buf.ghostDashStart = -1;  // v4.17
         bool dashingNow = false;
 
@@ -453,6 +454,9 @@
                 if (!buf.held1 && buf.ghost1->m_touchingRings->count() > 0) {
                     buf.ghost1->pushButton(PlayerButton::Jump);
                     buf.auto1 = true;
+                    if (buf.autoOrbTick < 0) {
+                        buf.autoOrbTick = tick;  // v4.20
+                    }
                 }
                 buf.autoAt1 = -2;
             }
@@ -460,6 +464,9 @@
                 if (!buf.held2 && buf.ghost2->m_touchingRings->count() > 0) {
                     buf.ghost2->pushButton(PlayerButton::Jump);
                     buf.auto2 = true;
+                    if (buf.autoOrbTick < 0) {
+                        buf.autoOrbTick = tick;  // v4.20
+                    }
                 }
                 buf.autoAt2 = -2;
             }
