@@ -1,4 +1,4 @@
-# Handoff brief: Click Before Frames (BASU), v4.18.0
+# Handoff brief: Click Before Frames (BASU), v4.19.0
 
 This is for another model (or person) picking up the mod. Read it first, then
 `PROJECT_OVERVIEW.md` (how the mod works), then `RECENT_CHANGES.md` (every change since
@@ -70,6 +70,8 @@ deaths):
     Held cube / ball presses aim for the middle of the working timings. Early presses before a
     spike the jump would hit are searched past it. A switched-off spot gets another try after
     3 deaths there.
+  - **v4.19.0:** a mode or gravity change a tick off (8-12 units) no longer switches a spot off.
+    Speed changes are logged.
   - See RECENT_CHANGES.md.
 
 ## 0. What changed in v4.15.0 (Dec 18), and a correction

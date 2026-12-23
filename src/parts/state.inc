@@ -675,7 +675,13 @@
                     auto const& g = logCheck.notes[logCheck.index];
                     differs = you[1] != g[1] || you[2] != g[2];
                 }
-                if (err > 12.f || differs) {
+                // v4.19: a mode / size / gravity change a tick or two off from the game's no longer
+                // switches the spot off on its own: in your Dec 23 Kyouki run, 20 of the 25 checks that
+                // switched spots off were 8-12 units off with the mode or gravity changed on a different
+                // tick, and 28 deaths came with those spots left alone. Over 12 units still counts, and a
+                // save you die right after still switches its spot off (v4.17).
+                (void)differs;
+                if (err > 12.f) {
                     logCheck.wrongAt = logCheck.index;
                     logCheck.wrongErr = err;
                 }

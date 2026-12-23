@@ -1,3 +1,10 @@
+# v4.19.0
+
+From your Dec 23 Kyouki and Cosmic Cyclone logs:
+
+- **Fewer spots switched off.** In your long Kyouki run, 20 of the 25 checks that switched a spot off were only 8-12 units off. In each, the forecast changed your mode or gravity a tick or two before or after the game did. That counted as "the forecast is wrong here", the spot was left alone, and 28 deaths came with nothing held back. Now only a check more than 12 units off switches a spot off. A held click you die right after still does.
+- **Speedhack shows in the log.** The mod counts everything in game ticks, not real time, so a speedhack doesn't change what it decides. The log only wrote the speed you started at, though, and every log today says 1.00x. Now a change of speed gets its own line, and attempt lines show the speed when it isn't 1x.
+
 # v4.18.0
 
 From your Shadow KOCMOC, KOCMOC, Fiberglass and Kyouki logs (Dec 21):

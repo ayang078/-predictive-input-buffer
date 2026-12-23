@@ -376,6 +376,17 @@
         if (buf.sinceInput <= 998) {
             ++buf.sinceInput;
         }
+        // v4.19: speedhack changes go in the log; the header only has the speed you started at
+        {
+            static float lastSpeed = -1.f;
+            float speed = CCDirector::get()->getScheduler()->getTimeScale();
+            if (std::abs(speed - lastSpeed) > 0.004f) {
+                if (lastSpeed >= 0.f) {
+                    say("game speed now {:.2f}x", speed);
+                }
+                lastSpeed = speed;
+            }
+        }
         // v2.85: nothing is sent to the game while you're dead (a press then carried over into
         // the next attempt)
         if (player->m_isDead) {

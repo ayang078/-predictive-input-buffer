@@ -538,8 +538,10 @@
         fullLog.lastKind = 0;
         logCheck = {};
         fullLog.checkNo = 0;
-        fullWrite(fmt::format("[{:>6}] --- attempt {}{} from {:.2f}% | {}", logClock, fullLog.attempts,
-            layer->m_isPracticeMode ? " (practice)" : "", layer->getCurrentPercent(), stageText()));
+        float speed = CCDirector::get()->getScheduler()->getTimeScale();  // v4.19
+        fullWrite(fmt::format("[{:>6}] --- attempt {}{} from {:.2f}%{} | {}", logClock, fullLog.attempts,
+            layer->m_isPracticeMode ? " (practice)" : "", layer->getCurrentPercent(),
+            std::abs(speed - 1.f) > 0.004f ? fmt::format(" at {:.2f}x speed", speed) : std::string(), stageText()));
     }
 
     std::string stageText() {

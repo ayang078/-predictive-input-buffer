@@ -1,4 +1,4 @@
-# Recent changes (v4.9.1 → v4.18.0) and a brief for diagnosing them
+# Recent changes (v4.9.1 → v4.19.0) and a brief for diagnosing them
 
 Read `PROJECT_OVERVIEW.md` first for how the mod works. This file covers what changed since
 v4.9.1, what each change was based on, and what to suspect. v4.13 answers the player's "v4.12 sucks"
@@ -114,6 +114,46 @@ TOO LATE 53 (43 wave), UNASSISTED 34 (16 ship), OUT OF TIME 10.
    the budget queues the click for 1 tick and `resumeClick` continues from the cut delay. The
    resumed search now gets its own 4 ms `simDeadline` (it had none).
 7. Full log: spam-judged wave inputs set `lastBase` (they showed "not judged" → UNASSISTED).
+
+## v4.19.0 (Dec 23: Kyouki x2, Cosmic Cyclone, v4.18)
+
+Kyouki 11-55 (281 attempts, 1 completion) death causes:
+
+| Cause | Deaths |
+|---|---|
+| NEXT INPUT LATE | 75 |
+| TOO LATE | 69 |
+| FORECAST WRONG | 42 |
+| NO TIMING WORKED | 29 |
+| LEFT ALONE | 28 |
+| NO INPUT | 21 |
+| OUT OF TIME | 15 |
+| YOUR HOLD | 1 |
+
+**v4.18 in use**
+- 17 aims across the three logs. None was followed by a death from that press (the deaths
+  that came after were 53-110t later).
+- 7 holds excused ("spot kept").
+- 2 left-alone retries.
+
+**Distrust**
+- 64 events. 43 were from checks.
+- Of the 25 checks that could be matched to an input, 20 were 8-12 units off with mode / size /
+  gravity differing: wave 8, robot release 6 (gravity, at t2-4), ship 4, cube 1, ball 1.
+
+**FORECAST WRONG with "matched within 0.0 units"** (about 15)
+- A hazard the ghost didn't hit while its path matched exactly. Examples:
+  - 91.66% obj 678, 4 deaths.
+  - 35.8% obj 218.
+  - 69.08% obj 177.
+- Likely moving or rotating hazards. `predict-moving-objects` is off by profile.
+
+**Change:** `logCheckStep` sets `wrongAt` only for err > 12. The `differs` (mode / size / gravity)
+case alone no longer counts. The `offAt` (8 units) reporting is unchanged.
+
+**Logging:**
+- `deliverPending` notes a scheduler timeScale change ("game speed now").
+- Attempt lines add "at N.NNx speed" when not 1x.
 
 ## v4.18.0 (Dec 21 full logs: Shadow KOCMOC, KOCMOC, Fiberglass; Kyouki console)
 
