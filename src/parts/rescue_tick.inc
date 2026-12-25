@@ -564,7 +564,7 @@
         late.made(tickCount, !turn);
         lateWatch.active = true;
         lateWatch.slice = slice;
-        lateWatch.tick = tickCount;
+        lateWatch.tick = logClock;
         lateWatch.inputs = realInputs;
         say("LATE RESCUE: made a {} for you at {:.2f}% (x {:.0f}, {}): the last moment, doing nothing crashes in {}t{}", down ? "press" : "release",
             layer->getCurrentPercent(), p1->getPositionX(), modeName(p1), crashIn, turn ? std::string() : fmt::format(" (hold {}t)", world.hold));
@@ -577,7 +577,7 @@
 
     // a death right after one: twice at a spot and it's left out there for the session
     void lateRescueDeath() {
-        if (lateWatch.active && tickCount - lateWatch.tick <= st(24) && realInputs - lateWatch.inputs <= (late.tap ? 2 : 1)) {
+        if (lateWatch.active && logClock - lateWatch.tick <= st(24) && realInputs - lateWatch.inputs <= (late.tap ? 2 : 1)) {
             if (++lateBad[lateWatch.slice] == 2) {
                 say("LATE RESCUE: twice now you died within {}t of one here: no more at this spot this session", st(24));
             }

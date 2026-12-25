@@ -517,9 +517,9 @@
             ++fullLog.waveRescueDeaths;
             last += fmt::format(" | {}t after a WAVE RESCUE", logClock - buf.waveRescueClock);
         }
-        if (lateWatch.active && tickCount - lateWatch.tick <= st(60)) {  // v4.22
+        if (lateWatch.active && logClock - lateWatch.tick <= st(60)) {  // v4.22
             ++fullLog.lateDeaths;
-            last += fmt::format(" | {}t after a LATE RESCUE", tickCount - lateWatch.tick);
+            last += fmt::format(" | {}t after a LATE RESCUE", logClock - lateWatch.tick);
         }
         fullCheckFinish(true);
         std::string key = cause.substr(0, cause.find_first_of(":("));
