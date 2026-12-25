@@ -115,10 +115,32 @@
         }
     }
 
+    // v4.21: moves a player standing on the ground `dx` along, for a press partway through a tick:
+    // the first part of the tick is spent on the ground, the rest of it (a shorter step) jumping.
+    // Used the same way by the ghost and by you, so the forecast and the real press match.
+    void slideAlong(PlayerObject* player, float dx) {
+        float mx = player->m_position.x;
+        CCPoint pos = player->getPosition();
+        pos.x += dx;
+        player->setPosition(pos);
+        player->m_position.x = mx + dx;
+    }
+
     void copyState(PlayerObject* ghost, PlayerObject* real) {
         ghost->setVisible(false);
         ghost->resetTouchedRings(true);
         ghost->copyAttributes(real);
+        // v4.21: the orbs you're inside right now. The game uses an orb the moment you press if you're
+        // already touching it. The ghost started with none, so it only used the orb after its first step
+        // (and on the ground it jumped first): in the Dec 24 logs none of the 14 orb clicks with a
+        // measured forecast matched exactly (0.2-4 units off), against 337 of 360 other clicks.
+        if (real->m_touchingRings && ghost->m_touchingRings && ghost != real) {
+            for (auto* ring : CCArrayExt<GameObject*>(real->m_touchingRings)) {
+                if (ring) {
+                    ghost->m_touchingRings->addObject(ring);
+                }
+            }
+        }
         ghost->setScale(real->getScale());
         ghost->setContentSize(real->getContentSize());
         ghost->m_width = real->m_width;

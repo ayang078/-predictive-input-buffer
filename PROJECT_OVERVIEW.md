@@ -1,7 +1,7 @@
 # Click Before Frames (BASU input buffer): project overview
 
 This document explains the whole project for someone (a person or another AI) who has the
-source and needs to work on it. It describes v4.20.0. Read it before changing anything.
+source and needs to work on it. It describes v4.21.0. Read it before changing anything.
 
 ## 1. What the mod is
 
@@ -30,7 +30,7 @@ frame). `st(n)` converts a 240-TPS tick count to the current physics rate.
 - v3.7.8: the last version before the branch used today.
 - **v4.0.3 "Legacy"**: a ChatGPT rewrite on top of v3.7.8. Compact menu, fixed profile for most
   old settings. This is the base the current work builds on.
-- **v4.2.0 to v4.20.0**: Claude's work on branch `v4` (see section 11 for each version).
+- **v4.2.0 to v4.21.0**: Claude's work on branch `v4` (see section 11 for each version).
 
 ## 3. Repository layout
 
@@ -295,6 +295,7 @@ menu key 7, then **Tools**, then **Logs folder**.
 - **4.10.0**: wave next-turn windows, strict Wave wall rescue (off by default), truer death causes in the full log, code split into parts.
 - **4.11.0**: a landing only counts as safe if the next 6 ticks are survived (or a jump right at landing makes it); saves made without time for a trust check are still watched by their forecast's safe end.
 - **4.12.0**: Rescue works with the alternate jump key; wave saves leave the next turn more time (the v4.10 scoring now actually runs); spam saves need slack; Ship assistance (setting, on); runs through mode portals can count; searches that run out of time go on next tick.
+- **4.21.0**: (1) held cube / ball ground presses can land partway through a tick. `searchDelay` notes the first neighbouring whole-tick timings that crash 8+ ticks apart (`subK`, `subLo`, `subHi`); if no whole tick works the press waits, and `refineSubTick` (rescue_tick.inc) bisects between them on the next tick with its own 3 ms, then takes the middle of the timings that work. `buf.pressFrac` drives the ghost; for the real press `deliverPending` slides you along the ground (`slideAlong`) and the update hook steps only the rest of the tick (`subCut`, `subShift`). Single player only (no dual). (2) `copyState` copies `m_touchingRings`: the game uses an orb at the moment you press inside it, the ghost only did after its first step. (3) A cube / ball ground press that crashes 20+ ticks out and runs out of search time goes on searching for up to 2 more ticks (`groundResume`).
 - **4.20.0**: (1) the ghost can't use an orb the real player (P1 / P2, matched to ghost 1 / 2) already used this attempt (`buf.realOrbs`, filled by the real `ringJump` / `startDashing` hooks when the orb changed motion, gravity, dash or position; multi-activate orbs excepted; cleared on reset, level load and quit; route forecasts from a saved state (`simFrom`) keep the old rule). Checked in `canBeActivatedByPlayer`, the ghost's `ringJump` and `playerTouchedRing` (no orb bookkeeping or auto click for such an orb). (2) `orbCheckLimit` (search.inc): only a press's own orb use (`down`, and not after an auto click, `buf.autoOrbTick`) extends a forecast check to the next orb, and no check goes past the forecast's first auto orb click. (3) `alignOrb`: when your press already uses the orb and only crashes later, it's left alone if `nextClickAt` finds a later click that makes it; a move of a press already in the orb stays within 3 ticks of the first safe timing. (4) Full log: "orb used at x, y (obj id)" for each real orb use.
 - **4.19.0**: a forecast check only marks a spot wrong (`wrongAt`) when it's more than 12 units off. A mode / size / gravity change on a different tick at 8-12 units no longer does. Speed changes are logged ("game speed now", and "at 0.80x speed" on attempt lines).
 - **4.18.0**: (1) forecast checks (`logCheckStep`, `trustStep`) don't count a gap that opens while the game is still holding after the forecast's tap (`releaseAt` / `tapEnd`): a held cube re-jumps on landing, a held UFO press enters a wave portal going up. Death cause YOUR HOLD. (2) Held cube / ball presses are aimed on the next tick (`aimHeldPress` in rescue_tick.inc): delays +0..+8 from the current one are tried and the press moves to the middle of the working run, at most +4t, release moved with it. (3) `searchDelay`: when delays keep crashing at the same tick, a no-press forecast (`noPressLivesPast`) decides whether it's the press's own crash; if so the search goes on past it. (4) A distrusted spot gets another try after 3 deaths with clicks left alone there (`leftAloneDeath`).

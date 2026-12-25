@@ -886,6 +886,13 @@
     bool crashFixed = false;  // the last search stopped for that reason
     bool pressCausedCrash = false;  // v4.18: the last search found that not pressing lives past the crash
 
+    // v4.21: the first pair of neighbouring timings (this tick, the next) in the last cube / ball search
+    // that crash in clearly different ways: a timing between them may make it. -1 = none.
+    int subK = -1;
+    int subLo = 0;
+    int subHi = 0;
+    int subCarry = -1;  // how long the last timing tried lived (a search going on next tick starts from it)
+
     // v4.18: does NOT pressing at all live past the tick a press now crashes at? Then that crash is
     // the press's own (you jump into it), and a press held until after it can still work, so the
     // search goes on past it instead of calling the click too late. Shadow KOCMOC 1.2%: pressed 17t
@@ -1111,6 +1118,11 @@
         budgetCutK = 0;
         pressCausedCrash = false;
         bool probed = false;
+        subK = -1;  // v4.21
+        int prevRet = searchFrom <= 1 ? base : resumeNow ? subCarry : -1;
+        int prevK = searchFrom - 1;
+        subCarry = -1;
+        int subMin = buf.firstStep < 1.f ? 1 : 0;  // the tick you clicked in is already running
         for (int k = searchFrom; k <= maxDelay; ++k) {
             SimEnd end;
             // Wave needs the full run to compare gains; elsewhere reaching `target` is enough.
@@ -1118,6 +1130,19 @@
             if (ret > dbgBestRet) {
                 dbgBestRet = ret;
                 dbgBestK = k;
+            }
+            if (down && !anyWave && !buf.simAborted) {
+                // v4.21: +5t lands on the second spike, +6t runs into the first: between the two is a
+                // press that clears both (Defeated Circles' first jump: less than half of one tick)
+                if (subK < 0 && prevRet >= 0 && prevK == k - 1 && prevK >= subMin && prevRet < target && ret < target &&
+                    std::abs(prevRet - ret) >= st(8)) {
+                    subK = prevK;
+                    subLo = prevRet;
+                    subHi = ret;
+                }
+                prevRet = ret;
+                prevK = k;
+                subCarry = ret;
             }
             if (end == SimEnd::StopSearch) {
                 break;

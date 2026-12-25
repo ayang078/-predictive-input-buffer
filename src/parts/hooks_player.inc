@@ -89,10 +89,22 @@ class $modify(BufPlayerObject, PlayerObject) {
         if (isP1) {
             // v2.37: getPosition() is updated every physics step; PlayerObject::m_position lags
             // behind, which kept CBF sync, the drift check, path view and memory slices off.
-            buf.tickStartX = getPosition().x;
+            buf.tickStartX = getPosition().x - buf.subShift;
             buf.inRealUpdate = true;
         }
-        PlayerObject::update(dt);
+        // v4.21: a held press landed partway through this tick (deliverPending moved you along the
+        // ground for the first part): only the rest of the tick is left to step
+        float subCut = isP1 ? buf.subCut : 0.f;
+        float subShift = isP1 ? buf.subShift : 0.f;
+        float lastX = m_lastPosition.x;
+        PlayerObject::update(subCut > 0.f ? dt * (1.f - subCut) : dt);
+        if (isP1 && subCut > 0.f) {
+            if (m_lastPosition.x != lastX) {
+                m_lastPosition.x -= subShift;  // where this tick really started (move triggers read it)
+            }
+            buf.subCut = 0.f;
+            buf.subShift = 0.f;
+        }
         if (isP1) {
             benchStep(this);
             buf.inRealUpdate = false;

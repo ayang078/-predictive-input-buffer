@@ -111,6 +111,12 @@
         int aimFrom = 0;     // ticksLeft when queued
         int aimMax = 0;      // the buffer's limit, in ticks from then
         float aimX = 0.f;
+        // v4.21 between ticks (see refineSubTick): every whole-tick timing crashes, but the crash changes
+        // between this tick and the next one, so a timing between them may make it
+        int subHorizon = 0;  // 0: no check
+        int subLo = 0;       // how long pressing at this tick lives
+        int subHi = 0;       // how long pressing a tick later lives
+        float frac = 0.f;    // the press lands this far into its tick
     };
 
     struct ObjSnapshot {
@@ -316,6 +322,9 @@
         int simRuns = 0;             // v2.21: predictions run for the current click
         long simTicks = 0;           // v2.21: ghost ticks stepped for the current click
         bool cbfSync = true;         // v2.18: line the ghost up with Click Between Frames' mid-tick clicks
+        float pressFrac = 0.f;       // v4.21: the forecast's held press lands this far into its tick (0 = at its start)
+        float subShift = 0.f;        // v4.21: how far you were moved along before a mid-tick held press, this tick
+        float subCut = 0.f;          // v4.21: the part of this tick already used up by it
         float firstStep = 1.f;       // v2.18: fraction of a tick the ghost's first step lasts
         bool inRealUpdate = false;   // v2.18: inside P1's physics step (a CBF click lands here)
         float tickStartX = 0.f;      // v2.18: P1's x at the start of the current tick

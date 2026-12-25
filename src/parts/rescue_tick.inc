@@ -372,6 +372,103 @@
             b - a + 1, b + 1);
     }
 
+    // v4.21: a press between two ticks. The buffer's held presses always landed at the start of a tick
+    // (240 a second), but with Click Between Frames your own land anywhere in one, and some jumps only
+    // work in between: Defeated Circles' first jump (mini cube, 0.5x) needs the press inside less
+    // than half of one tick. In the Dec 24 / 25 logs you pressed there 45 times, 25 of them early
+    // enough to be held, and none was: every whole tick lands on the second spike or runs into the first.
+    // The search found two neighbouring ticks that crash in different ways. This halves the space between
+    // them until a press makes it, then takes the middle of the timings around it that do.
+    void refineSubTick(PlayLayer* layer) {
+        auto& q = buf.queue.front();
+        int horizon = q.subHorizon;
+        q.subHorizon = 0;  // once
+        auto* p1 = layer->m_player1;
+        if (!q.down || q.resume || !p1 || p1->m_isDead || buf.killed) {
+            return;
+        }
+        int r0 = std::max(q.ticksLeft, 0);
+        auto deadline = buf.simDeadline;
+        bool deadlineOn = buf.simDeadlineOn;
+        buf.simDeadline = std::chrono::steady_clock::now() + std::chrono::microseconds(3000);
+        buf.simDeadlineOn = true;
+        buf.simAborted = false;
+        int safeAt = 0;
+        int tried = 0;
+        auto run = [&](float f) {
+            buf.pressFrac = f;
+            SimEnd e;
+            int r = simulateOrbs(layer, p1, layer->m_player2, false, r0, true, horizon, q.aimRelease, horizon, &e);
+            buf.pressFrac = 0.f;
+            ++tried;
+            return buf.simAborted ? -1 : r;
+        };
+        float a = 0.f;
+        float b = 1.f;
+        float hit = -1.f;
+        for (int i = 0; i < 6; ++i) {
+            float m = (a + b) * 0.5f;
+            int r = run(m);
+            if (r < 0) {
+                break;  // out of time
+            }
+            if (r >= horizon) {
+                hit = m;
+                safeAt = buf.runSafeAt;
+                break;
+            }
+            (std::abs(r - q.subLo) <= std::abs(r - q.subHi) ? a : b) = m;
+        }
+        float lo = hit;
+        float hi = hit;
+        for (int i = 0; i < 3 && hit > 0.f; ++i) {
+            float m = (a + lo) * 0.5f;
+            int r = run(m);
+            if (r < 0) {
+                break;
+            }
+            (r >= horizon ? lo : a) = m;
+            m = (b + hi) * 0.5f;
+            r = run(m);
+            if (r < 0) {
+                break;
+            }
+            (r >= horizon ? hi : b) = m;
+        }
+        buf.simDeadline = deadline;
+        buf.simDeadlineOn = deadlineOn;
+        buf.simAborted = false;
+        sweepGhostLayer();
+        // this click's checks were recorded for the whole tick
+        trust.active = false;
+        saveWatch.active = false;
+        if (std::abs(logCheck.clickX - q.aimX) < 0.5f) {
+            logCheck.active = false;
+        }
+        auto& mark = saveMarks[(saveMarkNext + saveMarks.size() - 1) % saveMarks.size()];
+        bool mine = mark.active && std::abs(mark.x - q.aimX) < 0.5f;
+        if (hit < 0.f) {
+            if (mine) {
+                mark.active = false;
+            }
+            // nothing there: your press goes in now, and your release keeps its distance to it
+            for (auto& e : buf.queue) {
+                e.ticksLeft = std::max(0, e.ticksLeft - r0);
+            }
+            buf.shift = std::max(0, buf.shift - r0);
+            say("between the ticks: none of {} timings made it, your press goes in now", tried);
+            return;
+        }
+        q.frac = std::clamp((lo + hi) * 0.5f, 0.01f, 0.98f);
+        if (mine) {
+            mark.safeWhy = 1;
+            mark.safeAt = safeAt + 1;
+        }
+        noteSave(layer, std::max(1, r0));
+        say("SAVED press between two ticks: +{:.2f}t from here (timings +{:.2f}..+{:.2f} make it, {} tried)", r0 + q.frac, r0 + lo, r0 + hi,
+            tried);
+    }
+
     void deliverPending(PlayLayer* layer, PlayerObject* player) {
         if (buf.sinceInput <= 998) {
             ++buf.sinceInput;
@@ -466,6 +563,10 @@
             return;
         }
 
+        // v4.21: once, at the first tick start after the click
+        if (buf.queue.front().subHorizon > 0) {
+            refineSubTick(layer);
+        }
         // v4.18: once, a tick after the click
         if (buf.queue.front().aimHorizon > 0 && buf.queue.front().ticksLeft < buf.queue.front().aimFrom) {
             aimHeldPress(layer);
@@ -481,9 +582,16 @@
                 continue;
             }
             bool down = buf.queue.front().down;
+            float frac = buf.queue.front().frac;
             buf.queue.pop_front();
             buf.releaseShift = down ? buf.shift : 0;
             if (down != buf.appliedInput) {
+                if (frac > 0.f && down && !dual && player == layer->m_player1 && player->m_isOnGround && buf.subCut <= 0.f) {
+                    // v4.21: the first part of this tick on the ground, then the press (see the update hook)
+                    buf.subShift = buf.tickDx * frac;
+                    buf.subCut = frac;
+                    slideAlong(player, buf.subShift);
+                }
                 sendButton(layer, down);
             }
         }

@@ -424,6 +424,7 @@
                 m.fireStep = std::max(0, at) + m.delay;
             }
         }
+        float lastDx = buf.tickDx;  // v4.21: how far the last whole tick moved
         float prevY = buf.ghost1->getPositionY();
         bool everGround = buf.ghost1->m_isOnGround;
         for (; tick < total; ++tick) {
@@ -470,7 +471,12 @@
                 }
                 buf.autoAt2 = -2;
             }
+            float subCut = 0.f;
             if (tick == delay && !buf.skipPress) {
+                if (buf.pressFrac > 0.f && down && !second && buf.ghost1->m_isOnGround && (tick > 0 || buf.firstStep >= 1.f)) {
+                    slideAlong(buf.ghost1, lastDx * buf.pressFrac);  // v4.21
+                    subCut = buf.pressFrac;
+                }
                 pressGhost(buf.ghost1, down);
                 if (second) {
                     pressGhost(buf.ghost2, down);
@@ -535,6 +541,8 @@
             // step is only the rest of that tick; after it, ghost and game are on the same
             // tick boundaries again.
             float stepDt = tick == 0 ? dt * buf.firstStep : dt;
+            stepDt *= 1.f - subCut;  // v4.21
+            float stepX = buf.ghost1->getPositionX();
             dashingNow = buf.ghost1->m_isDashing || (second && buf.ghost2->m_isDashing);  // v4.17
             if (dashingNow && buf.ghostDashStart < 0) {
                 buf.ghostDashStart = tick;
@@ -543,6 +551,9 @@
             advanceGhost(buf.ghost1, stepDt);
             if (second) {
                 advanceGhost(buf.ghost2, stepDt);
+            }
+            if (subCut <= 0.f && (tick > 0 || buf.firstStep >= 1.f)) {
+                lastDx = buf.ghost1->getPositionX() - stepX;
             }
             releaseAutoClicks();
             if (buf.ghostDied) {

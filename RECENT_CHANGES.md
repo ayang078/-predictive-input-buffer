@@ -1,4 +1,4 @@
-# Recent changes (v4.9.1 → v4.20.0) and a brief for diagnosing them
+# Recent changes (v4.9.1 → v4.21.0) and a brief for diagnosing them
 
 Read `PROJECT_OVERVIEW.md` first for how the mod works. This file covers what changed since
 v4.9.1, what each change was based on, and what to suspect. v4.13 answers the player's "v4.12 sucks"
@@ -114,6 +114,38 @@ TOO LATE 53 (43 wave), UNASSISTED 34 (16 ship), OUT OF TIME 10.
    the budget queues the click for 1 tick and `resumeClick` continues from the cut delay. The
    resumed search now gets its own 4 ms `simDeadline` (it had none).
 7. Full log: spam-judged wave inputs set `lastBase` (they showed "not judged" → UNASSISTED).
+
+## v4.21.0 (Dec 24 / 25: 19 logs on v4.20, 11 levels)
+
+### Findings
+
+**Defeated Circles, first jump (mini cube, 0.5x, double spike at x 165 / 197): 45 presses, 0 held.**
+- 25 crashed at t65-66 (landed on the second spike), 19 ran into the first, 1 cleared.
+- Same tick, different part of it: @0.14 / @0.15 landed on the second spike, @0.63 and later hit the
+  first, one press in between cleared. The window is under half of one 240 Hz tick.
+- Held presses were always delivered at a tick start, so no delay could work ("NO TIMING WORKED").
+- 3 of the 25 were already in the last tick before the window: those still can't be moved.
+
+**Orb clicks: the forecast was never exact.**
+- Clicks that used an orb on the press: 0 of 14 measured forecasts matched exactly (0.2-4.0 units off).
+  Every other press: 337 of 360 matched to 0.0.
+- "orb used" is logged at the press position (890 of 1014): the game uses a touched orb inside
+  `pushButton`. `copyState` cleared the ghost's `m_touchingRings`, so the ghost used it one step late.
+  On the ground it jumped first (Fiberglass 59.2%, robot into a dash orb).
+
+**v4.20 checked:** releases where only the forecast flipped gravity went from 40 of 57 check failures to 0
+in these logs.
+
+**OUT OF TIME:** 230 of about 2,030 deaths, 56 of them cube / ball ground presses.
+
+### Changes
+1. Between-tick presses: `subK` in `searchDelay`, `refineSubTick`, `pressFrac`, `slideAlong`, `subCut`.
+2. `copyState` copies `m_touchingRings`.
+3. `groundResume`: up to 2 more ticks of searching for ground presses with base >= 20t.
+
+### Not fixed
+- Crushed deaths the ghost doesn't see right after a practice respawn (Cosmic Cyclone 79.4%).
+- Clicks already too late (TOO LATE / NEXT INPUT LATE: about 1,120 deaths).
 
 ## v4.20.0 (Dec 23: Shardscapes x2, Fiberglass, v4.18)
 

@@ -1133,19 +1133,40 @@
                                   : searchDelay(layer, p1, p2, dual, down, anyWave, horizon, maxDelay, releaseAfter, base, &landed,
                                         groundPress);
         }
+        // v4.21: no whole tick works, but between two of them the crash changes: the press waits there and
+        // the next tick looks for the timing between them (refineSubTick), with time of its own
+        if (saved <= 0 && groundPress && subK >= early && !dual && !twoPlayer && buf.planAhead && !buf.train && buf.queue.empty()) {
+            say("no whole tick makes it: +{}t lives {}t, +{}t lives {}t, looking between them", subK, subLo, subK + 1, subHi);
+            decided(layer, p1, p2, dual, subK, down, horizon, releaseAfter);
+            buf.coreDone = true;
+            buf.shift = subK;
+            queueInput(subK - early, down);
+            auto& q = buf.queue.back();
+            q.subHorizon = horizon;
+            q.subLo = subLo;
+            q.subHi = subHi;
+            q.aimRelease = releaseAfter;
+            q.aimX = p1->getPositionX();
+            return true;
+        }
         // v2.85 no-hitch: the search ran out of time before trying every delay. Your click waits
         // one tick and the search goes on from there with fresh time (the delays it already
         // tried all crashed, so waiting a tick loses nothing), instead of giving up.
         int resumes = resuming ? resumeEntry.resumes : 0;
         // v4.13: only while later timings can still matter: a timing at or past the crash can't
         // (the ghost dies before the input fires), and a crash this close leaves nothing to search
-        if (saved <= 0 && buf.noHitch && budgetCutK > 0 && budgetCutK < maxDelay && resumes < MAX_RESUMES &&
+        // v4.21: back on for cube / ball presses that crash 20+ ticks out (56 OUT OF TIME deaths on
+        // Dec 24): as you did it crashes anyway, so a tick or two more to search costs nothing
+        bool groundResume = groundPress && !baseCut && base >= st(20);
+        if (saved <= 0 && (buf.noHitch || groundResume) && budgetCutK > 0 && budgetCutK < maxDelay &&
+            resumes < (groundResume ? 2 : MAX_RESUMES) &&
             (budgetCutK + st(2) < base || (groundPress && pressCausedCrash)) && base >= st(6) && !(anyWave && buf.waveV46)) {
             QueuedInput next { std::max(0, 1 - early), down, true, budgetCutK, (resuming ? resumeEntry.elapsed : 0) + 1, resumes + 1 };
             if (buf.explain) {
                 say("search goes on next tick (tried up to +{}t of {}t)", budgetCutK + (resuming ? resumeEntry.elapsed : 0),
                     maxDelay + (resuming ? resumeEntry.elapsed : 0));
             }
+            buf.coreDone = buf.coreDone || groundResume;  // v4.21
             buf.shift = 1;
             buf.queue.push_back(next);
             return true;

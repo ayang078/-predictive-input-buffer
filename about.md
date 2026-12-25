@@ -1,3 +1,11 @@
+# v4.21.0
+
+From your Dec 24 and 25 logs (Defeated Circles, Kyouki, Acheron, Zodiac, Fiberglass and more):
+
+- **The first Defeated Circles jump can be saved now.** It only works if you press inside less than half of one game tick (about 2 ms). The mod could only release a held click at the start of a tick, so for that jump every timing it could pick crashed, and it never held any of your 45 clicks there. Held cube and ball jumps can now land between ticks, and the mod aims for the middle of the timings that work.
+- **Orb clicks are forecast exactly when you click.** The game uses an orb the moment you press inside it. The forecast used it a step later, so it was up to 4 units off after every orb click. It now starts out touching the same orbs you are.
+- **More search time for ground jumps.** When a cube or ball jump ran out of time to search, your click just went through. If the crash is 20 or more ticks away, it now keeps searching for up to 2 more ticks.
+
 # v4.20.0
 
 From your Dec 23 Shardscapes and Fiberglass logs (orb clicks that feel bad):

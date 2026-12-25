@@ -1,4 +1,4 @@
-# Handoff brief: Click Before Frames (BASU), v4.20.0
+# Handoff brief: Click Before Frames (BASU), v4.21.0
 
 This is for another model (or person) picking up the mod. Read it first, then
 `PROJECT_OVERVIEW.md` (how the mod works), then `RECENT_CHANGES.md` (every change since
@@ -76,6 +76,10 @@ deaths):
     you were still inside it). Forecast checks stop at the forecast's own orb clicks. An orb click
     you already landed is left alone when your next click handles what follows, and any move stays
     small.
+  - **v4.21.0:** held cube / ball presses can land between two ticks (Defeated Circles' first jump
+    only works there). The forecast starts out touching the orbs you're touching, so an orb click is
+    used at the moment you press, as in the game. Ground presses that run out of search time go on
+    for up to 2 ticks.
   - See RECENT_CHANGES.md.
 
 ## 0. What changed in v4.15.0 (Dec 18), and a correction
