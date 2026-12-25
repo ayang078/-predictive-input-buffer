@@ -1037,7 +1037,7 @@
         // wait, and if it's longer than pressing now lives, you're early and a later press can be the right one
         // however soon this one crashes. In two Kyouki sessions 63 fatal presses were early (another attempt's
         // press a little later was fine): 34 ran out of time and weren't looked at any further because the
-        // crash was less than 20 ticks off, 11 were called too late or the same crash at any timing.
+        // crash was less than 20 ticks off, 12 were called too late or the same crash at any timing.
         bool freePress = down && !anyWave && !shipInput;
         if (freePress && !baseCut && !buf.simAborted) {
             pressSearch = true;

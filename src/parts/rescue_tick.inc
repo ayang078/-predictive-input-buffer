@@ -569,7 +569,7 @@
             steps[i] = lateSteps[at(i)];
         }
         // v4.25: a click that used an orb was never looked at ("it did something else"): in two Kyouki sessions
-        // 42 presses in an orb, most of them 1-8 ticks too late in it, died without a try. The orb belongs to
+        // 35 late presses in an orb died without a try. The orb belongs to
         // the click: it's played again with it, and only an earlier moment that uses the same orb counts.
         std::vector<RingObject*> own;
         {

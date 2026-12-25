@@ -118,9 +118,9 @@ TOO LATE 53 (43 wave), UNASSISTED 34 (16 ship), OUT OF TIME 10.
 ## v4.25.0 (Dec 25: 2 Kyouki logs on v4.24, 585 deaths)
 
 ### Findings (presses outside wave / ship that crashed, against the nearest press of another attempt that worked)
-- 42 late presses in an orb, 36 without a `LATE CLICK` line: `lateFix` left when `realOrbs` had grown since the click.
+- 81 late presses; 39 of them in an orb, 35 of those without a `LATE CLICK` line: `lateFix` left when `realOrbs` had grown since the click.
 - The other silent late ones: dual (not supported), or made right at the respawn.
-- 63 early presses. 34 out of time (the search only went on for crashes 20+ ticks off), 11 "too late" / "same crash",
+- 63 early presses. 34 out of time (the search only went on for crashes 20+ ticks off), 12 "too late" / "same crash",
   8 at spots left alone, 7 without a search line.
 - 21 of 83 failed forecast checks began with the ghost taking a gravity portal or pad at t0-1 that the player had just been
   through. `canBeActivatedByPlayer` said yes to everything for the ghost.
