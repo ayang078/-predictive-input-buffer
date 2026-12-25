@@ -395,6 +395,13 @@
         prepareMovers();
         collectScripted(layer, off + total);
         linkScriptedMovers();
+        if (buf.frozen) {
+            // v4.23: replays the ticks just gone by: everything stays where it is now
+            movers.clear();
+            scriptedMoves.clear();
+            scriptedObjects.clear();
+            moversBuilt = -1;
+        }
         buf.tSetup += std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - setupStart).count();
         buf.movingMax = std::max(buf.movingMax, static_cast<long>(movers.size() + scriptedObjects.size()));
         if (off > 0 && buf.crossPos) {

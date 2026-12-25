@@ -192,6 +192,10 @@ class $modify(BufPlayLayer, PlayLayer) {
         // before it marked the button released each tick, the next tick pressed it again to
         // match you, and a held button turned into 100-200 clicks a second.
         bool wasDead = player && player->m_isDead;
+        if (player && !buf.simulating && lateHoldDeath(this, player, object)) {
+            return;  // v4.23 Late clicks: your click may be just coming
+        }
+        lateLag = player && lateGrace.active && !player->m_isDead ? std::max(0, tickCount - lateGrace.tick) : 0;
         PlayLayer::destroyPlayer(player, object);
         if (!player || wasDead || !player->m_isDead) {
             return;
@@ -224,8 +228,8 @@ class $modify(BufPlayLayer, PlayLayer) {
         }
         // v4.17: forgotten only after trustDeath judged them. They were cleared a few lines before it,
         // so "you died after a held-back click" (v4.13 / v4.14) never fired once in any log.
-        lateRescueDeath();  // v4.22
-        late.reset(tickCount);
+        lateClickDeath();  // v4.23
+        lateForget();
         saveWatch.active = false;  // v4.13
         autoWatch.active = false;
         clearSaveMarks();  // v4.14
@@ -275,8 +279,7 @@ class $modify(BufPlayLayer, PlayLayer) {
         loadProfile();
         untrusted.clear();      // v4.3 trust check: per level session
         lateBad.clear();        // v4.22
-        late.reset(tickCount);
-        lateKey = -1;
+        lateForget();
         lateWatch.active = false;
         wall.dead = false;
         wall.haveFrame = false;
@@ -292,6 +295,9 @@ class $modify(BufPlayLayer, PlayLayer) {
         buf.ghost1 = makeGhost(this);
         buf.ghost2 = makeGhost(this);
         buf.ghostLayerBase = buf.ghostLayer->getChildrenCount();
+        if (buf.lateClicks) {
+            while (lateMakeSnap(this)) {}  // v4.23: while the level loads (switched on later: one a tick)
+        }
 
         // In-game console (F9): hidden unless the player opens it.
         constexpr float W = PANEL_W;
@@ -452,6 +458,7 @@ class $modify(BufPlayLayer, PlayLayer) {
         buf.ghost1 = nullptr;
         buf.ghost2 = nullptr;
         buf.ghostLayer = nullptr;
+        lateSnaps.fill(nullptr);  // v4.23
         dropGhosts();  // with the ghosts gone this only clears pointers and state
         routePreviewEnd();  // v4.15
         forgetAutoplay();
@@ -511,7 +518,7 @@ class $modify(BufPlayLayer, PlayLayer) {
 
     void resetLevel() {
         auto resetStart = WallClock::now();  // v4.22
-        late.reset(tickCount);
+        lateForget();
         lateWatch.active = false;
         forgetRunning();  // v4.22: what was moving in the last attempt (a checkpoint puts back its own)
         moversBuilt = -1;  // v4.8: objects go back to their start, the cached movers are stale

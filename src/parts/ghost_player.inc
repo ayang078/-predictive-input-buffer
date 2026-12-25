@@ -1,7 +1,19 @@
 // part: ghost_player.inc - The ghost players: creating them, copying your state into them, sending buttons, hold statistics.
 // Included by main.cpp at this exact spot; the parts are one file split for reading, so the
 // order they're included in matters (a function has to be declared before it's used).
+    // v4.23 Late clicks: where you were at the start of each of the last ticks (hidden players)
+    std::array<PlayerObject*, 17> lateSnaps {};   // the last one holds the state being tried
+    std::array<basu::LateStep, 16> lateSteps {};
+    int lateHead = 0, lateCount = 0;
+
+    void lateForget() {
+        lateCount = 0;
+        lateAsk.active = false;
+        lateGrace.active = false;
+    }
+
     void dropGhosts() {
+        lateForget();
 #ifdef GEODE_IS_ANDROID
         // v2.87 Android: the ghosts are linked to the level that is closing, and deleting them
         // while it was being torn down crashed on Android (the freed memory is reused at once,
@@ -10,7 +22,15 @@
         buf.ghost1 = nullptr;
         buf.ghost2 = nullptr;
         buf.ghostLayer = nullptr;
+        lateSnaps.fill(nullptr);
 #else
+        for (auto*& s : lateSnaps) {
+            if (s) {
+                s->removeFromParentAndCleanup(true);
+                s->release();
+                s = nullptr;
+            }
+        }
         for (auto** g : { &buf.ghost1, &buf.ghost2 }) {
             if (*g) {
                 (*g)->removeFromParentAndCleanup(true);
@@ -126,25 +146,8 @@
         player->m_position.x = mx + dx;
     }
 
-    void copyState(PlayerObject* ghost, PlayerObject* real) {
-        ghost->setVisible(false);
-        ghost->resetTouchedRings(true);
-        ghost->copyAttributes(real);
-        // v4.21: the orbs you're inside right now. The game uses an orb the moment you press if you're
-        // already touching it. The ghost started with none, so it only used the orb after its first step
-        // (and on the ground it jumped first): in the Dec 24 logs none of the 14 orb clicks with a
-        // measured forecast matched exactly (0.2-4 units off), against 337 of 360 other clicks.
-        if (real->m_touchingRings && ghost->m_touchingRings && ghost != real) {
-            for (auto* ring : CCArrayExt<GameObject*>(real->m_touchingRings)) {
-                if (ring) {
-                    ghost->m_touchingRings->addObject(ring);
-                }
-            }
-        }
-        ghost->setScale(real->getScale());
-        ghost->setContentSize(real->getContentSize());
-        ghost->m_width = real->m_width;
-        ghost->m_height = real->m_height;
+    // the physics state itself (v4.23: apart from copyState, so Late clicks can put it on you too)
+    void copyMotion(PlayerObject* ghost, PlayerObject* real) {
         ghost->m_gravityMod = real->m_gravityMod;
         ghost->m_isOnGround = real->m_isOnGround;
         ghost->m_isUpsideDown = real->m_isUpsideDown;
@@ -152,14 +155,6 @@
         ghost->m_playerSpeed = real->m_playerSpeed;
         ghost->m_isDashing = real->m_isDashing;
         ghost->m_lastActivatedPortal = real->m_lastActivatedPortal;
-        if (buf.ghostShiftX != 0.f) {
-            // v2.28 robustness check: start the ghost a little ahead of / behind you, the way a
-            // real run is a fraction of a tick off from the prediction.
-            CCPoint pos = real->getPosition();
-            pos.x += buf.ghostShiftX;
-            ghost->setPosition(pos);
-            ghost->m_position = pos;
-        }
 
         // Button / jump-buffer state. Without this the ghost keeps whatever button
         // state the PREVIOUS simulation left it in (usually "held"), so on some clicks
@@ -318,6 +313,36 @@
         BASU_COPY(m_forcedSlopeSlide); BASU_COPY(m_slopeSpeedBonus); BASU_COPY(m_platformRideTime); BASU_COPY(m_maybeIsColliding);
         BASU_COPY(m_maybeCanRunIntoBlocks);
 #undef BASU_COPY
+    }
+
+    void copyState(PlayerObject* ghost, PlayerObject* real) {
+        ghost->setVisible(false);
+        ghost->resetTouchedRings(true);
+        ghost->copyAttributes(real);
+        // v4.21: the orbs you're inside right now. The game uses an orb the moment you press if you're
+        // already touching it. The ghost started with none, so it only used the orb after its first step
+        // (and on the ground it jumped first): in the Dec 24 logs none of the 14 orb clicks with a
+        // measured forecast matched exactly (0.2-4 units off), against 337 of 360 other clicks.
+        if (real->m_touchingRings && ghost->m_touchingRings && ghost != real) {
+            for (auto* ring : CCArrayExt<GameObject*>(real->m_touchingRings)) {
+                if (ring) {
+                    ghost->m_touchingRings->addObject(ring);
+                }
+            }
+        }
+        ghost->setScale(real->getScale());
+        ghost->setContentSize(real->getContentSize());
+        ghost->m_width = real->m_width;
+        ghost->m_height = real->m_height;
+        if (buf.ghostShiftX != 0.f) {
+            // v2.28 robustness check: start the ghost a little ahead of / behind you, the way a
+            // real run is a fraction of a tick off from the prediction.
+            CCPoint pos = real->getPosition();
+            pos.x += buf.ghostShiftX;
+            ghost->setPosition(pos);
+            ghost->m_position = pos;
+        }
+        copyMotion(ghost, real);
     }
 
     // Your recent input timings, so predictions model what you actually do instead of

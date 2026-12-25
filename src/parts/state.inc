@@ -15,9 +15,6 @@
     // turns in your last seven logs, most by 6 ticks, and broke your spam rhythm (worst on the
     // first taps after a respawn, before your rhythm is known again).
     constexpr bool WAVE_SAFE_TURN_DELAYS = false;
-    // v4.15 straight fly: the ship is in a corridor when holding and letting go would both crash
-    // within this many ticks (with no further input)
-    constexpr int STRAIGHT_FLY_CORRIDOR = 40;
     // v4.13 Rescue: it only clicks for you when doing nothing crashes within this many ticks (it
     // used to from 24, ahead of your own click: in your v4.12 logs your press came 2-14 ticks after
     // it and the auto click's jump died), and only your press within RESCUE_COPY ticks after it
@@ -237,9 +234,8 @@
         bool dashCrashSeen = false;  // a forecast since this was cleared crashed while still dashing
         int dashCrashStart = -1;     // that forecast's dash start
         bool clickExpired = false;   // a forecast of this click ran out of time
-        bool lateRescue = false;     // v4.22 Late rescue (the "Rescue" switch): see lateRescueTick
-        bool rescueCopy = false;     // v4.22: this input of yours was already made for you
-        bool pressSide = true;       // v4.22: the side (P1 / P2 key) of your last press
+        bool lateClicks = false;     // v4.23 Late clicks: see lateClickTick
+        bool frozen = false;         // v4.23: this forecast leaves moving objects where they are now
         bool rescueArmed = false;    // Rescue: a fresh P1 press happened this attempt
         // v4.10 Wave wall rescue (strict, off by default): see tryWaveRescue
         bool waveRescue = false;
@@ -250,8 +246,7 @@
         std::chrono::steady_clock::time_point simDeadline{};
         bool wideEnabled = false;
         int wideWindowMs = 500;
-        bool shipGuard = false;      // v4.15: its switch is gone (wide.inc's guard; Straight fly replaces it)
-        bool straightFly = true;     // v4.15: ship corridor help (see decision.inc)
+        bool shipGuard = false;      // v4.15: its switch is gone (wide.inc's guard)
         bool routePreview = false;   // v4.15: route planner in watch-only mode (see routePreviewTick)
         std::vector<int> const* plan = nullptr;  // v3.0 autoplay: ticks (from now) at which the ghost flips its button
         std::vector<std::pair<void*, int>> orbTouches;
@@ -575,7 +570,7 @@
         int checkNo = 0;      // the input the running forecast check belongs to
         int checks = 0, checksOff = 0;
         int waveRescues = 0, waveRescueDeaths = 0;  // v4.10
-        int lateMade = 0, lateYours = 0, lateDeaths = 0;  // v4.22: made for you, yours came after it, deaths within 60t
+        int lateFixed = 0, lateNot = 0, lateDeaths = 0;  // v4.23: late clicks fixed, not fixable, deaths within 60t of a fix
         // v4.10: the input the cause is judged from (an unjudged cube release doesn't move it)
         int lastMatterClock = -1;
         int lastHorizonT = 0;  // its forecast's look-ahead, counted from your click
@@ -719,17 +714,32 @@
     }
 
 
-    // v4.22 Late rescue: the planner (src/late_rescue.hpp) and what it's watched with
-    basu::LateRescue late;
-    basu::LateTune lateTune;
-    int lateKey = -1;                        // mode and button the plan was made for
-    std::unordered_map<int, int> lateBad;    // slice -> deaths right after one made there, this session
+    // v4.23 Late clicks (lateClickTick in rescue_tick.inc, rules in src/late_click.hpp)
+    std::unordered_map<int, int> lateBad;    // slice -> deaths right after a fix there, this session
     struct {
         bool active = false;
         int slice = 0;
         int tick = 0;
         int inputs = 0;  // your inputs by then
     } lateWatch;
+    struct {             // your click that crashes and that no later timing saves
+        bool active = false;
+        bool down = false;
+        bool mid = false;    // it came partway through a tick (Click Between Frames)
+        int tick = 0;
+        int inputs = 0;
+        int base = 0;        // it crashes this many ticks after it
+        int horizon = 0;
+        int from = 0;        // the next earlier moment to try
+    } lateAsk;
+    struct {             // you've hit something, and your click may be just coming (see lateHoldDeath)
+        bool active = false;
+        bool over = false;   // no more waiting
+        int tick = 0;
+        GameObject* object = nullptr;
+    } lateGrace;
+    int lateLag = 0;         // this death was held back this many ticks (what's judged by it counts from the crash)
+    int lateAfter = -1;      // this click came this many ticks after the crash (-1: before it)
 
     // v4.22: how long the mod itself works on the game's thread, and what a respawn costs, in real
     // time (every other time in the log is in ticks, so a stutter never showed in it)
@@ -841,8 +851,8 @@
             fullWrite(exportLines.back());
             if (msg.starts_with("SAVED")) ++fullLog.saves;
             if (msg.starts_with("WAVE RESCUE: turned")) ++fullLog.waveRescues;
-            else if (msg.starts_with("LATE RESCUE: made")) ++fullLog.lateMade;
-            else if (msg.starts_with("LATE RESCUE: yours")) ++fullLog.lateYours;
+            else if (msg.starts_with("LATE CLICK: counted")) ++fullLog.lateFixed;
+            else if (msg.starts_with("LATE CLICK: not")) ++fullLog.lateNot;
             else if (msg.starts_with("no save")) ++fullLog.noSaves;
             else if (msg.starts_with("slow click")) ++fullLog.slow;
             else if (msg.starts_with("time limit")) ++fullLog.timeouts;

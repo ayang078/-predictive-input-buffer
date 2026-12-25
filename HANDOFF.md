@@ -1,11 +1,18 @@
-# Handoff brief: Click Before Frames (BASU), v4.22.0
+# Handoff brief: Click Before Frames (BASU), v4.23.0
 
 This is for another model (or person) picking up the mod. Read it first, then
 `PROJECT_OVERVIEW.md` (how the mod works), then `RECENT_CHANGES.md` (every change since
 4.9.1 and the evidence behind it). Sections 0-6 were written on Dec 17-18 2026 for v4.15 and are kept
 for their findings; section "NOW" is the current state and wins where they differ.
 
-## NOW (Dec 25 2026, v4.22.0)
+## NOW (Dec 25 2026, v4.23.0)
+
+**State:** v4.23.0, not played yet. The player rejected v4.22's Late rescue (it clicked for them): never click for
+the player again. Late clicks replaced it: only their own late click, counted up to 8 ticks earlier. Straight fly
+is removed. They like how the ship plays with Ship assist on: don't change it. See RECENT_CHANGES.md, v4.23.0.
+Where the sections below mention Late rescue or Straight fly, this one wins.
+
+## Before that (Dec 25 2026, v4.22.0)
 
 **State:** v4.22.0 is built by CI and passes the package check. **Nobody has played it yet.** Nothing in
 this project can run Geometry Dash; every behavior claim comes from the player's logs.

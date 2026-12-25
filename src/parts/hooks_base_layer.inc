@@ -392,7 +392,8 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
             buf.killerSeen = false;
             logPending = {};  // v4.9: filled by this click's decision
             buf.leftAlone = false;  // v4.16
-            buf.rescueCopy = false;  // v4.22
+            lateAsk.active = false;  // v4.23: a new input of yours
+            lateAfter = -1;
             ModWork work;
             auto start = std::chrono::steady_clock::now();
             // v4.12: the alternate (P2-side) key arms it too in a one-player level

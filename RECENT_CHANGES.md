@@ -1,4 +1,4 @@
-# Recent changes (v4.9.1 → v4.22.0) and a brief for diagnosing them
+# Recent changes (v4.9.1 → v4.23.0) and a brief for diagnosing them
 
 Read `PROJECT_OVERVIEW.md` first for how the mod works. This file covers what changed since
 v4.9.1, what each change was based on, and what to suspect. v4.13 answers the player's "v4.12 sucks"
@@ -114,6 +114,43 @@ TOO LATE 53 (43 wave), UNASSISTED 34 (16 ship), OUT OF TIME 10.
    the budget queues the click for 1 tick and `resumeClick` continues from the cut delay. The
    resumed search now gets its own 4 ms `simDeadline` (it had none).
 7. Full log: spam-judged wave inputs set `lastBase` (they showed "not judged" → UNASSISTED).
+
+## v4.23.0 (Dec 25: 2 logs on v4.22, Verdant Landscape and Defeated Circles)
+
+The player on v4.22's Late rescue: "it intrudes way too much on my normal gameplay. it also often takes the wrong
+route [...] clicks at the wrong time half the time". Also: remove Straight fly, the ship "feels really good" with
+the current settings, make the menu smaller and better looking.
+
+### Findings
+- 297 rescues. The player's own click followed 169 of them, never came after 128.
+- Deaths within 60 ticks: 90 of 128 where no click came; 2 of 45 where it came within a tick; 18 of 64 where it came
+  7+ ticks later. So acting without the player is what fails, not the timing.
+- The 169 own clicks against the crash "doing nothing" predicted: 110 before it, 28 at it or up to 4 ticks after,
+  9 at 5-6 ticks, 22 later.
+- Respawns, now measured: a restart took 26-136 ms, and the time outside the game's own `resetLevel` was 0-0.2 ms.
+  (Hooks that run inside `resetLevel`, from this mod or others, count as the game's time there.)
+
+### Changes
+1. `late_rescue.hpp`, `lateRescueTick` and everything around them are removed. Nothing is clicked for the player.
+2. **Late clicks** (`src/late_click.hpp`, `lateNote` / `lateFix` in `rescue_tick.inc`, setting `rescue-inputs`, key 9).
+   - `lateNote`: at the start of each tick your state goes into a ring of hidden players (`lateSnaps`, 16).
+   - A click that ends in "no save" sets `lateAsk` (base within 55 ticks, 30 when it's the same crash at any timing).
+   - `lateFix`, a tick later: the ticks since are played again (`latePlay`, moving objects frozen where they are now)
+     with that click 1..8 ticks earlier. The first state that then lives the whole look-ahead (`lateScore`, the same
+     scoring as clicks) is put on the player by `lateApply`: `copyMotion`, y, rotation, gravity, plain orbs used. x stays.
+   - It never goes back past another input, a portal, a speed change, a used orb, a dash or a respawn, and moves you at
+     most 45 units.
+   - `lateHoldDeath`: a death waits `LATE_GRACE` = 4 ticks for a click. A click then is judged from before the crash.
+     `lateLag` keeps the log and the trust checks counting from the crash itself.
+   - Two deaths right after one at a spot switch it off there for the session (`lateBad`).
+   - Single player only, no dual, no platformer. Ship only with Ship assistance on.
+3. **Straight fly removed** (setting, code, menu).
+4. **New menu** (`menu.inc`): 224 x 240 (was 400 x 280), Exo 2 font, all drawn in code; the Timing page is gone.
+5. `copyState` split: `copyMotion` is the physics state alone.
+
+### What to check in the next log
+- `LATE CLICK: counted` lines and what follows them, `not fixable`, and the summary's `late clicks:` line.
+- Any odd look after one (rotation, trail, gravity): it writes the real player's state, which nothing before v4.23 did.
 
 ## v4.22.0 (Dec 25: 13 logs, v4.20 and v4.21)
 

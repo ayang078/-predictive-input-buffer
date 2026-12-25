@@ -372,218 +372,320 @@
             b - a + 1, b + 1);
     }
 
-    // v4.22 Late rescue (the "Late rescue" switch or its key, off unless you turn it on). In the Dec 24
-    // and 25 logs about 1,970 deaths were an input that came too late or not in time (TOO LATE, NEXT
-    // INPUT LATE), 1,389 of them wave and ship, and holding a click back can't help those. This
-    // forecasts doing nothing; when that crashes, it finds the last tick an input of yours still helps,
-    // and only if you haven't made it by then, it's made for you there. Yours, coming a few ticks
-    // later, is skipped. If yours never comes, it doesn't do a second one (src/late_rescue.hpp has the
-    // rules, tests/late_rescue_test.cpp plays them).
-    // Wave, ship and a held dash: the other state of the button. Everything else: a press, held as long
-    // as you usually hold.
-    struct LateWorld {
-        PlayLayer* layer;
-        PlayerObject* p1;
-        PlayerObject* p2;
-        bool dual;
-        bool turn;   // wave / ship / dash
-        bool wave;
-        bool steer;  // wave or ship (not only a dash)
-        bool flap;   // UFO / swing
-        int hold;
-        std::chrono::steady_clock::time_point until;
-
-        bool time() const {
-            return until - std::chrono::steady_clock::now() > std::chrono::microseconds(250);
+    // v4.23 Late clicks (key 9). v4.22's Late rescue clicked for you at the last moment. In your two Dec 25
+    // logs it did that 297 times: 128 times you never clicked (90 of those died within 60 ticks), and it
+    // took ways you weren't going. When your own click came within a tick of it, 2 of 45 died: your clicks
+    // were right, just late. So now nothing is ever clicked for you. A click of yours that crashes, and
+    // that waiting can't save, is played again from 1, 2, ... 8 ticks before it, and the first one that
+    // makes it is where you go on from: as if you had clicked that much earlier.
+    bool lateMakeSnap(PlayLayer* layer) {
+        for (auto*& s : lateSnaps) {
+            if (!s) {
+                sweepGhostLayer();
+                s = makeGhost(layer);
+                buf.ghostLayerBase = buf.ghostLayer->getChildrenCount();
+                return true;
+            }
         }
+        return false;
+    }
 
-        // out of time: -1, and the next forecast starts clean
-        static bool cut() {
-            bool aborted = buf.simAborted;
-            buf.simAborted = false;
-            buf.clickExpired = false;
-            return aborted;
-        }
+    int lateKind(PlayerObject* p) {
+        auto n = playerNote(p);
+        return static_cast<int>(n[1]) * 4 + static_cast<int>(n[2]);
+    }
 
-        int idle(int window) {
-            buf.sawMover = false;
-            buf.skipPress = true;
-            buf.orbClick = false;  // nothing is clicked at all
-            buf.trackMovers = buf.observeMovers;
-            SimEnd e;
-            // (simulateOnce: simulate() would try a jump right at a landing, which is an input)
-            int r = simulateOnce(layer, p1, p2, dual, 0, true, window, -1, window, &e);
-            buf.trackMovers = false;
-            buf.skipPress = false;
-            buf.orbClick = buf.assumeOrbs;
-            if (cut()) {
-                return -1;
-            }
-            return buf.ghostHitPortal ? window : r;
-        }
-
-        int makes(int delay, int crashIn) {
-            int rem = std::max(0, crashIn - delay);  // how long doing nothing lives from there
-            buf.orbClick = buf.assumeOrbs;
-            SimEnd e;
-            if (turn) {
-                bool to = !buf.appliedInput;
-                int need = !steer ? st(40) : wave ? std::max(st(16), rem + st(10)) : std::max(st(28), rem + st(14));
-                int best = simulate(layer, p1, p2, dual, delay, to, need, -1, need, &e);
-                if (cut()) {
-                    return -1;
-                }
-                if (steer && best < need && e != SimEnd::StopSearch) {
-                    // and with your next one after it (a corridor needs both)
-                    int once = best;
-                    for (int f : { 4, 8, 14, 22 }) {
-                        if (st(f) >= once) {
-                            break;
-                        }
-                        int r = simulate(layer, p1, p2, dual, delay, to, need, st(f), need, &e);
-                        if (cut()) {
-                            return -1;
-                        }
-                        best = std::max(best, r);
-                        if (best >= need) {
-                            break;
-                        }
-                    }
-                }
-                return best >= need ? 2 : best >= std::max(st(12), rem + st(10)) ? 1 : 0;
-            }
-            int need = st(flap ? 48 : std::clamp(buf.groundHorizon, 48, 90));
-            int r = simulateOrbs(layer, p1, p2, dual, delay, true, need, hold, need, &e);
-            if (cut()) {
-                return -1;
-            }
-            if (r >= need) {
-                return 2;
-            }
-            if (e == SimEnd::StopSearch) {
-                return 0;  // the crash comes before the press
-            }
-            if (r > rem + st(4)) {
-                buf.planNow = true;
-                int next = nextClickAt(layer, p1, p2, dual, delay, true, need, hold, r);  // your next click makes it
-                buf.planNow = false;
-                if (cut()) {
-                    return -1;
-                }
-                if (next >= 0) {
-                    return 2;
-                }
-            }
-            return r >= std::max(st(16), rem + st(12)) ? 1 : 0;
-        }
-    };
-
-    void lateRescueTick(PlayLayer* layer, PlayerObject* p1) {
-        if (!buf.lateRescue) {
-            late.reset(tickCount);
+    // where you are at the start of this tick
+    void lateNote(PlayLayer* layer, PlayerObject* p) {
+        if (lateMakeSnap(layer)) {
+            lateCount = 0;
             return;
         }
-        bool twoPlayer = layer->m_level && layer->m_level->m_twoPlayerMode;
-        bool dual = !twoPlayer && layer->m_gameState.m_isDualMode && layer->m_player2;
-        auto* p2 = dual ? layer->m_player2 : nullptr;
-        bool wave = p1->m_isDart || (p2 && p2->m_isDart);
-        bool steer = wave || p1->m_isShip || (p2 && p2->m_isShip);
-        bool dash = p1->m_isDashing || (p2 && p2->m_isDashing);
-        bool flap = p1->m_isBird || p1->m_isSwing || (p2 && (p2->m_isBird || p2->m_isSwing));
-        lateTune.window = st(wave ? 40 : steer ? 50 : 60);
-        lateTune.look = st(6);
-        lateTune.fine = st(10);
-        lateTune.step = st(2);
-        lateTune.nearTicks = st(10);
-        lateTune.margin = st(1);
-        lateTune.copy = st(flap ? 12 : 20);  // a UFO's next flap can come soon after: a real one isn't skipped
-        lateTune.giveBack = st(24);
-        if (late.active) {
-            if (late.upkeep(tickCount, buf.realInput, buf.appliedInput, !buf.queue.empty(), lateTune, !flap) && late.locked) {
-                say("LATE RESCUE: your own never came: back to what you're holding, and no more until your next input");
-            }
-            return;  // the game's button follows yours again from the next tick
+        lateHead = (lateHead + 1) % static_cast<int>(lateSteps.size());
+        lateCount = std::min(lateCount + 1, static_cast<int>(lateSteps.size()));
+        bool simulating = buf.simulating;
+        buf.simulating = true;  // copying a player's mode must not play effects
+        copyState(lateSnaps[lateHead], p);
+        buf.simulating = simulating;
+        lateSteps[lateHead] = { tickCount, buf.appliedInput, lateKind(p), p->m_playerSpeed, static_cast<int>(buf.realOrbs[0].size()),
+            p->m_isDashing };
+    }
+
+    struct {
+        int want = 0;
+        bool got = false;
+        std::vector<GameObject*> orbs;  // orbs it used on the way
+    } lateTry;
+
+    void lateSink(int tick, PlayerObject* ghost, bool) {
+        if (tick == lateTry.want) {
+            copyState(lateSnaps.back(), ghost);
+            lateTry.orbs.assign(buf.orbsUsed.begin(), buf.orbsUsed.end());
+            lateTry.got = true;
         }
-        if (twoPlayer || layer->m_isPlatformer || layer->m_levelEndAnimationStarted || !buf.ghost1 || (dual && !buf.ghost2) ||
-            p1->m_isDead || !buf.queue.empty() || buf.appliedInput != buf.realInput || tickCount - attemptStartTick < st(4)) {
+    }
+
+    // plays `ticks` ticks from a remembered state with your input at their start; where that gets you is
+    // in lateSnaps.back()
+    bool latePlay(PlayLayer* layer, PlayerObject* from, bool held, bool down, int ticks) {
+        lateTry.want = ticks;
+        lateTry.got = false;
+        lateTry.orbs.clear();
+        bool applied = buf.appliedInput, full = buf.fullHorizon, bounds = buf.checkManualWaveBounds;
+        buf.appliedInput = held;
+        buf.fullHorizon = true;
+        buf.checkManualWaveBounds = from->m_isDart;
+        buf.frozen = true;
+        buf.orbClick = false;
+        buf.cpEvery = ticks;
+        buf.cpSink = lateSink;
+        SimEnd e;
+        simulateOnce(layer, from, nullptr, false, 0, down, ticks, -1, ticks, &e);
+        buf.cpSink = nullptr;
+        buf.cpEvery = 0;
+        buf.orbClick = buf.assumeOrbs;
+        buf.frozen = false;
+        buf.checkManualWaveBounds = bounds;
+        buf.fullHorizon = full;
+        buf.appliedInput = applied;
+        return lateTry.got && !buf.ghostDied && !buf.ghostHitPortal && !buf.ghostSwitched && !buf.simAborted &&
+            !buf.manualWaveExitedBounds;
+    }
+
+    // from that state on, with the button as you have it: judged like a click of yours in this mode
+    int lateScore(PlayLayer* layer, PlayerObject* p, bool down, int horizon, int ago) {
+        bool steer = p->m_isDart || p->m_isShip;
+        int hold = !down || steer ? -1 : std::max(1, (p->m_isRobot ? robotUsual(st(20)) : holdEstimate()) - ago);
+        buf.planNow = buf.orbGoal = buf.planAhead && !steer;
+        buf.skipPress = true;
+        buf.captureKiller = true;  // (waveScore notes when your next turn is needed)
+        buf.baseEscape = -1;
+        SimEnd e;
+        int r = p->m_isDart ? waveScore(layer, p, nullptr, false, 0, down, horizon, horizon, &e)
+              : p->m_isShip ? shipScore(layer, p, nullptr, false, 0, down, horizon, horizon, &e)
+              : down && p->m_isSpider ? spiderScore(layer, p, nullptr, false, 0, horizon, hold, horizon, &e)
+              : down && (p->m_isBird || p->m_isSwing) ? ufoScore(layer, p, nullptr, false, 0, horizon, hold, horizon, &e)
+              : simulateOrbs(layer, p, nullptr, false, 0, down, horizon, hold, horizon, &e);
+        buf.captureKiller = false;
+        buf.skipPress = false;
+        buf.planNow = buf.orbGoal = false;
+        return buf.simAborted ? -1 : r;
+    }
+
+    // only orbs that change nothing but your own motion
+    bool latePlainOrbs() {
+        static constexpr uint64_t plain = typeBit(GameObjectType::YellowJumpRing) | typeBit(GameObjectType::PinkJumpRing) |
+            typeBit(GameObjectType::RedJumpRing) | typeBit(GameObjectType::GravityRing) | typeBit(GameObjectType::GreenRing) |
+            typeBit(GameObjectType::DropRing);
+        return std::all_of(lateTry.orbs.begin(), lateTry.orbs.end(), [](GameObject* o) { return hasType(plain, o); });
+    }
+
+    void lateApply(PlayLayer* layer, PlayerObject* p, PlayerObject* to) {
+        float x = p->getPositionX(), px = p->m_position.x, lx = p->m_lastPosition.x;  // x stays: song and triggers go by it
+        if (p->m_isUpsideDown != to->m_isUpsideDown) {
+            layer->flipGravity(p, to->m_isUpsideDown, true);
+        }
+        copyMotion(p, to);
+        p->setPosition({ x, to->getPositionY() });
+        p->m_position = { px, to->m_position.y };
+        p->m_lastPosition.x = lx;
+        p->setRotation(to->getRotation());
+        for (auto* o : lateTry.orbs) {
+            if (auto* ring = typeinfo_cast<RingObject*>(o)) {
+                ring->m_activatedByPlayer1 = true;
+                noteRealOrb(p, ring);
+            }
+        }
+    }
+
+    void lateFix(PlayLayer* layer, PlayerObject* p) {
+        auto& ask = lateAsk;
+        int since = tickCount - ask.tick;
+        int need = ask.mid ? 1 : 2;  // the game has to have taken your click first
+        if (since < need) {
             return;
         }
-        bool turn = steer || (dash && buf.appliedInput);
-        if (!turn && (buf.appliedInput || dash)) {
-            return;  // a held button already jumps again by itself
-        }
-        int slice = sliceOf(p1);
-        if (!untrusted.empty() && untrustedNear(slice)) {
-            return;  // the forecast was wrong here this session
-        }
+        int slice = sliceOf(p);
+        bool bad = false;
         for (int s = slice - 1; s <= slice + 1; ++s) {
-            if (auto it = lateBad.find(s); it != lateBad.end() && it->second >= 2) {
-                return;
-            }
+            auto it = lateBad.find(s);
+            bad = bad || (it != lateBad.end() && it->second >= 2);
         }
-        int key = modeIndex(p1, p2) * 8 + (buf.appliedInput ? 1 : 0) + (dash ? 2 : 0) + (dual ? 4 : 0);
-        if (key != lateKey) {
-            lateKey = key;
-            late.forgetPlan(tickCount);
+        int count = lateCount;
+        auto at = [&](int i) { return (lateHead - i + static_cast<int>(lateSteps.size())) % static_cast<int>(lateSteps.size()); };
+        if (bad || count == 0 || since > need + 1 || realInputs != ask.inputs || buf.appliedInput != ask.down || !buf.queue.empty() ||
+            p->m_isDashing || lateSteps[lateHead].speed != p->m_playerSpeed ||
+            static_cast<int>(buf.realOrbs[0].size()) != lateSteps[at(std::min(since, count) - 1)].orbs) {
+            ask.active = false;  // it's a different situation by now, or your click did something else (an orb)
+            return;
         }
-        if (late.locked || (late.crashAt < 0 && tickCount < late.nextLook) ||
-            (late.actAt >= 0 && tickCount < late.actAt - lateTune.margin)) {
-            return;  // nothing to work out this tick
+        decltype(lateSteps) steps;
+        for (int i = 0; i < count; ++i) {
+            steps[i] = lateSteps[at(i)];
         }
-        if (buf.tickCostUs > 12.0) {
-            // slow forecasts (big moving structures): only as far ahead as fits in a tick's share
-            lateTune.window = std::clamp(static_cast<int>(700.0 / buf.tickCostUs), st(16), lateTune.window);
-        }
-        ClickTimer timer;  // the searches it shares with your clicks count their time from here
-        bool moment = late.actAt >= 0;
+        ClickTimer timer;
         auto deadline = buf.simDeadline;
         bool deadlineOn = buf.simDeadlineOn;
-        buf.orbGoal = false;
-        buf.simDeadline = std::chrono::steady_clock::now() + std::chrono::microseconds(moment ? 2500 : 1200);
+        buf.simDeadline = std::chrono::steady_clock::now() + std::chrono::microseconds(2500);
         buf.simDeadlineOn = true;
         buf.simAborted = false;
-        LateWorld world { layer, p1, p2, dual, turn, wave, steer, flap,
-            std::max(1, p1->m_isRobot ? robotUsual(st(20)) : holdEstimate()), buf.simDeadline };
-        bool act = late.step(tickCount, lateTune, world);
+        bool steer = p->m_isDart || p->m_isShip;
+        int horizon = std::min(ask.horizon, st(120));
+        auto* to = lateSnaps.back();
+        int found = -1, tried = 0, resume = -1;
+        // a crash further on that your next click takes care of isn't this click's
+        if (!steer && ask.down && ask.from == 0 && !lateGrace.active && ask.base - since >= st(NEXT_CLICK_MIN + 8)) {
+            buf.planNow = buf.skipPress = true;
+            bool fine = nextClickAt(layer, p, nullptr, false, 0, true, horizon, holdEstimate(), ask.base - since) >= 0;
+            buf.planNow = buf.skipPress = false;
+            if (fine) {
+                ask.active = false;
+            }
+        }
+        int until = lateGrace.active ? std::min(ask.tick, lateGrace.tick) : ask.tick;  // from before you hit something
+        for (int i = ask.active ? basu::lateNext(steps, count, until, ask.down, ask.from, st(basu::LATE_MAX_TICKS)) : -1; i >= 0;
+             i = basu::lateNext(steps, count, until, ask.down, i + 1, st(basu::LATE_MAX_TICKS))) {
+            int ago = tickCount - steps[i].tick;
+            bool ok = latePlay(layer, lateSnaps[at(i)], steps[i].held, ask.down, ago);
+            if (ok) {
+                ok = lateKind(to) / 2 == lateKind(p) / 2 && to->m_playerSpeed == p->m_playerSpeed && !to->m_isDashing &&
+                    std::abs(to->getPositionX() - p->getPositionX()) < 3.f &&
+                    std::abs(to->getPositionY() - p->getPositionY()) <= basu::LATE_MAX_SHIFT && latePlainOrbs() &&
+                    lateScore(layer, to, ask.down, horizon, ago) >= horizon;
+            }
+            if (buf.simAborted) {
+                resume = i;
+                break;
+            }
+            ++tried;
+            if (ok) {
+                found = i;
+                break;
+            }
+        }
         buf.simDeadline = deadline;
         buf.simDeadlineOn = deadlineOn;
         buf.simAborted = false;
         buf.clickExpired = false;
-        buf.orbClick = buf.assumeOrbs;
         sweepGhostLayer();
-        if (!act) {
+        if (resume >= 0 && since == need) {
+            ask.from = resume + 1;  // out of time: once more next tick (one tick was noted since)
             return;
         }
-        int crashIn = late.crashAt - tickCount;
-        bool down = turn ? !buf.appliedInput : true;
-        // what happens from here isn't your last click's forecast any more
+        bool was = ask.active;
+        ask.active = false;
+        if (found < 0) {
+            if (was && tried > 0) {
+                say("LATE CLICK: not fixable, {} earlier moment{} tried", tried, tried == 1 ? "" : "s");
+            }
+            return;
+        }
+        float dy = to->getPositionY() - p->getPositionY();
+        lateApply(layer, p, to);
+        lateCount = 0;  // the ticks before it aren't yours any more
+        bool dying = lateGrace.active;
+        lateGrace.active = false;
+        // what happens from here isn't the forecast of the click as you made it
         trust.active = false;
-        logCheck.active = false;
+        logCheck = {};
         saveWatch.active = false;
         clearSaveMarks();
-        late.made(tickCount, !turn);
         lateWatch.active = true;
         lateWatch.slice = slice;
         lateWatch.tick = logClock;
         lateWatch.inputs = realInputs;
-        say("LATE RESCUE: made a {} for you at {:.2f}% (x {:.0f}, {}): the last moment, doing nothing crashes in {}t{}", down ? "press" : "release",
-            layer->getCurrentPercent(), p1->getPositionX(), modeName(p1), crashIn, turn ? std::string() : fmt::format(" (hold {}t)", world.hold));
-        buf.isPlayer1 = buf.pressSide;
-        sendButton(layer, down);
-        if (!turn) {
-            queueInput(std::max(0, world.hold - 1), false);  // this tick is already running
+        int earlier = ask.tick - steps[found].tick + 1;
+        say("LATE CLICK: counted your {} {}t earlier at {:.2f}% (x {:.0f}, {}): as you made it {} (moved you {:.0f} units{})",
+            ask.down ? "press" : "release", earlier, layer->getCurrentPercent(), p->getPositionX(), modeName(p),
+            dying ? std::string("you had just crashed") : fmt::format("it crashed in {}t", ask.base), std::abs(dy),
+            lateTry.orbs.empty() ? "" : ", with the orb");
+        if (fullLog.open) {
+            fullLog.checkNo = 0;
+            fullLog.lastKind = 4;  // judged as a saved click from here
+            fullLog.lastNo = fullLog.inputs;
+            fullLog.lastMatterClock = logClock - since;
+            fullLog.lastNeedBy = buf.baseEscape >= 0 && steer ? since + buf.baseCrash : -1;
+            fullLog.lastHorizonT = since + horizon;
         }
     }
 
-    // a death right after one: twice at a spot and it's left out there for the session
-    void lateRescueDeath() {
-        if (lateWatch.active && logClock - lateWatch.tick <= st(24) && realInputs - lateWatch.inputs <= (late.tap ? 2 : 1)) {
+    // Of your 169 late clicks in those logs, 110 came before the crash and 28 more at it or within 4 ticks
+    // (17 ms) after it. So a death waits that long for your click. If none comes, or it wouldn't have
+    // helped, you die as always.
+    constexpr int LATE_GRACE = 4;
+
+    bool lateHoldDeath(PlayLayer* layer, PlayerObject* p, GameObject* object) {
+        if (lateGrace.active) {
+            return !lateGrace.over;
+        }
+        if (!buf.lateClicks || !buf.enabled || buf.killed || buf.owner != layer || p != layer->m_player1 || p->m_isDead ||
+            object == layer->m_anticheatSpike || layer->m_isPlatformer || layer->m_gameState.m_isDualMode ||
+            layer->m_levelEndAnimationStarted || autoplay.active || (layer->m_level && layer->m_level->m_twoPlayerMode) ||
+            (p->m_isShip && !buf.shipBuffer) || p->m_isDashing || lateCount < 2 || lateSteps[lateHead].tick != tickCount ||
+            (!lateAsk.active && !buf.queue.empty())) {
+            return false;
+        }
+        for (int s = sliceOf(p) - 1; s <= sliceOf(p) + 1; ++s) {
+            if (auto it = lateBad.find(s); it != lateBad.end() && it->second >= 2) {
+                return false;
+            }
+        }
+        lateGrace = { true, false, tickCount, object };
+        return true;
+    }
+
+    // no click came in time: the game kills you by itself while you're still touching it; if you aren't
+    // any more, it's done here
+    void lateGraceTick(PlayLayer* layer, PlayerObject* p, bool asked) {
+        if (!lateGrace.active || lateAsk.active) {
+            return;
+        }
+        int since = tickCount - lateGrace.tick;
+        bool wasOver = lateGrace.over;
+        lateGrace.over = asked || since > st(LATE_GRACE);
+        if (wasOver) {
+            layer->destroyPlayer(p, lateGrace.object);
+            if (!p->m_isDead) {
+                lateGrace.active = false;  // (noclip)
+            }
+        }
+    }
+
+    void lateClickTick(PlayLayer* layer, PlayerObject* p) {
+        if (!buf.lateClicks) {
+            lateForget();
+            return;
+        }
+        bool twoPlayer = layer->m_level && layer->m_level->m_twoPlayerMode;
+        if (twoPlayer || layer->m_isPlatformer || layer->m_gameState.m_isDualMode || layer->m_levelEndAnimationStarted || !buf.ghost1 ||
+            autoplay.active) {
+            if (lateGrace.active) {
+                lateGrace.over = true;
+                layer->destroyPlayer(p, lateGrace.object);
+            }
+            lateForget();
+            return;
+        }
+        bool asked = lateAsk.active;
+        if (asked) {
+            lateFix(layer, p);
+        }
+        lateGraceTick(layer, p, asked);
+        if (!p->m_isDead) {
+            lateNote(layer, p);
+        }
+    }
+
+    // a death right after one, with nothing else clicked: twice at a spot and it's left out there
+    void lateClickDeath() {
+        if (lateWatch.active && logClock - lateWatch.tick <= st(24) && realInputs == lateWatch.inputs) {
             if (++lateBad[lateWatch.slice] == 2) {
-                say("LATE RESCUE: twice now you died within {}t of one here: no more at this spot this session", st(24));
+                say("LATE CLICK: twice now you died within {}t of one here: no more at this spot this session", st(24));
             }
         }
         lateWatch.active = false;
     }
+
 
     // v4.21: a press between two ticks. The buffer's held presses always landed at the start of a tick
     // (240 a second), but with Click Between Frames your own land anywhere in one, and some jumps only
@@ -714,16 +816,19 @@
         if ((buf.avoidMovers || buf.predictMovers || buf.observeMovers) && !watched.empty()) {
             updateWatched();
         }
+        lateClickTick(layer, player);  // v4.23 (only with Late clicks on)
+        if (player->m_isDead) {
+            return;
+        }
 
         bool twoPlayer = layer->m_level && layer->m_level->m_twoPlayerMode;
         bool dual = !twoPlayer && layer->m_gameState.m_isDualMode && layer->m_player2;
         if (!buf.shipBuffer && (player->m_isShip || (dual && layer->m_player2->m_isShip))) {
             resetPending();
             buf.autoReleased = false;
-            if (buf.appliedInput != buf.realInput && !late.active) {
+            if (buf.appliedInput != buf.realInput) {
                 sendButton(layer, buf.realInput);
             }
-            lateRescueTick(layer, player);  // v4.22
             return;
         }
         // Left wave / robot while auto-released: the game goes back to what you're really holding.
@@ -742,11 +847,9 @@
             buf.autoHoldYours = false;
         }
         if (buf.queue.empty()) {
-            if (buf.appliedInput != buf.realInput && !buf.autoReleased && !buf.autoClicked && !buf.waveRescued &&
-                !late.active) {
+            if (buf.appliedInput != buf.realInput && !buf.autoReleased && !buf.autoClicked && !buf.waveRescued) {
                 sendButton(layer, buf.realInput);
             }
-            lateRescueTick(layer, player);  // v4.22 (only with Late rescue on)
             // v4.10 Wave wall rescue (its own switch), every physics tick with a 1 ms limit
             if (buf.waveRescue && buf.rescueArmed && !layer->m_isPlatformer && player->m_isDart && !player->m_isDashing &&
                 !layer->m_levelEndAnimationStarted && !buf.waveRescued && buf.appliedInput == buf.realInput) {
@@ -788,9 +891,6 @@
             return;
         }
 
-        if (!late.active) {
-            late.forgetPlan(tickCount);  // v4.22: a click of yours is waiting: what's ahead changes with it
-        }
         // v4.21: once, at the first tick start after the click
         if (buf.queue.front().subHorizon > 0) {
             refineSubTick(layer);

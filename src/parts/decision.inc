@@ -48,49 +48,6 @@
         }
         // v4.12: in a one-player level the alternate (P2-side) key is player 1's too
         bool steersP1 = isPlayer1 || !(layer->m_level && layer->m_level->m_twoPlayerMode);
-        // v4.22 Late rescue: an input it made for you is out: yours is the late one it stood in for.
-        // Any real input of yours also starts its plan over.
-        if (steersP1 && !resuming && down) {
-            buf.pressSide = isPlayer1;
-        }
-        if (steersP1 && !resuming && (buf.lateRescue || late.active)) {
-            using LateInput = basu::LateRescue::Input;
-            int ago = tickCount - late.at;
-            bool robotNow = layer->m_player1 && layer->m_player1->m_isRobot;
-            auto what = late.input(down, buf.appliedInput, tickCount, lateTune, robotNow);
-            late.yours(tickCount);
-            if (what == LateInput::LetGoFirst) {
-                buf.queue.clear();
-                buf.shift = buf.releaseShift = 0;
-                sendButton(layer, false);
-                say("LATE RESCUE: your press {}t after it is a new click, decided as usual", ago);
-            }
-            else if (what != LateInput::Normal) {
-                buf.realInput = down;
-                pushGap(buf.sinceInput);
-                buf.sinceInput = 0;
-                buf.lastBase = -2;  // not judged
-                buf.rescueCopy = true;
-                buf.coreDone = true;
-                if (down) {
-                    say("LATE RESCUE: yours came {}t after it (already done)", ago);
-                }
-                if (what == LateInput::SkipAndHold) {
-                    buf.queue.clear();  // its planned release: it stays held as long as you hold
-                    buf.shift = buf.releaseShift = 0;
-                }
-                if (what == LateInput::PassRelease) {
-                    buf.queue.clear();
-                    buf.shift = buf.releaseShift = 0;
-                    buf.appliedInput = false;
-                    return false;
-                }
-                if (!down && !late.tap) {
-                    say("LATE RESCUE: yours came {}t after it (already done)", ago);
-                }
-                return true;
-            }
-        }
         // v2.80: the mod already clicked for you here; your own late click (press and its
         // release) is swallowed so it doesn't jump a second time
         if (buf.autoClicked && steersP1 && !resuming) {
@@ -218,8 +175,21 @@
         } firstStepReset;
         int early = midTick > 0.f ? 1 : 0;
 
+        // v4.23: you've just hit something: this is the click a death is waiting for (lateHoldDeath). It goes
+        // to the game, and the next tick looks whether it would have made it a little earlier.
+        if (lateGrace.active && p1 && steersP1 && !resuming && !dual && !lateGrace.over) {
+            resetPending();
+            pushGap(buf.sinceInput);
+            buf.sinceInput = 0;
+            int look = p1->m_isDart ? fullWaveHorizon(p1->m_vehicleSize < 1.f) : st(isFlying(p1) ? 48 : 120);
+            lateAsk = { true, down, buf.inRealUpdate, tickCount, realInputs, 0, look, 0 };
+            lateAfter = tickCount - lateGrace.tick;
+            buf.appliedInput = down;
+            return false;
+        }
+
         bool anyShip = p1 && (p1->m_isShip || (p2 && p2->m_isShip));
-        if (!p1 || p1->m_isDead || (anyShip && !buf.shipBuffer && !buf.straightFly)) {
+        if (!p1 || p1->m_isDead || (anyShip && !buf.shipBuffer)) {
             resetPending();
             buf.appliedInput = down;
             return false;
@@ -460,99 +430,6 @@
         bool swingPress = down && anySwing && !anyWave && !anyShip && !ufoPress && buf.swingSmart;
         ufoPress = ufoPress || swingPress;
         bool shipInput = anyShip && !anyWave;  // v2.25: press or release, both steer the ship
-
-        // v4.15 straight fly (switch "Straight fly"). The ship's normal check asks "can you still
-        // steer out of this", which is true for almost every click in a straight-fly corridor, so
-        // nothing ever helped there. Here the forecast first decides whether this is a corridor:
-        // holding and letting go both crash within 40 ticks. Then the click is played with your
-        // next click coming at your own feathering rhythm (the gap two clicks back), and each
-        // hold-back up to half that gap (at most the ship max, 4 ticks) is scored by how far the
-        // ship stays from the spikes until 8 ticks after that next click. Your timing is kept
-        // unless it crashes, or passes within 4 units and a hold-back passes clearly wider (2
-        // units more). Slaughterhouse 13.2-13.7% (6 deaths in a row, spikes 20 units above and
-        // below): every click there was judged "safe (48t)" and passed.
-        if (shipInput && buf.straightFly && !dual && !twoPlayer && !resuming && !distrusted && guideK <= 0 && !buf.train &&
-            buf.queue.empty()) {
-            int corridor = st(STRAIGHT_FLY_CORRIDOR);
-            SimEnd eh, el;
-            int holdLife = simulate(layer, p1, p2, dual, 0, true, corridor, -1, corridor, &eh);
-            int dropLife = buf.simAborted ? corridor : simulate(layer, p1, p2, dual, 0, false, corridor, -1, corridor, &el);
-            if (!buf.simAborted && holdLife < corridor && dropLife < corridor) {
-                // ship feathering alternates: the gap before your next click is most like the one
-                // two clicks back (press -> release last time, for a press now)
-                int gap = recentGaps[1] <= st(30) ? recentGaps[1] : (recentGaps[0] <= st(30) ? recentGaps[0] : st(10));
-                int next = std::clamp(gap, st(3), st(24));        // when your next click should come
-                int cap = std::min(maxDelay, std::max(st(1), next / 2));
-                int after = st(8);
-                std::vector<int> turn { next };
-                struct FlyReset {
-                    ~FlyReset() {
-                        buf.plan = nullptr;
-                        buf.trackClear = false;
-                    }
-                } flyReset;
-                auto flyRun = [&](int k, float* clear, int* lived = nullptr) {
-                    buf.plan = &turn;
-                    buf.trackClear = true;
-                    SimEnd e;
-                    int target = std::max(st(2), next - k + after);
-                    int r = simulateOrbs(layer, p1, p2, dual, k, down, target, -1, target, &e);
-                    buf.plan = nullptr;
-                    buf.trackClear = false;
-                    *clear = std::min(buf.minClear, 60.f);
-                    if (lived) {
-                        *lived = r;
-                    }
-                    return r >= target;
-                };
-                std::string tag = midTick > 0.f ? fmt::format(" @{:.2f}", midTick) : std::string();
-                float c0 = 0.f;
-                int r0 = 0;
-                bool ok0 = flyRun(0, &c0, &r0);
-                int pick = 0;
-                float pickC = ok0 ? c0 : -1.f;
-                if (!ok0 || c0 < 4.f) {
-                    for (int k = 1; k <= cap && !clickOverTime(); ++k) {
-                        float c = 0.f;
-                        bool ok = flyRun(k, &c);
-                        if (buf.simAborted) {
-                            break;
-                        }
-                        if (ok && (pickC < 0.f ? true : c > pickC + 2.f)) {
-                            pick = k;
-                            pickC = c;
-                        }
-                    }
-                }
-                buf.lastHorizon = next + after;
-                if (pick > 0 && !buf.simAborted) {
-                    buf.coreDone = true;
-                    buf.lastBase = r0;  // as you did it (with your next click at your rhythm)
-                    noteSave(layer, pick);
-                    say("SAVED {}{} +{}t ({:g}f)  straight fly: {} -> passes spikes by {:.1f} units [your next click in ~{}t]",
-                        down ? "press" : "release", tag, pick, pick * TICK,
-                        ok0 ? fmt::format("passes spikes by {:.1f}", c0) : std::string("crashes as you did it"), pickC, next);
-                    decided(layer, p1, p2, dual, pick, down, horizon, -1);
-                    buf.shift = pick;
-                    queueInput(pick - early, down);
-                    return true;
-                }
-                if (buf.explain || !ok0) {
-                    say("straight fly: {}{} {} (corridor: holding dies in {}t, letting go in {}t; your next click in ~{}t)",
-                        down ? "press" : "release", tag, ok0 ? fmt::format("fine, {:.1f} units from spikes", c0) : std::string("crashes and no hold-back fixes it"),
-                        holdLife, dropLife, next);
-                }
-                buf.lastBase = r0;
-                decided(layer, p1, p2, dual, 0, down, horizon, -1);
-                buf.appliedInput = down;
-                return false;
-            }
-        }
-        if (shipInput && !buf.shipBuffer) {
-            resetPending();  // v4.15: outside a corridor ship clicks are left alone unless Ship assist is on
-            buf.appliedInput = down;
-            return false;
-        }
 
         // v4.3 wave spam (Plan ahead): in a fast zigzag every input "died" at your next one (the
         // normal check wants 16 quiet ticks after a turn), so nothing was ever saved and each input
@@ -1219,6 +1096,12 @@
                 dbgBestK, dbgBestRet, horizon, !crashFixed ? "" : base < st(30) ? " - too late: waiting only makes it crash sooner" : " - same crash at any timing (next obstacle)",
                 baseOrbFail ? " | next orb: no click inside it made it" : "");
             decided(layer, p1, p2, dual, 0, down, horizon, releaseAfter);
+            // v4.23 Late clicks: your click crashes and waiting doesn't help. It goes to the game as you made
+            // it, and the next tick looks whether it would have made it a few ticks earlier (lateClickTick).
+            if (buf.lateClicks && !dual && !twoPlayer && !resuming && !baseCut && !buf.train && !p1->m_isDashing &&
+                base <= st(crashFixed ? 30 : 55)) {
+                lateAsk = { true, down, buf.inRealUpdate, tickCount, realInputs, base, horizon, 0 };
+            }
             buf.appliedInput = down;
             return false;
         }
@@ -1421,7 +1304,7 @@
         // holding now (otherwise, with the buffer switched off, it never would).
         auto* layer = GameManager::get()->m_playLayer;
         buf.waveRescued = false;
-        late.reset(tickCount);  // v4.22
+        lateForget();  // v4.23
         if (layer && !buf.autoReleased && buf.appliedInput != buf.realInput) {
             sendButton(layer, buf.realInput);
         }

@@ -68,13 +68,11 @@
         buf.autoNormalRuns = cbfSetting<bool>("auto-release-normal-runs");
         buf.wideEnabled = cbfSetting<bool>("wide-window");
         buf.wideWindowMs = static_cast<int>(std::clamp<int64_t>(cbfSetting<int64_t>("wide-window-ms"), 100, 1000));
-        buf.shipGuard = false;  // v4.15: the "Straight-fly guard" switch (wide.inc) is gone; Straight fly replaces it
-        buf.straightFly = cbfSetting<bool>("straight-fly");    // v4.15
+        buf.shipGuard = false;  // v4.15: the "Straight-fly guard" switch (wide.inc) is gone
         buf.routePreview = cbfSetting<bool>("route-preview");  // v4.15
         buf.planAhead = cbfSetting<bool>("plan-ahead");  // v4.2
-        // v4.22: one Late rescue for every mode (lateRescueTick) replaces the three older ones: the
-        // auto click (never wave, ship, UFO or swing), the wave wall rescue and Wide's
-        buf.lateRescue = cbfprofile::rescue();
+        // v4.23: Late clicks replaces Late rescue (v4.22), which clicked by itself. The older ones stay off.
+        buf.lateClicks = cbfprofile::rescue();
         buf.autoNormalRuns = false;
         buf.waveRescue = false;
         buf.fullLogOn = cbfSetting<bool>("full-log");     // v4.7

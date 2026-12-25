@@ -18,7 +18,7 @@ namespace {
         auto* layer = GameManager::get()->m_playLayer;
         if (buf.killed) {
             bool physical = wide::st.physical;
-            late.reset(tickCount);  // v4.22
+            lateForget();
             resetPending();
             wideForget();
             if (layer && buf.appliedInput != physical) {
@@ -53,7 +53,7 @@ namespace {
                     // Once disabled, the physics step no longer drains either queue.
                     bool physical = buf.isPlayer1 && (wide::st.engaged || wide::st.shipBlocked)
                         ? wide::st.physical : buf.realInput;
-                    late.reset(tickCount);  // v4.22
+                    lateForget();
                     resetPending();
                     wideForget();
                     if (auto* layer = GameManager::get()->m_playLayer; layer && layer == buf.owner &&
@@ -68,7 +68,7 @@ namespace {
             readSettings();
             refreshAssistanceDisplay();
         });
-        for (auto* key : { "rescue-inputs", "plan-ahead", "macro-guide", "ship-assist", "straight-fly", "route-preview", "full-log" }) {
+        for (auto* key : { "rescue-inputs", "plan-ahead", "macro-guide", "ship-assist", "route-preview", "full-log" }) {
             listenForSettingChanges<bool>(key, [](bool) {
                 readSettings();
                 if (auto* layer = GameManager::get()->m_playLayer; layer && layer == buf.owner) {
@@ -96,8 +96,8 @@ namespace {
             auto* mod = Mod::get();
             bool on = !mod->getSettingValue<bool>("rescue-inputs");
             mod->setSettingValue<bool>("rescue-inputs", on);
-            say("late rescue switched {}", on ? "ON" : "OFF");
-            Notification::create(on ? "Late rescue ON" : "Late rescue OFF", NotificationIcon::None, 0.8f)->show();
+            say("late clicks switched {}", on ? "ON" : "OFF");
+            Notification::create(on ? "Late clicks ON" : "Late clicks OFF", NotificationIcon::None, 0.8f)->show();
             BufferMenu::refreshStates();
             return;
         }

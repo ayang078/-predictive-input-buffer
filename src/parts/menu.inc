@@ -132,346 +132,285 @@ namespace {
 }
 
 class BufferMenu : public geode::Popup {
-    enum class Page { Buffer, Timing, Tools, Playback };
+    enum class Page { Main, Tools };
     static inline BufferMenu* s_open = nullptr;
-    // v4.14 look: one dark panel, a header with the version and an ON / OFF chip, a master switch,
-    // the other switches as real sliders in two columns, and a footer bar. Every row is the same
-    // height and every gap the same size (the v4.9.1 rows were 1.5 units apart and ran into the
-    // buttons under them).
-    static constexpr float Width = 400.f, Height = 280.f;
-    static constexpr float Pad = 14.f, Gap = 10.f;
-    static constexpr float RowH = 28.f, RowPitch = 34.f;
-    static constexpr std::array TimingLabels { "0.5f", "1f", "2f", "4f", "6f", "8f", "10f", "12f", "Off" };
-    static constexpr int64_t timingTicks(size_t i) {
-        return i + 1 == TimingLabels.size() ? 0 : STAGES[i].ticksAll;
-    }
-    struct Switch {
-        char const* label;
-        char const* key;  // nullptr = Assistance (the killswitch)
-    };
-    // v4.15: Wide clicks and Fly guard are off the menu (both off in your setup; the new Straight
-    // fly replaces the guard), Straight fly and Route preview are new
-    static constexpr std::array<Switch, 8> Switches { {
-        { "Assistance", nullptr }, { "Plan ahead", "plan-ahead" }, { "Ship assist", "ship-assist" },
-        { "Straight fly", "straight-fly" }, { "Late rescue", "rescue-inputs" },
-        { "Route preview", "route-preview" }, { "Macro guide", "macro-guide" }, { "Full log", "full-log" },
-    } };
+    // v4.23 look: one small panel (about half of the old one), its own font so texture packs don't change
+    // it, everything drawn in code. The max delay is on the front page; what you set once is under Tools.
+    static constexpr float Width = 224.f, Height = 240.f;
+    static constexpr float Pad = 12.f, Inner = Width - 2.f * Pad;
+    static constexpr float RowH = 26.f, SmallRowH = 22.f, FootH = 22.f;
+    static constexpr int DelayCount = STAGE_PRESETS;  // 0.5f ... 12f
 
-    Page m_page = Page::Buffer;
+    struct Row {
+        char const* label;
+        char const* hint;
+        std::function<bool()> get;
+        std::function<void()> flip;
+    };
+    struct Toggle {
+        CCDrawNode* node;
+        std::function<bool()> get;
+        float w, h;
+        int shown;  // -1: not drawn yet
+    };
+
+    Page m_page = Page::Main;
     CCNode* m_pageNode = nullptr;
     CCMenu* m_controls = nullptr;
-    std::array<CCNode*, Switches.size()> m_tracks {};
-    std::array<CCNode*, Switches.size()> m_knobs {};
-    std::array<CCNode*, TimingLabels.size()> m_chips {};
-    CCLabelBMFont* m_delayStatus = nullptr;
-    CCNode* m_headPill = nullptr;
-    CCLabelBMFont* m_headPillText = nullptr;
+    std::vector<Toggle> m_toggles;
+    CCDrawNode* m_strip = nullptr;
+    std::vector<CCLabelBMFont*> m_stripText;
+    CCLabelBMFont* m_delayText = nullptr;
+    CCLabelBMFont* m_sub = nullptr;
 
-    static inline ccColor3B const ColorPanel { 17, 19, 28 };
-    static inline ccColor3B const ColorEdge { 58, 63, 92 };
-    static inline ccColor3B const ColorCard { 30, 33, 48 };
-    static inline ccColor3B const ColorButton { 44, 48, 72 };
-    static inline ccColor3B const ColorAccent { 99, 102, 241 };
-    static inline ccColor3B const ColorOn { 64, 185, 110 };
-    static inline ccColor3B const ColorOff { 72, 76, 100 };
-    static inline ccColor3B const ColorDanger { 205, 72, 82 };
-    static inline ccColor3B const ColorMuted { 150, 156, 186 };
+    static inline ccColor3B const Panel { 21, 22, 30 };
+    static inline ccColor3B const Edge { 52, 55, 74 };
+    static inline ccColor3B const Card { 31, 33, 45 };
+    static inline ccColor3B const Line { 43, 46, 61 };
+    static inline ccColor3B const Well { 14, 15, 21 };
+    static inline ccColor3B const Accent { 124, 104, 255 };
+    static inline ccColor3B const Off { 62, 66, 86 };
+    static inline ccColor3B const Text { 240, 242, 250 };
+    static inline ccColor3B const Muted { 142, 148, 174 };
 
-    // a rounded panel in any color (scaled so small ones keep round corners)
-    static CCNode* rounded(CCSize size, ccColor3B color, GLubyte opacity = 255) {
-        auto* sprite = CCScale9Sprite::create("square02b_001.png");
-        if (!sprite) {
-            sprite = CCScale9Sprite::create("GJ_square07.png");
+    // (CCDrawNode takes premultiplied colors)
+    static ccColor4F col(ccColor3B c, float a = 1.f) {
+        return { c.r / 255.f * a, c.g / 255.f * a, c.b / 255.f * a, a };
+    }
+
+    static void box(CCDrawNode* d, float x, float y, float w, float h, float r, ccColor4F fill) {
+        r = std::min({ r, w / 2.f, h / 2.f });
+        std::vector<CCPoint> pts;
+        CCPoint const at[] = { { x + w - r, y + h - r }, { x + r, y + h - r }, { x + r, y + r }, { x + w - r, y + r } };
+        for (int c = 0; c < 4; ++c) {
+            for (int i = 0; i <= 9; ++i) {
+                float a = (c * 90.f + i * 10.f) * 3.14159265f / 180.f;
+                CCPoint p { at[c].x + r * std::cos(a), at[c].y + r * std::sin(a) };
+                if (pts.empty() || ccpDistance(pts.back(), p) > 0.02f) {
+                    pts.push_back(p);
+                }
+            }
         }
-        if (!sprite) {
-            return nullptr;
+        while (pts.size() > 3 && ccpDistance(pts.back(), pts.front()) <= 0.02f) {
+            pts.pop_back();
         }
-        float scale = std::clamp(size.height / 60.f, 0.1f, 1.f);
-        sprite->setContentSize({ size.width / scale, size.height / scale });
-        sprite->setScale(scale);
-        sprite->setColor(color);
-        sprite->setOpacity(opacity);
+        d->drawPolygon(pts.data(), static_cast<unsigned>(pts.size()), fill, 0.f, fill);
+    }
+
+    static CCNode* boxNode(float w, float h, float r, ccColor3B color) {
+        auto* d = CCDrawNode::create();
+        box(d, 0.f, 0.f, w, h, r, col(color));
         auto* holder = CCNode::create();
-        holder->setContentSize(size);
+        holder->setContentSize({ w, h });
         holder->setAnchorPoint({ 0.5f, 0.5f });
-        sprite->setPosition({ size.width / 2.f, size.height / 2.f });
-        holder->addChild(sprite);
+        holder->addChild(d);
         return holder;
     }
 
-    static void tint(CCNode* panel, ccColor3B color) {
-        if (!panel) return;
-        if (auto* children = panel->getChildren(); children && children->count() > 0) {
-            if (auto* sprite = typeinfo_cast<CCScale9Sprite*>(children->objectAtIndex(0))) {
-                sprite->setColor(color);
-            }
+    // scale 1 = 16 units high
+    static CCLabelBMFont* text(CCNode* parent, std::string const& value, CCPoint at, float scale, float maxWidth, float anchorX,
+                               ccColor3B color) {
+        auto* label = CCLabelBMFont::create(value.c_str(), "exo2.fnt"_spr);
+        if (!label) {
+            label = CCLabelBMFont::create(value.c_str(), "bigFont.fnt");
+            scale *= 0.55f;
         }
-    }
-
-    CCLabelBMFont* text(CCNode* parent, std::string const& value, CCPoint at, float scale, float maxWidth, CCPoint anchor,
-                        ccColor3B color = { 255, 255, 255 }) {
-        auto* label = CCLabelBMFont::create(value.c_str(), "bigFont.fnt");
-        label->setAnchorPoint(anchor);
-        label->limitLabelWidth(maxWidth, scale, 0.12f);
+        label->setAnchorPoint({ anchorX, 0.5f });
+        label->limitLabelWidth(maxWidth, scale, 0.1f);
         label->setPosition(at);
         label->setColor(color);
         parent->addChild(label);
         return label;
     }
 
-    void header(std::string const& title, std::string const& sub, bool statusPill) {
-        text(m_pageNode, title, { 40.f, Height - 20.f }, 0.5f, statusPill ? 250.f : 320.f, { 0.f, 0.5f });
-        text(m_pageNode, sub, { 40.f, Height - 37.f }, 0.27f, statusPill ? 250.f : 320.f, { 0.f, 0.5f }, ColorMuted);
-        if (auto* line = rounded({ Width - 2.f * Pad, 2.f }, ColorEdge)) {
-            line->setPosition({ Width / 2.f, Height - 50.f });
-            m_pageNode->addChild(line);
+    static void drawToggle(Toggle& t, bool on) {
+        if (t.shown == static_cast<int>(on)) {
+            return;
         }
-        m_headPill = nullptr;
-        m_headPillText = nullptr;
-        if (statusPill && (m_headPill = rounded({ 54.f, 22.f }, ColorOff))) {
-            m_headPill->setPosition({ Width - Pad - 27.f, Height - 26.f });
-            m_pageNode->addChild(m_headPill);
-            m_headPillText = text(m_headPill, "OFF", { 27.f, 11.f }, 0.4f, 46.f, { 0.5f, 0.5f });
-        }
+        t.shown = on;
+        t.node->clear();
+        box(t.node, 0.f, 0.f, t.w, t.h, t.h / 2.f, col(on ? Accent : Off));
+        float k = t.h - 4.f;
+        box(t.node, on ? t.w - k - 2.f : 2.f, 2.f, k, k, k / 2.f, col({ 250, 250, 255 }));
     }
 
-    // a flat button; accent = the main action of a page
+    // a click area of its own over [x, x + w] x [y, y + h]; `face` is drawn inside it
     template <class Callback>
-    CCLabelBMFont* button(std::string const& title, CCPoint at, CCSize size, Callback callback, bool accent = false) {
-        CCNode* face = rounded(size, accent ? ColorAccent : ColorButton);
-        if (!face) return nullptr;
-        auto* label = text(face, title, { size.width / 2.f, size.height / 2.f }, 0.4f, size.width - 14.f, { 0.5f, 0.5f });
+    void clickable(CCNode* face, float x, float y, Callback callback, float grow = 1.f) {
+        auto size = face->getContentSize();
         auto* item = CCMenuItemExt::createSpriteExtra(face, [callback](CCMenuItemSpriteExtra*) { callback(); });
-        item->setPosition(at);
+        item->m_scaleMultiplier = grow;
+        item->setPosition({ x + size.width / 2.f, y + size.height / 2.f });
         m_controls->addChild(item);
-        return label;
     }
 
-    // a card with a label (and an optional second line) and a slider switch on the right; the
-    // whole card toggles
-    void switchRow(size_t index, CCPoint at, CCSize size, std::string const& sub = "") {
-        auto const& sw = Switches[index];
-        CCNode* face = rounded(size, ColorCard);
-        if (!face) return;
-        float labelW = size.width - 62.f;
-        if (sub.empty()) {
-            text(face, sw.label, { 12.f, size.height / 2.f }, 0.38f, labelW, { 0.f, 0.5f });
-        }
-        else {
-            text(face, sw.label, { 12.f, size.height / 2.f + 6.f }, 0.45f, labelW, { 0.f, 0.5f });
-            text(face, sub, { 12.f, size.height / 2.f - 8.f }, 0.25f, labelW, { 0.f, 0.5f }, ColorMuted);
-        }
-        if (auto* track = rounded({ 34.f, 18.f }, ColorOff)) {
-            track->setPosition({ size.width - 12.f - 17.f, size.height / 2.f });
-            face->addChild(track);
-            m_tracks[index] = track;
-            if (auto* knob = rounded({ 14.f, 14.f }, { 245, 246, 252 })) {
-                knob->setPosition({ 9.f, 9.f });
-                track->addChild(knob);
-                m_knobs[index] = knob;
-            }
-        }
-        char const* key = sw.key;
-        auto* item = CCMenuItemExt::createSpriteExtra(face, [key](CCMenuItemSpriteExtra*) {
-            if (!key) {
-                toggleAssistance();
-            }
-            else {
+    static CCNode* blank(float w, float h) {
+        auto* n = CCNode::create();
+        n->setContentSize({ w, h });
+        n->setAnchorPoint({ 0.5f, 0.5f });
+        return n;
+    }
+
+    void addToggle(CCNode* parent, float right, float midY, float w, float h, std::function<bool()> get) {
+        auto* d = CCDrawNode::create();
+        d->setPosition({ right - w, midY - h / 2.f });
+        parent->addChild(d);
+        m_toggles.push_back({ d, std::move(get), w, h, -1 });
+    }
+
+    static Row setting(char const* label, char const* hint, char const* key) {
+        return { label, hint,
+            [key] {
+                auto* mod = Mod::get();
+                return mod->hasSetting(key) && mod->getSettingValue<bool>(key);
+            },
+            [key] {
                 auto* mod = Mod::get();
                 mod->setSettingValue<bool>(key, !mod->getSettingValue<bool>(key));
-            }
-            refreshStates();
-        });
-        item->setPosition(at);
-        m_controls->addChild(item);
+            } };
     }
 
-    void footer(std::vector<std::pair<std::string, std::function<void()>>> const& items) {
-        if (items.empty()) return;
-        float n = static_cast<float>(items.size());
-        float w = (Width - 2.f * Pad - (n - 1.f) * 8.f) / n;
-        for (size_t i = 0; i < items.size(); ++i) {
-            auto cb = items[i].second;
-            button(items[i].first, { Pad + w / 2.f + static_cast<float>(i) * (w + 8.f), 24.f }, { w, 26.f }, [cb] { cb(); }, i == 0);
+    // one card with a switch per row; the whole row clicks. Returns its lower edge.
+    float card(std::vector<Row> const& rows, float top, float rowH) {
+        float h = rowH * static_cast<float>(rows.size());
+        auto* d = CCDrawNode::create();
+        box(d, Pad, top - h, Inner, h, 7.f, col(Card));
+        for (size_t i = 1; i < rows.size(); ++i) {
+            box(d, Pad + 10.f, top - rowH * static_cast<float>(i) - 0.25f, Inner - 20.f, 0.5f, 0.f, col(Line));
         }
+        m_pageNode->addChild(d);
+        for (size_t i = 0; i < rows.size(); ++i) {
+            auto const& row = rows[i];
+            auto* face = blank(Inner, rowH);
+            float mid = rowH / 2.f;
+            if (row.hint) {
+                text(face, row.label, { 10.f, mid + 4.6f }, 0.58f, Inner - 54.f, 0.f, Text);
+                text(face, row.hint, { 10.f, mid - 5.6f }, 0.42f, Inner - 54.f, 0.f, Muted);
+            }
+            else {
+                text(face, row.label, { 10.f, mid }, 0.56f, Inner - 54.f, 0.f, Text);
+            }
+            addToggle(face, Inner - 10.f, mid, 24.f, 13.f, row.get);
+            auto flip = row.flip;
+            clickable(face, Pad, top - rowH * static_cast<float>(i + 1), [flip] {
+                flip();
+                refreshStates();
+            });
+        }
+        return top - h;
     }
 
-    void beginPage(Page page) {
+    void button(std::string const& title, float x, float y, float w, std::function<void()> cb) {
+        auto* face = boxNode(w, FootH, 6.f, Card);
+        text(face, title, { w / 2.f, FootH / 2.f }, 0.54f, w - 12.f, 0.5f, Text);
+        clickable(face, x, y, [cb] { cb(); }, 1.05f);
+    }
+
+    void header(std::string const& title, std::string const& sub) {
+        text(m_pageNode, title, { Pad + 2.f, Height - 18.f }, 0.78f, Inner - 48.f, 0.f, Text);
+        m_sub = text(m_pageNode, sub, { Pad + 2.f, Height - 32.f }, 0.46f, Inner - 48.f, 0.f, Muted);
+    }
+
+    void render(Page page) {
         m_page = page;
-        m_tracks.fill(nullptr);
-        m_knobs.fill(nullptr);
-        m_chips.fill(nullptr);
-        m_delayStatus = nullptr;
+        m_toggles.clear();
+        m_stripText.clear();
+        m_strip = nullptr;
+        m_delayText = m_sub = nullptr;
         if (m_pageNode) m_pageNode->removeFromParent();
         m_pageNode = CCNode::create();
         m_mainLayer->addChild(m_pageNode);
         m_controls = CCMenu::create();
         m_controls->setPosition({ 0.f, 0.f });
-        m_pageNode->addChild(m_controls);
-    }
+        m_pageNode->addChild(m_controls, 1);
+        float half = (Inner - 6.f) / 2.f;
+        if (page == Page::Main) {
+            header("Click Before Frames", "");
+            auto* master = blank(44.f, 26.f);
+            addToggle(master, 42.f, 13.f, 32.f, 17.f, [] { return assistanceOn(); });
+            clickable(master, Width - Pad - 44.f, Height - 38.f, [] {
+                toggleAssistance();
+                refreshStates();
+            });
 
-    // grid cell centers: two columns, rows down from the top of the body
-    static CCPoint cell(int column, int row, float top) {
-        float w = (Width - 2.f * Pad - Gap) / 2.f;
-        return { Pad + w / 2.f + static_cast<float>(column) * (w + Gap), top - static_cast<float>(row) * RowPitch };
-    }
-    static CCSize cellSize() {
-        return { (Width - 2.f * Pad - Gap) / 2.f, RowH };
-    }
-
-    void render(Page page) {
-        beginPage(page);
-        std::string version = Mod::get()->getVersion().toVString();
-        auto* layer = GameManager::get()->m_playLayer;
-        float bodyTop = Height - 74.f;
-
-        if (page == Page::Buffer) {
-            header("Click Before Frames", version + "  -  the menu key opens and closes this anywhere", true);
-            auto delay = cbfprofile::delayTicks();
-            std::string sub = delay == 0 ? std::string("timing set to Off") : fmt::format("holds a click back up to {:g}f", delay * TICK);
-            switchRow(0, { Width / 2.f, bodyTop }, { Width - 2.f * Pad, 36.f }, sub);
-            for (size_t i = 1; i < Switches.size(); ++i) {
-                int k = static_cast<int>(i) - 1;
-                switchRow(i, cell(k % 2, k / 2, bodyTop - 42.f), cellSize());
-            }
-            footer({ { "Timing", [this] { render(Page::Timing); } }, { "Tools", [this] { render(Page::Tools); } },
-                     { "Settings", [] { geode::openSettingsPopup(Mod::get()); } } });
-        }
-        else if (page == Page::Timing) {
-            header("Timing", "How long a click can be held back (1f = 4 physics ticks, wave at most 4f)", false);
-            m_delayStatus = text(m_pageNode, "Max delay", { Width / 2.f, bodyTop + 4.f }, 0.45f, Width - 2.f * Pad, { 0.5f, 0.5f });
-            float w = (Width - 2.f * Pad - 2.f * 8.f) / 3.f;
-            for (size_t i = 0; i < TimingLabels.size(); ++i) {
-                auto ticks = timingTicks(i);
-                float column = static_cast<float>(i % 3), row = static_cast<float>(i / 3);
-                CCNode* face = rounded({ w, RowH }, ColorButton);
-                if (!face) continue;
-                text(face, TimingLabels[i], { w / 2.f, RowH / 2.f }, 0.42f, w - 12.f, { 0.5f, 0.5f });
-                auto* item = CCMenuItemExt::createSpriteExtra(face, [i, ticks](CCMenuItemSpriteExtra*) {
-                    if (cbfprofile::delayTicks() != ticks) {
-                        buf.stage = ticks == 0 ? STAGE_COUNT - 1 : static_cast<int>(i);
+            text(m_pageNode, "Max delay", { Pad + 2.f, Height - 53.f }, 0.5f, 100.f, 0.f, Muted);
+            m_delayText = text(m_pageNode, "", { Width - Pad - 2.f, Height - 53.f }, 0.5f, 100.f, 1.f, Text);
+            float top = Height - 61.f;
+            m_strip = CCDrawNode::create();
+            m_strip->setPosition({ Pad, top - 20.f });
+            m_pageNode->addChild(m_strip);
+            float w = Inner / static_cast<float>(DelayCount);
+            for (int i = 0; i < DelayCount; ++i) {
+                auto* face = blank(w, 20.f);
+                m_stripText.push_back(text(face, fmt::format("{:g}", STAGES[i].ticksAll * TICK), { w / 2.f, 10.f }, 0.5f, w, 0.5f, Muted));
+                clickable(face, Pad + w * static_cast<float>(i), top - 20.f, [i] {
+                    if (cbfprofile::delayTicks() != STAGES[i].ticksAll) {
+                        buf.stage = i;
                         cycleStage(0);
                     }
                     refreshStates();
                 });
-                item->setPosition({ Pad + w / 2.f + column * (w + 8.f), bodyTop - 34.f - row * RowPitch });
-                m_controls->addChild(item);
-                m_chips[i] = face;
             }
-            footer({ { "Back", [this] { render(Page::Buffer); } }, { "Fine ticks & keys", [] { geode::openSettingsPopup(Mod::get()); } } });
+            card({ setting("Plan ahead", "judges a click with your next one in mind", "plan-ahead"),
+                   setting("Ship assist", "early ship clicks wait up to 1 frame", "ship-assist"),
+                   setting("Late clicks", "a click up to 2 frames late still counts", "rescue-inputs"),
+                   setting("Macro guide", "lines your clicks up with a macro", "macro-guide") },
+                top - 29.f, RowH);
+            button("Tools", Pad, Pad, half, [this] { render(Page::Tools); });
+            button("Settings", Pad + half + 6.f, Pad, half, [] { geode::openSettingsPopup(Mod::get()); });
         }
-        else if (page == Page::Tools) {
-            header("Tools", "Logs, statistics and the guide macro", false);
-            auto sz = cellSize();
-            button("Copy log", cell(0, 0, bodyTop), sz, [] { exportConsole(); });
-            button("Statistics", cell(1, 0, bodyTop), sz, [] { FLAlertLayer::create("Statistics", statsText(), "OK")->show(); });
-            button("Logs folder", cell(0, 1, bodyTop), sz, [] {  // v4.7: the full logs are in logs/full
+        else {
+            header("Tools", "Guide macro: " + guideStatus());
+            auto* mod = Mod::get();
+            std::vector<Row> rows { setting("Full log", nullptr, "full-log"), setting("Route preview (test)", nullptr, "route-preview"),
+                { "Pause menu icon", nullptr, [mod] { return mod->getSavedValue<bool>("pause-button", false); },
+                    [mod] { mod->setSavedValue("pause-button", !mod->getSavedValue<bool>("pause-button", false)); } } };
+            if (GameManager::get()->m_playLayer) {
+                rows.push_back({ "Show log on screen", nullptr, [] { return buf.panelOpen; }, [] {
+                    buf.panelOpen = !buf.panelOpen;
+                    refreshPanel();
+                } });
+            }
+            float y = card(rows, Height - 46.f, SmallRowH) - 9.f - FootH;
+            button("Copy log", Pad, y, half, [] { exportConsole(); });
+            button("Logs folder", Pad + half + 6.f, y, half, [] {  // v4.7: the full logs are in logs/full
                 std::error_code ec;
                 auto dir = saveDir() / "logs";
                 std::filesystem::create_directories(dir / "full", ec);
                 if (!ec) file::openFolder(toAsp(dir));
             });
-            button("Pick guide macro", cell(1, 1, bodyTop), sz, [] { geode::openSettingsPopup(Mod::get()); });
-            button(Mod::get()->getSavedValue<bool>("pause-button", false) ? "Pause icon: on" : "Pause icon: off", cell(0, 2, bodyTop), sz,
-                [this] {
-                    auto* mod = Mod::get();
-                    mod->setSavedValue("pause-button", !mod->getSavedValue<bool>("pause-button", false));
-                    render(Page::Tools);
-                });
-            // v4.15: Playback (autoplay with a Discord link) and Run check are off the menu
-            if (layer) {
-                button(buf.panelOpen ? "Hide log" : "Show log", cell(1, 2, bodyTop), sz, [this] {
-                    buf.panelOpen = !buf.panelOpen;
-                    refreshPanel();
-                    render(Page::Tools);
-                });
-            }
-            text(m_pageNode, "Macro guide: " + guideStatus(), { Width / 2.f, 50.f }, 0.3f, Width - 2.f * Pad, { 0.5f, 0.5f }, ColorMuted);
-            footer({ { "Back", [this] { render(Page::Buffer); } } });
-        }
-        else {
-            header("Playback", "Autoplay with your own macros", false);
-            float full = Width - 2.f * Pad;
-            if (!account::isLinked()) {
-                if (account::linking) {
-                    text(m_pageNode, "Waiting for Discord...", { Width / 2.f, bodyTop }, 0.42f, full, { 0.5f, 0.5f });
-                }
-                else {
-                    button("Link with Discord", { Width / 2.f, bodyTop }, { full, RowH }, [this] {
-                        account::startLink();
-                        render(Page::Playback);
-                    }, true);
-                }
-                text(m_pageNode, account::status, { Width / 2.f, bodyTop - RowPitch }, 0.32f, full, { 0.5f, 0.5f }, ColorMuted);
-            }
-            else if (layer && !layer->m_isPlatformer) {
-                button(autoplay.active ? "Stop autoplay" : "Start autoplay", { Width / 2.f, bodyTop }, { full, RowH }, [this] {
-                    if (autoplay.active) stopAutoplay("");
-                    else {
-                        std::string why;
-                        if (!startAutoplay(&why)) FLAlertLayer::create("Autoplay", why, "OK")->show();
-                    }
-                    render(Page::Playback);
-                }, true);
-                auto sz = cellSize();
-                button("Choose macro", cell(0, 1, bodyTop), sz, [] {
-                    if (auto* picker = MacroPicker::create()) picker->show();
-                });
-                button(Mod::get()->getSavedValue<bool>("autoplay-takeover", false) ? "Take over: on" : "Take over: off", cell(1, 1, bodyTop), sz,
-                    [this] {
-                        bool value = !Mod::get()->getSavedValue<bool>("autoplay-takeover", false);
-                        Mod::get()->setSavedValue("autoplay-takeover", value);
-                        if (autoplay.active) {
-                            autoplay.takeOver = value;
-                            if (autoplay.tag) autoplay.tag->setString(value ? "AUTOPLAY - TAKE OVER" : "AUTOPLAY");
-                        }
-                        render(Page::Playback);
-                    });
-            }
-            else {
-                text(m_pageNode, "Open a classic level to use autoplay.", { Width / 2.f, bodyTop }, 0.4f, full, { 0.5f, 0.5f });
-            }
-            button("Macros folder", { Width / 2.f, bodyTop - 2.f * RowPitch }, { full, RowH }, [] {
-                std::error_code ec;
-                std::filesystem::create_directories(macroDir(), ec);
-                if (!ec) file::openFolder(toAsp(macroDir()));
-            });
-            footer({ { "Back", [this] { render(Page::Tools); } } });
+            y -= FootH + 6.f;
+            button("Statistics", Pad, y, half, [] { FLAlertLayer::create("Statistics", statsText(), "OK")->show(); });
+            button("Pick macro", Pad + half + 6.f, y, half, [] { geode::openSettingsPopup(Mod::get()); });
+            button("Back", Pad, Pad, Inner, [this] { render(Page::Main); });
         }
         refreshStates();
         handleTouchPriority(this);
     }
 
-    void update(float) override {
-        if (m_page == Page::Playback && account::dirty) {
-            account::dirty = false;
-            render(Page::Playback);
-        }
-    }
-
     bool init() {
         if (!Popup::init(Width, Height, "GJ_square01.png")) return false;
-        // a 1.5 unit edge around a dark panel
-        if (auto* edge = rounded({ Width, Height }, ColorEdge)) {
-            if (m_bgSprite) m_bgSprite->setVisible(false);
-            edge->setPosition({ Width / 2.f, Height / 2.f });
-            m_mainLayer->addChild(edge, -3);
-            if (auto* bg = rounded({ Width - 3.f, Height - 3.f }, ColorPanel)) {
-                bg->setPosition({ Width / 2.f, Height / 2.f });
-                m_mainLayer->addChild(bg, -2);
-            }
+        if (m_bgSprite) m_bgSprite->setVisible(false);
+        auto* bg = CCDrawNode::create();
+        for (float g : { 5.f, 3.5f, 2.f }) {
+            box(bg, -g, -g - 1.5f, Width + 2.f * g, Height + 2.f * g, 12.f + g, col({ 0, 0, 0 }, 0.13f));  // soft shadow
         }
+        box(bg, 0.f, 0.f, Width, Height, 12.f, col(Edge));
+        box(bg, 0.8f, 0.8f, Width - 1.6f, Height - 1.6f, 11.2f, col(Panel));
+        m_mainLayer->addChild(bg, -2);
+        auto* x = CCNode::create();
+        x->setContentSize({ 20.f, 20.f });
+        x->setAnchorPoint({ 0.5f, 0.5f });
+        auto* d = CCDrawNode::create();
+        box(d, 0.f, 0.f, 20.f, 20.f, 10.f, col(Edge));
+        box(d, 0.8f, 0.8f, 18.4f, 18.4f, 9.2f, col(Card));
+        d->drawSegment({ 7.f, 7.f }, { 13.f, 13.f }, 0.9f, col(Text));
+        d->drawSegment({ 7.f, 13.f }, { 13.f, 7.f }, 0.9f, col(Text));
+        x->addChild(d);
+        this->setCloseButtonSpr(x, 1.f);
         s_open = this;
-        render(Page::Buffer);
-        scheduleUpdate();
+        render(Page::Main);
         return true;
-    }
-
-    static bool switchValue(size_t i) {
-        auto const* key = Switches[i].key;
-        if (!key) return assistanceOn();
-        auto* mod = Mod::get();
-        return mod->hasSetting(key) && mod->getSettingValue<bool>(key);
     }
 
 public:
@@ -481,31 +420,29 @@ public:
 
     static void refreshStates() {
         if (!s_open) return;
-        if (s_open->m_page == Page::Timing) {
-            auto delay = cbfprofile::delayTicks();
-            for (size_t i = 0; i < s_open->m_chips.size(); ++i) {
-                tint(s_open->m_chips[i], timingTicks(i) == delay ? ColorAccent : ColorButton);
-            }
-            if (auto* status = s_open->m_delayStatus) {
-                auto value = delay == 0 ? std::string("Assistance off") :
-                    fmt::format("{}: {:g}f ({} ticks)", buf.killed ? "Off, delay set to" : "Max delay", delay * TICK, delay);
-                status->setString(value.c_str());
-                status->limitLabelWidth(Width - 2.f * Pad, 0.45f, 0.12f);
-            }
-            return;
+        for (auto& t : s_open->m_toggles) {
+            drawToggle(t, t.get());
         }
-        if (s_open->m_page != Page::Buffer) return;
-        for (size_t i = 0; i < Switches.size(); ++i) {
-            bool on = switchValue(i);
-            tint(s_open->m_tracks[i], on ? ColorOn : ColorOff);
-            if (auto* knob = s_open->m_knobs[i]) {
-                knob->setPosition({ on ? 25.f : 9.f, 9.f });
+        if (s_open->m_page != Page::Main) return;
+        auto delay = cbfprofile::delayTicks();
+        bool on = assistanceOn();
+        if (auto* strip = s_open->m_strip) {
+            strip->clear();
+            box(strip, 0.f, 0.f, Inner, 20.f, 7.f, col(Well));
+            float w = Inner / static_cast<float>(DelayCount);
+            for (int i = 0; i < DelayCount; ++i) {
+                bool picked = STAGES[i].ticksAll == delay;
+                if (picked) {
+                    box(strip, w * static_cast<float>(i) + 2.f, 2.f, w - 4.f, 16.f, 5.f, col(on ? Accent : Off));
+                }
+                s_open->m_stripText[i]->setColor(picked ? Text : Muted);
             }
         }
-        if (s_open->m_headPillText) {
-            bool on = assistanceOn();
-            s_open->m_headPillText->setString(on ? "ON" : "OFF");
-            tint(s_open->m_headPill, on ? ColorOn : ColorDanger);
+        if (s_open->m_delayText) {
+            s_open->m_delayText->setString(delay == 0 ? "off" : fmt::format("{:g} frames", delay * TICK).c_str());
+        }
+        if (s_open->m_sub) {
+            s_open->m_sub->setString((Mod::get()->getVersion().toVString() + (on ? "  -  on" : "  -  off")).c_str());
         }
     }
 
@@ -520,4 +457,3 @@ public:
         popup->show();
     }
 };
-

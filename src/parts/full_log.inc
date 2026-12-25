@@ -41,8 +41,7 @@
             buf.waveV46, buf.waveMargin, buf.waveHorizon, buf.spamGap, buf.robotSmart, buf.spiderSmart, buf.shipBuffer, buf.shipMaxDelay);
         // v3.7.7: the assists you can switch, and whether Wide can work in this level
         // v4.15: Wide clicks and the straight-fly guard switches are gone (neither did anything)
-        text += fmt::format("straight fly {} | rescue {} | killswitch {}\n", buf.straightFly ? "on" : "off",
-            buf.lateRescue ? "on (late rescue, every mode)" : "off", buf.killed ? "OFF (all assistance off)" : "ready");
+        text += fmt::format("late clicks {} | killswitch {}\n", buf.lateClicks ? "on" : "off", buf.killed ? "OFF (all assistance off)" : "ready");
         text += fmt::format("plan ahead {} | route preview {} | macro guide: {}\n", buf.planAhead ? "on" : "off",
             buf.routePreview ? "on (test, changes no inputs)" : "off", guideStatus());  // v4.2
         text += fmt::format("movers: avoid {} predict {}\n",
@@ -135,9 +134,9 @@
                 fullLog.inputs, fullLog.held, fullLog.inputs - fullLog.held, fullLog.saves, fullLog.noSaves, fullLog.slow,
                 fullLog.timeouts, avg, fullLog.msMax));
             fullWrite(fmt::format("attempts {}, deaths {}, completed {}", fullLog.attempts, fullLog.deaths, fullLog.completes));
-            if (buf.lateRescue || fullLog.lateMade > 0) {  // v4.22
-                fullWrite(fmt::format("late rescue: {} made for you, your own came late after {} of them, {} deaths within 60t of one",
-                    fullLog.lateMade, fullLog.lateYours, fullLog.lateDeaths));
+            if (buf.lateClicks || fullLog.lateFixed > 0) {  // v4.23
+                fullWrite(fmt::format("late clicks: {} counted earlier, {} couldn't be fixed, {} deaths within 60t of a fixed one",
+                    fullLog.lateFixed, fullLog.lateNot, fullLog.lateDeaths));
             }
             fullWrite(fmt::format("frames over 25 ms: {}", wall.slowFrames));
             if (auto preview = routePreviewSummary(); !preview.empty()) {
@@ -218,7 +217,7 @@
         fullLog.causePct.clear();
         fullLog.checks = fullLog.checksOff = 0;
         fullLog.waveRescues = fullLog.waveRescueDeaths = 0;
-        fullLog.lateMade = fullLog.lateYours = fullLog.lateDeaths = 0;
+        fullLog.lateFixed = fullLog.lateNot = fullLog.lateDeaths = 0;
         wall.slowFrames = 0;
         std::fill(&fullLog.errHist[0][0], &fullLog.errHist[0][0] + 8, 0);
         fullLog.lastMatterClock = -1;
@@ -324,16 +323,12 @@
             fullLog.msMax = std::max(fullLog.msMax, ms);
         }
         bool judged = checked && buf.lastBase >= -1;
-        if (checked && buf.rescueCopy) {  // v4.22: nothing was judged; what it did for you is what counts
-            fullWrite(fmt::format("[{:>6}] input #{}: {}{} at {:.2f}% (x {:.0f}, y {:.0f}, {}) -> already made for you by the late rescue",
-                logClock, fullLog.inputs, down ? "press" : "release", isPlayer1 ? "" : " (P2)", layer->getCurrentPercent(),
-                p->getPositionX(), p->getPositionY(), modeName(p)));
+        if (checked && lateAfter >= 0) {  // v4.23: made after you hit something: the cause is judged from the one before
+            fullWrite(fmt::format("[{:>6}] input #{}: {}{} at {:.2f}% (x {:.0f}, y {:.0f}, {}) -> came {}t after you crashed", logClock,
+                fullLog.inputs, down ? "press" : "release", isPlayer1 ? "" : " (P2)", layer->getCurrentPercent(), p->getPositionX(),
+                p->getPositionY(), modeName(p), lateAfter));
             fullLog.lastInputClock = logClock;
-            fullLog.lastInput = fmt::format("{} (already made for you)", down ? "press" : "release");
-            if (held) {
-                --fullLog.held;
-                --fullLog.attemptHeld;
-            }
+            fullLog.lastInput = fmt::format("{} ({}t after the crash)", down ? "press" : "release", lateAfter);
             return;
         }
         std::string what = !checked ? std::string("passed (assistance off)")
@@ -502,11 +497,11 @@
         std::string by = object ? fmt::format("obj {} (type {}) at dx {:.1f} dy {:.1f}", object->m_objectID, static_cast<int>(object->m_objectType),
                                       object->getPositionX() - player->getPositionX(), object->getPositionY() - player->getPositionY())
                                 : std::string("no object (crushed / out of bounds)");
-        int gap = fullLog.lastInputClock >= 0 ? logClock - fullLog.lastInputClock : -1;
+        int gap = fullLog.lastInputClock >= 0 ? std::max(0, logClock - lateLag - fullLog.lastInputClock) : -1;
         std::string last = gap >= 0 ? fmt::format("last input {}t before: {}", gap, fullLog.lastInput) : std::string("no input yet");
         // v4.10: the cause is judged from the last input that changed anything (input #N); an
         // unjudged cube release after it doesn't restart the count
-        int gapM = fullLog.lastMatterClock >= 0 ? logClock - fullLog.lastMatterClock : gap;
+        int gapM = fullLog.lastMatterClock >= 0 ? std::max(0, logClock - lateLag - fullLog.lastMatterClock) : gap;
         if (gapM != gap && gapM >= 0 && fullLog.lastNo > 0) {
             last += fmt::format(" (judged from input #{}, {}t before)", fullLog.lastNo, gapM);
         }
@@ -519,7 +514,7 @@
         }
         if (lateWatch.active && logClock - lateWatch.tick <= st(60)) {  // v4.22
             ++fullLog.lateDeaths;
-            last += fmt::format(" | {}t after a LATE RESCUE", logClock - lateWatch.tick);
+            last += fmt::format(" | {}t after a LATE CLICK", logClock - lateWatch.tick);
         }
         fullCheckFinish(true);
         std::string key = cause.substr(0, cause.find_first_of(":("));

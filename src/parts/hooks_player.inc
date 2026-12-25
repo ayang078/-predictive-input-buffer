@@ -62,11 +62,13 @@ class $modify(BufPlayerObject, PlayerObject) {
                 }
                 benchStart(layer, this);
             }
-            driftStep(this);
-            trustStep(this);
-            logCheckStep(this);  // v4.9
-            checkDistrustStep(); // v4.14
-            saveMarkTick();
+            if (!lateGrace.active) {  // v4.23: not while a death is waiting for your click
+                driftStep(this);
+                trustStep(this);
+                logCheckStep(this);  // v4.9
+                checkDistrustStep(); // v4.14
+                saveMarkTick();
+            }
             if (fullLog.pend.size() > (1u << 20)) {
                 fullFlush();  // v4.14: a long run with no death: written between clicks, not in one
             }

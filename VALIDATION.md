@@ -1,17 +1,17 @@
-# What to check in play for v4.22.0
+# What to check in play for v4.23.0
 
 Nothing here has been run in Geometry Dash yet. `python3 tests/run.py` covers the rules on toy levels only.
 
 | Try | Expected | Log line |
 |---|---|---|
-| Late rescue off (default) | Clicks behave as in v4.21 | header: `rescue off` |
-| Press 9 in a level | Short note on screen, menu switch changes | `late rescue switched ON` |
-| Late rescue on, click late on purpose (cube, wave, ship) | It clicks at the last workable tick, your own is skipped, no double jump | `LATE RESCUE: made a ...`, then `yours came Nt after it` |
-| Late rescue on, no input at all | One click at most, then nothing until you click | `your own never came` |
-| Late rescue on, click on time | Nothing extra | no `LATE RESCUE` lines |
-| Die ten times at one checkpoint | Even respawns | `respawn:` lines: compare "the game" with "this mod" |
-| Type 8 or 9 in the level search | Nothing switches | none |
-| Leave the level, open the log | Complete, ends with the summary | `frames over 25 ms:` |
+| Late clicks on, click on time | Nothing extra | no `LATE CLICK` lines |
+| Late clicks on, no input at all | You die as always (4 ticks later) | none |
+| Late clicks on, click a little late (cube, wave, ship, orb) | You go on as if you'd clicked earlier; a small jump at most | `LATE CLICK: counted your press Nt earlier` |
+| Much too late | You die | `LATE CLICK: not fixable` or `came Nt after you crashed` |
+| After a counted click: icon rotation, trail, gravity, next jump | All normal | none |
+| Another mod's noclip on | Works as before | none |
+| Ship with your usual settings | Same as v4.22 with Straight fly off | none |
+| Press 7 | New menu, every switch and delay works, Tools and Back work | none |
 
 ---
 

@@ -1,21 +1,20 @@
-# BASU 4.22.0 (Geode)
+# BASU 4.23.0 (Geode)
 
 The 4.0.3 Legacy buffer with **Plan ahead** (cube, ball and orb clicks judged
 with the next click in mind), **10f / 12f** presets and an optional
 **Macro guide**. Wave and ship play exactly as in 4.0.3. The unchanged mod ID
 keeps your saved settings.
 
-- **7** opens the compact menu: Assistance, Plan ahead, Ship assist, Straight fly,
-  Late rescue, Route preview, Macro guide, Full log. **Timing** has the presets (0.5f to 12f).
-  **Tools** shows which guide macro is loaded and opens the settings to pick one.
+- **7** opens the menu: the main switch, Max delay (0.5f to 12f), Plan ahead, Ship assist, Late clicks,
+  Macro guide. **Tools** has the logs, statistics, Full log, Route preview and the pause icon.
 - **8** toggles assistance. A small green light in the top-left means it's off.
-- **9** switches **Late rescue** on or off: makes a click for you at the last moment it still
-  works when yours is late, then skips yours. Off by default.
+- **9** switches **Late clicks** on or off: your own click up to 2 frames late counts as if it had been on
+  time. Nothing is ever clicked for you. Off by default.
 - **F8** copies the log; it's also copied by itself when you leave a level, and kept in the `logs` folder.
 
 ### Install
 
-Use the prebuilt **`basu.input-buffer-v4.22.0.geode`** (Windows x64,
+Use the prebuilt **`basu.input-buffer-v4.23.0.geode`** (Windows x64,
 Geometry Dash 2.2091, Geode 6.0.0). With the game closed, replace the BASU
 file in `geode/mods`, keeping only one `basu.input-buffer` package there.
 It's built by GitHub Actions (`.github/workflows/v4.yml`), so there's no

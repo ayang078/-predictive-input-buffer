@@ -1,3 +1,13 @@
+# v4.23.0
+
+From your two Dec 25 logs on v4.22 (Verdant Landscape, Defeated Circles) and what you said about them:
+
+- **Late rescue is gone. It never clicks for you any more.** It had clicked 297 times in those two runs. 128 times you never clicked at all, and 90 of those ended in a death within 60 ticks. But when your own click came within a tick of it, only 2 of 45 did. Your clicks were right, just late.
+- **New: Late clicks** (same switch and key, **9**). When your own click crashes and waiting can't save it, the mod checks whether the same click up to 2 frames earlier would have made it. If so, you go on from there as if you'd clicked on time. You may see a small jump of your icon. No click from you means nothing happens, and a click that makes it by itself is never touched.
+- **A crash waits up to 17 ms for your click.** 28 of your 169 late clicks came at the crash or within 4 ticks after it. If none comes, or it wouldn't have helped, you die as always.
+- **Straight fly is removed.** It was off for you, so your ship plays as it did.
+- **New menu:** about half the size, a cleaner look that texture packs don't change, and the max delay on the front page. Full log, Route preview and the pause icon moved to Tools.
+
 # v4.22.0
 
 From your Dec 25 logs, and what you said about respawns:

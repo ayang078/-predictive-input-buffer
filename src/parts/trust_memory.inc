@@ -167,7 +167,7 @@
     void saveWatchDeath() {
         if (autoWatch.active) {
             autoWatch.active = false;
-            int at = tickCount - autoWatch.clickTick;
+            int at = tickCount - lateLag - autoWatch.clickTick;
             if (at >= 0 && at <= autoWatch.safeAt) {
                 ++autoUntrusted[autoWatch.slice];  // auto clicks only: your own clicks' saves here are judged as before
                 say("AUTO click: you died {}t after it (its forecast said fine until t{}): no more auto clicks at this spot this session",
@@ -178,7 +178,7 @@
             return;
         }
         saveWatch.active = false;
-        int at = tickCount - saveWatch.clickTick;
+        int at = tickCount - lateLag - saveWatch.clickTick;
         // v4.13: only a death the forecast vouched against (it said fine until safeAt) counts; a death
         // after that, even 1 tick (Shardscapes: "fine until t125", died at t126), is a later obstacle
         if (at >= 0 && at <= saveWatch.until) {
@@ -289,7 +289,7 @@
                 continue;
             }
             m.active = false;
-            int at = tickCount - m.tick;
+            int at = tickCount - lateLag - m.tick;
             if (at < 0 || at > st(60)) {
                 continue;
             }
