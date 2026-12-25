@@ -153,8 +153,11 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
                 snapshotObject(object);
                 return true;
             }
-            if (buf.simUsed.contains(object)) {
+            if (buf.simUsed.contains(object) || ghostSpent(player, object)) {
                 return false;
+            }
+            if (buf.recordUsed) {
+                buf.recordUsed->push_back(object);
             }
             if (buf.recordTouch) {
                 buf.recordTouch->push_back({ buf.simTick, object->m_objectID, static_cast<int>(object->m_positionX), static_cast<int>(object->m_positionY) });
@@ -162,7 +165,12 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
             snapshotObject(object);
             return true;
         }
-        return GJBaseGameLayer::canBeActivatedByPlayer(player, object);
+        bool ok = GJBaseGameLayer::canBeActivatedByPlayer(player, object);
+        if (ok && object && player && !object->m_isMultiActivate && (player == m_player1 || player == m_player2) &&
+            !typeinfo_cast<RingObject*>(object)) {
+            buf.realUsedAt[player == m_player2 ? 1 : 0].try_emplace(object, tickCount);  // v4.25
+        }
+        return ok;
     }
 
     void collisionCheckObjects(PlayerObject* player, std::vector<GameObject*>* objects, int objectCount, float dt) {

@@ -25,21 +25,27 @@ int tickCount = 0;
 struct {
     bool simAborted = false, smart = true;
     float firstStep = 1.f;
+    double budgetMs = 1000.0;
+    int orbUsedTick = -1;
     long nearSeen = 0, nearKept = 0, nearHits = 0;
 } buf;
 template <class... A> void say(char const*, A&&...) {}
 int st(int n) { return n; }
 constexpr int SAME_CRASH_TRIES = 4;
 int searchFrom = 1, budgetCutK = 0, sameTries = 4, dbgBestK = 0, dbgBestRet = -1, subK = -1, subLo = 0, subHi = 0, subCarry = -1;
+bool quickScore = false, pressSearch = false, pressOwn = false, needOrb = false;
+int idleFor = -1;
 bool searchAborted = false, resumeNow = false, crashFixed = false, pressCausedCrash = false, marginUsed = false;
 enum class SimEnd { Ok, StopSearch };
 double searchBudget() { return 1000.0; }
+double clickMs() { return 0.0; }
 bool clickOverTime() { return false; }
 bool noPressLivesPast(PlayLayer*, PlayerObject*, PlayerObject*, bool, int) { return false; }
 
 // the level: how long a press k ticks from now lives after it, and how many forecasts a tick has time for
 std::function<int(int)> lives;
 int room = 1000;
+int orbUntil = 0;  // a press before this one is still inside the orb
 int simulateOrbs(PlayLayer*, PlayerObject*, PlayerObject*, bool, int k, bool, int, int, int, SimEnd* end) {
     *end = SimEnd::Ok;
     if (room-- <= 0) {
@@ -47,6 +53,7 @@ int simulateOrbs(PlayLayer*, PlayerObject*, PlayerObject*, bool, int k, bool, in
         *end = SimEnd::StopSearch;
         return 0;
     }
+    buf.orbUsedTick = k < orbUntil ? k : -1;
     return lives(k);
 }
 #include "cube_search.inc"
@@ -82,6 +89,36 @@ int main() {
     room = 0;  // not even +1 fit (Shadow KOCMOC 69.39% and 75.88%)
     assert(search(180, 48, 64) == 0 && searchAborted && budgetCutK == 0);
     room = 1000;
+
+    // v4.25: early in the air (Kyouki 10.03%, 63.6%): every press before +18 hits the spike above you at
+    // t9..t12, not pressing lives 40 ticks. Without that known, four same crashes ended it.
+    lives = [](int k) { return k >= 18 && k <= 24 ? 129 : k < 12 ? std::max(0, 9 - k) : 8; };
+    sameTries = 4;
+    auto small = [&](int max) {
+        int landed = 0;
+        searchAborted = buf.simAborted = crashFixed = false;
+        return searchTwoPass(129, max, 9, &landed, [](int k, int target, SimEnd* e) {
+            return simulateOrbs(nullptr, nullptr, nullptr, false, k, true, 129, 9, target, e);
+        }, true);
+    };
+    idleFor = 9;
+    assert(search(129, 48, 9) == 0 && small(48) == 0 && crashFixed);
+    pressSearch = pressOwn = true;
+    idleFor = 40;
+    assert(search(129, 39, 9) == 18 && small(39) == 18);
+    room = 9;  // out of time on the way: goes on with the timing it was cut off at
+    assert(small(39) == 0 && searchAborted && budgetCutK > 0 && budgetCutK < 18);
+    room = 1000;
+    // late in an orb (Kyouki 47.94%): the press uses it and hits the spike below. A press after you've
+    // fallen out of it does nothing and lives, and that isn't a save
+    needOrb = true;
+    orbUntil = 4;
+    lives = [](int k) { return k < 4 ? 6 - k : 129; };
+    assert(search(129, 48, 6) == 0 && small(48) == 0 && !searchAborted && budgetCutK == 0);
+    needOrb = false;
+    assert(search(129, 48, 6) == 4);  // (without the rule it was)
+    pressSearch = pressOwn = false;
+    idleFor = -1;
 
     // the object lists: only what matters is kept, order the same, a changed list is seen
     std::vector<GameObject> objects(400);

@@ -1,7 +1,7 @@
 # Click Before Frames (BASU input buffer): project overview
 
 This document explains the whole project for someone (a person or another AI) who has the
-source and needs to work on it. It describes v4.24.0. Read it before changing anything.
+source and needs to work on it. It describes v4.25.0. Read it before changing anything.
 
 ## 1. What the mod is
 
@@ -278,6 +278,7 @@ menu key 7, then **Tools**, then **Logs folder**.
 - **4.10.0**: wave next-turn windows, strict Wave wall rescue (off by default), truer death causes in the full log, code split into parts.
 - **4.11.0**: a landing only counts as safe if the next 6 ticks are survived (or a jump right at landing makes it); saves made without time for a trust check are still watched by their forecast's safe end.
 - **4.12.0**: Rescue works with the alternate jump key; wave saves leave the next turn more time (the v4.10 scoring now actually runs); spam saves need slack; Ship assistance (setting, on); runs through mode portals can count; searches that run out of time go on next tick.
+- **4.25.0**: `ghostSpent` / `realUsedAt`: the ghost can't take a gravity portal, pad or size portal you already used; Late clicks replays clicks that used an orb (`own`, `replayFrom`, `replayUsed`), 12 ticks back outside wave / ship; `idleLives` (how long you live without pressing) bounds and extends every press search, `pressResume` up to 4 ticks; `needOrb` / `lostOrb`; a forecast check has to fail twice at a spot; `simulateOrbs` skips its three extra runs when no orb was auto clicked.
 - **4.24.0**: the late crash rule skips crashes right at the landing (`baseBadLanding`); a search cut off inside a timing goes on (`searchAborted`), without a new base run (`QueuedInput::base`), up to 3 ticks when the crash is 60+ ticks off; aim after resumed searches; Late clicks for a press's own jump up to 120 ticks and up to 4 ticks of looking; letter blocks (D, J, S, H, F) in the forecast; `NearCache`; the plain run isn't repeated after a failed re-jump.
 - **4.23.0**: Late clicks replaces Late rescue (your own late click counts up to 8 ticks earlier; nothing is clicked for you; a death waits 4 ticks for a click); Straight fly removed; new small menu.
 - **4.22.0**: Late rescue for every mode; the full log written on its own thread; trigger / mover state reset per attempt and restored per checkpoint; the level's trigger list extended instead of rebuilt when objects are added; trigger self-check capped at 300 objects; respawn and slow-frame timing in the log.

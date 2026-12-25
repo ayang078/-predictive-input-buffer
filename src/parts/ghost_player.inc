@@ -381,7 +381,6 @@
     int lastRobotRelease = -100000;
     bool robotQuickPress = false;   // the press being decided came right after a robot release
     constexpr int ROBOT_QUICK = 40; // ticks
-    int tickCount = 0;
 
     enum class InputKind { Tap, Wave, Robot, Other };
     int pressTick = -1;

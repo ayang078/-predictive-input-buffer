@@ -1,11 +1,17 @@
-# Handoff brief: Click Before Frames (BASU), v4.24.0
+# Handoff brief: Click Before Frames (BASU), v4.25.0
 
 This is for another model (or person) picking up the mod. Read it first, then
 `PROJECT_OVERVIEW.md` (how the mod works), then `RECENT_CHANGES.md` (every change since
 4.9.1 and the evidence behind it). Sections 0-6 were written on Dec 17-18 2026 for v4.15 and are kept
 for their findings; section "NOW" is the current state and wins where they differ.
 
-## NOW (Dec 25 2026, v4.24.0)
+## NOW (Dec 25 2026, v4.25.0)
+
+**State:** v4.25.0, not played yet. The player on v4.24: "as long as i am clicking anywhere near the right time [...] it
+should be the right one", "don't change the buffer too much", and not specific to Kyouki. See RECENT_CHANGES.md, v4.25.0.
+Open: late clicks in dual, and cube clicks while the other half of a dual is a ship (max 4 ticks).
+
+## Before that (Dec 25 2026, v4.24.0)
 
 **State:** v4.24.0, not played yet. It answers four logs on v4.23 and "I don't understand how I literally can't
 just buffer those" about cube clicks in Slaughterhouse and Shadow KOCMOC. See RECENT_CHANGES.md, v4.24.0. The player

@@ -262,6 +262,7 @@
     std::array<SaveMark, 6> saveMarks {};
     size_t saveMarkNext = 0;
     int realPresses = 0, realInputs = 0;
+    std::unordered_map<int, int> forecastStrikes;  // v4.25: slice -> forecasts that went wrong there
     std::unordered_map<int, int> followedStrikes;  // slice -> deaths after a save you followed up on
 
     void markSave(PlayerObject* p1, PlayerObject* p2, int delay) {
@@ -335,6 +336,20 @@
             return;
         }
         logCheck.distrusted = true;
+        // v4.25: from the second time on. One miss (a trigger, a moving block) switched the buffer off around
+        // there for the whole session: 36 spots in two Kyouki sessions, and 34 deaths with nothing tried.
+        {
+            int s = static_cast<int>(std::floor(logCheck.clickX / 15.f));
+            int sum = 0;
+            for (int k = s - 3; k <= s + 3; ++k) {
+                auto it = forecastStrikes.find(k);
+                sum += it == forecastStrikes.end() ? 0 : it->second;
+            }
+            ++forecastStrikes[s];
+            if (sum < 1) {
+                return;
+            }
+        }
         distrustAround(logCheck.clickX, fmt::format("the forecast was {:.0f} units off {}t after a click", logCheck.wrongErr,
                                                     logCheck.wrongAt),
             logCheck.wrongAt);

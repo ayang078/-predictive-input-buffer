@@ -106,6 +106,7 @@ Result run(Level const& l, std::vector<int> const& clicks, bool on) {
     int releaseAt = -1;
     int hit = -1;         // the tick you hit something: waits GRACE ticks for a click
     int need = l.mode == Cube ? 60 : 50;
+    int back = l.mode == Cube ? basu::LATE_MAX_CLICK : basu::LATE_MAX_TICKS;
     for (int t = 0; t < l.length; ++t) {
         past.push_back(p);
         if (l.mode == Cube && t == releaseAt) {
@@ -122,8 +123,8 @@ Result run(Level const& l, std::vector<int> const& clicks, bool on) {
                     steps.push_back({ k, past[k].held, 0, 1.f, 0, false });
                 }
                 int until = hit >= 0 ? hit : t, n = static_cast<int>(steps.size());
-                for (int i = basu::lateNext(steps, n, until, down, 0, basu::LATE_MAX_TICKS); i >= 0;
-                     i = basu::lateNext(steps, n, until, down, i + 1, basu::LATE_MAX_TICKS)) {
+                for (int i = basu::lateNext(steps, n, until, down, 0, back); i >= 0;
+                     i = basu::lateNext(steps, n, until, down, i + 1, back)) {
                     P q = past[steps[i].tick];
                     press(l, q, down);
                     bool alive = true;

@@ -1,3 +1,14 @@
+# What to check in play for v4.25.0
+
+| Try | Expected | Log line |
+|---|---|---|
+| Click an orb a little late, any level | You go on as if clicked in time | `LATE CLICK: counted ... with the orb` |
+| The same orb, next jump and gravity after such a fix | Normal, orb not usable twice | none |
+| Click up to 12 ticks early into a spike above | Held until it works | `SAVED`, `search went on Nt` |
+| Kyouki 9.3%, robot blue orb | Forecast matches | no `gravity differ` check there |
+| Gravity portal / pad, click right after it | Forecast matches | no `the forecast used: t0 obj 10 / 11 / 67` |
+| Late click the mod can't help | You die as always | `LATE CLICK: not looked at (why)` |
+
 # What to check in play for v4.24.0
 
 | Try | Expected | Log line |

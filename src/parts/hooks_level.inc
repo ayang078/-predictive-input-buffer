@@ -287,8 +287,11 @@ class $modify(BufPlayLayer, PlayLayer) {
         verifiedFor.clear();    // v4.16
         buf.realOrbs[0].clear();  // v4.20
         buf.realOrbs[1].clear();
+        buf.realUsedAt[0].clear();
+        buf.realUsedAt[1].clear();
         autoUntrusted.clear();  // v4.13
         followedStrikes.clear();  // v4.14
+        forecastStrikes.clear();  // v4.25
         clearSaveMarks();
         trust.active = false;
         guideLoad(this, true);  // v4.2 macro guide
@@ -472,6 +475,8 @@ class $modify(BufPlayLayer, PlayLayer) {
         fullClose("left the level");  // v4.7
         buf.realOrbs[0].clear();  // v4.20: no stale object pointers across levels
         buf.realOrbs[1].clear();
+        buf.realUsedAt[0].clear();
+        buf.realUsedAt[1].clear();
         assist::OffDot::sync(this, true);
         wideForget();
         benchFinish();
@@ -525,6 +530,8 @@ class $modify(BufPlayLayer, PlayLayer) {
         // v4.20: a restart / respawn resets the orbs too
         buf.realOrbs[0].clear();
         buf.realOrbs[1].clear();
+        buf.realUsedAt[0].clear();
+        buf.realUsedAt[1].clear();
         // v4.12: your input rhythm starts over with the attempt (the gap across a restart isn't one)
         recentGaps[0] = recentGaps[1] = recentGaps[2] = 1000;
         logCheck.active = false;  // v4.14

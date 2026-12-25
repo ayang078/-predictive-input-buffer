@@ -16,7 +16,8 @@ struct LateStep {
     bool dash = false;
 };
 
-constexpr int LATE_MAX_TICKS = 8;       // 2 frames at 60 fps
+constexpr int LATE_MAX_TICKS = 8;       // wave and ship: 2 frames at 60 fps
+constexpr int LATE_MAX_CLICK = 12;      // v4.25, every other mode: 3 frames
 constexpr float LATE_MAX_SHIFT = 45.f;  // 1.5 blocks
 
 // steps[0] is the newest. The next earlier moment from index `from` on, or -1. It stops at anything that

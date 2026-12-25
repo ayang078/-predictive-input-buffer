@@ -1,6 +1,8 @@
 // part: ghost_portals.inc - Ghost identity, wave corridor bounds, and how the ghost takes portals (teleport, dual, solo).
 // Included by main.cpp at this exact spot; the parts are one file split for reading, so the
 // order they're included in matters (a function has to be declared before it's used).
+    int tickCount = 0;  // physics ticks of player 1 since the game started
+
     bool isGhost(PlayerObject* p) {
         return p && (p == buf.ghost1 || p == buf.ghost2);
     }
@@ -18,7 +20,39 @@
         if (!ring || buf.simFrom) {
             return false;
         }
-        return buf.realOrbs[ghost == buf.ghost2 ? 1 : 0].contains(ring);
+        int who = ghost == buf.ghost2 ? 1 : 0;
+        if (buf.replayUsed && std::find(buf.replayUsed->begin(), buf.replayUsed->end(), ring) != buf.replayUsed->end()) {
+            return true;  // v4.25
+        }
+        if (!buf.realOrbs[who].contains(ring)) {
+            return false;
+        }
+        auto at = buf.realUsedAt[who].find(ring);
+        return at == buf.realUsedAt[who].end() || at->second < buf.replayFrom;
+    }
+
+    // v4.25: the same for gravity portals, pads and size portals. The game lets you use each of them once
+    // (unless it's set to multi activate), but the ghost took every one it touched, so a click made while you
+    // were still inside a portal or pad you had just been through sent the ghost through it again. Kyouki 9.3%:
+    // a blue orb (3825, 891) on top of a gravity portal (3826, 891): in your game the orb turned you over, in
+    // the forecast the portal turned you straight back, and the spot was then left alone as "forecast wrong".
+    bool ghostSpent(PlayerObject* ghost, EffectGameObject* object) {
+        if (!object || buf.simFrom) {
+            return false;
+        }
+        if (buf.replayUsed && std::find(buf.replayUsed->begin(), buf.replayUsed->end(), object) != buf.replayUsed->end()) {
+            return true;
+        }
+        if (object->m_isMultiActivate) {
+            return false;
+        }
+        int who = ghost == buf.ghost2 ? 1 : 0;
+        if (auto at = buf.realUsedAt[who].find(object); at != buf.realUsedAt[who].end()) {
+            return at->second < buf.replayFrom;
+        }
+        auto* pl = GameManager::get()->m_playLayer;
+        auto* real = !pl ? nullptr : who == 1 ? pl->m_player2 : pl->m_player1;
+        return real && object->hasBeenActivatedByPlayer(real);  // before a checkpoint, say
     }
 
     // Called from the real player's orb hooks: remembers an orb you really used.
@@ -32,6 +66,7 @@
             return;
         }
         buf.realOrbs[who].insert(ring);
+        buf.realUsedAt[who].try_emplace(ring, tickCount);  // v4.25
         // full log only: where your orbs are and which kind (object id), for reading orb parts later
         if (fullLog.open) {
             fullWrite(fmt::format("[{:>6}] orb used{} at x {:.0f}, y {:.0f} (obj {}), you at x {:.0f}, y {:.0f}", logClock,

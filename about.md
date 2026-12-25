@@ -1,3 +1,16 @@
+# v4.25.0
+
+From your two Dec 25 Kyouki logs on v4.24. Nothing here is specific to Kyouki:
+
+- **Late orb clicks are corrected now.** Late clicks skipped every click that landed in an orb. That was most of your late deaths there. Now the orb is played again with your click, a little earlier, and only a moment that uses the same orb counts.
+- **Late clicks reaches 3 frames back** (12 ticks, was 8) for everything except wave and ship, which stay at 2.
+- **Early clicks wait for the right moment.** When a click crashed within 20 ticks and the search ran out of time, it gave up. Now it checks how long you live without clicking and keeps looking for up to 4 ticks, in every mode except wave and ship.
+- **A later click has to use the same orb.** Falling past the orb and living doesn't count as a save.
+- **Portals and pads you've already used aren't used again by the forecast.** This is what was wrong at Kyouki 9%: a blue orb sits on a gravity portal, and the forecast flipped you back.
+- **One wrong forecast no longer switches a spot off for the session.** It takes two.
+
+Not covered yet: late clicks while there are two of you (dual).
+
 # v4.24.0
 
 From your four Dec 25 logs on v4.23 (Kyouki, Shadow KOCMOC, Slaughterhouse, Verdant Landscape) and the cube clicks you named:

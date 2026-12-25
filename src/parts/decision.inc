@@ -35,6 +35,8 @@
         budgetCutK = 0;
         searchAborted = false;  // v4.24
         sameTries = SAME_CRASH_TRIES;
+        pressSearch = pressOwn = needOrb = false;  // v4.25
+        idleFor = -1;
         struct SearchFromReset {
             ~SearchFromReset() {
                 searchFrom = 1;
@@ -543,7 +545,10 @@
             buf.goalRing = nullptr;
             buf.baseTouchedDown = resumeEntry.touchedDown;
         }
-        int base = baseKnown ? resumeEntry.base : runBase();
+        int base = baseKnown ? std::min(resumeEntry.base, horizon - 1) : runBase();
+        bool baseOrb = baseKnown ? resumeEntry.needOrb
+                                 : down && buf.orbUsedTick >= 0 && buf.orbUsedTick <= st(2) &&
+                (buf.autoOrbTick < 0 || buf.autoOrbTick > buf.orbUsedTick);  // v4.25
         bool baseBadLanding = resuming ? resumeEntry.badLanding : base < horizon && buf.settleLand >= 0;
         bool baseCut = buf.simAborted;  // v4.13: out of time before its end (not a crash at that tick)
         bool baseDashCrash = buf.dashCrashSeen;
@@ -1028,6 +1033,26 @@
         if (groundPress && baseBadLanding) {
             sameTries = st(12);
         }
+        // v4.25: every press that isn't wave or ship: how long do you live without it? That's how long it can
+        // wait, and if it's longer than pressing now lives, you're early and a later press can be the right one
+        // however soon this one crashes. In two Kyouki sessions 63 fatal presses were early (another attempt's
+        // press a little later was fine): 34 ran out of time and weren't looked at any further because the
+        // crash was less than 20 ticks off, 11 were called too late or the same crash at any timing.
+        bool freePress = down && !anyWave && !shipInput;
+        if (freePress && !baseCut && !buf.simAborted) {
+            pressSearch = true;
+            needOrb = baseOrb;
+            if (resuming && resumeEntry.idle > 0) {
+                idleFor = resumeEntry.idle - 1;
+            }
+            else if (base <= maxDelay + st(2) && clickMs() < HARD_MS * 0.6) {
+                idleFor = idleLives(layer, p1, p2, dual, std::min(maxDelay + st(3), horizon));
+            }
+            if (idleFor >= 0) {
+                pressOwn = idleFor > base + st(2);
+                maxDelay = std::min(maxDelay, std::max(idleFor - 1, 0));
+            }
+        }
         // v2.13 memory: the delay that worked here on earlier runs is tried first, so the
         // same gap gets the same save every time.
         // The same judgement this mode's search uses, for a single delay.
@@ -1102,23 +1127,28 @@
         // (the ghost dies before the input fires), and a crash this close leaves nothing to search
         // v4.21: back on for cube / ball presses that crash 20+ ticks out (56 OUT OF TIME deaths on
         // Dec 24): as you did it crashes anyway, so a tick or two more to search costs nothing
-        bool groundResume = groundPress && !baseCut && base >= st(20);
-        // v4.24: a timing cut off halfway counts as not tried (searchAborted), and a crash far off leaves
-        // room for a third tick
-        if (saved <= 0 && (buf.noHitch || groundResume) && (budgetCutK > 0 || searchAborted) && budgetCutK < maxDelay &&
-            resumes < (groundResume ? (base >= st(60) ? 3 : 2) : MAX_RESUMES) &&
-            (budgetCutK + st(2) < base || (groundPress && pressCausedCrash)) && base >= st(6) && !(anyWave && buf.waveV46)) {
+        // v4.24: a timing cut off halfway counts as not tried (searchAborted)
+        // v4.25: every press (not wave or ship) goes on for up to 4 ticks, as long as you live that long
+        // without it. Pressing now crashes, so waiting loses nothing, and Late clicks can still count it from
+        // before the wait if no later timing makes it.
+        bool pressResume = freePress && !baseCut && budgetCutK + st(2) < (idleFor >= 0 ? idleFor : base);
+        if (saved <= 0 && (budgetCutK > 0 || searchAborted) && budgetCutK < maxDelay &&
+            (pressResume ? resumes < 4
+                         : !freePress && buf.noHitch && budgetCutK > 0 && resumes < MAX_RESUMES && budgetCutK + st(2) < base &&
+                     base >= st(6) && !(anyWave && buf.waveV46))) {
             QueuedInput next { std::max(0, 1 - early), down, true, budgetCutK, (resuming ? resumeEntry.elapsed : 0) + 1, resumes + 1 };
             next.badLanding = baseBadLanding;
             next.touchedDown = buf.baseTouchedDown;
-            if (groundPress && budgetCutK >= 1) {
+            next.idle = idleFor;
+            next.needOrb = needOrb;
+            if (freePress && budgetCutK >= 1) {
                 next.base = base - 1;  // v4.24: known from this tick
             }
             if (buf.explain) {
                 say("search goes on next tick (tried up to +{}t of {}t)", budgetCutK + (resuming ? resumeEntry.elapsed : 0),
                     maxDelay + (resuming ? resumeEntry.elapsed : 0));
             }
-            buf.coreDone = buf.coreDone || groundResume;  // v4.21
+            buf.coreDone = buf.coreDone || pressResume;  // v4.21
             buf.shift = 1;
             buf.queue.push_back(next);
             return true;
@@ -1126,7 +1156,8 @@
         if (saved <= 0) {
             say("no save: {}{} dies in {}t (max {}t, best +{}t -> {}t of {}){}{}", down ? "press" : "release", tickTag, base, maxDelay,
                 dbgBestK, dbgBestRet, horizon, !crashFixed ? "" : base < st(30) ? " - too late: waiting only makes it crash sooner" : " - same crash at any timing (next obstacle)",
-                baseOrbFail ? " | next orb: no click inside it made it" : "");
+                (baseOrbFail ? std::string(" | next orb: no click inside it made it") : std::string()) +
+                    (idleFor >= 0 ? fmt::format(" | without it you live {}t", idleFor) : std::string()));
             decided(layer, p1, p2, dual, 0, down, horizon, releaseAfter);
             // v4.23 Late clicks: your click crashes and waiting doesn't help. It goes to the game as you made
             // it, and the next tick looks whether it would have made it a few ticks earlier (lateClickTick).
@@ -1135,7 +1166,7 @@
             // spike 65t later, and the click was never looked at)
             bool ownJump = groundPress && (baseBadLanding || !buf.baseTouchedDown) && base <= st(120);
             // (a search that went on for a tick or two sends your click at the start of a tick, like a mid-tick one)
-            if (buf.lateClicks && !dual && !twoPlayer && (!resuming || groundPress) && !baseCut && !buf.train && !p1->m_isDashing &&
+            if (buf.lateClicks && !dual && !twoPlayer && (!resuming || freePress) && !baseCut && !buf.train && !p1->m_isDashing &&
                 (ownJump || base <= st(crashFixed ? 30 : 55))) {
                 lateAsk = { true, down, buf.inRealUpdate || resuming, tickCount, realInputs, base, horizon, 0 };
             }

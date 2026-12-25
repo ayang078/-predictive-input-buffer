@@ -1,4 +1,4 @@
-# Recent changes (v4.9.1 → v4.24.0) and a brief for diagnosing them
+# Recent changes (v4.9.1 → v4.25.0) and a brief for diagnosing them
 
 Read `PROJECT_OVERVIEW.md` first for how the mod works. This file covers what changed since
 v4.9.1, what each change was based on, and what to suspect. v4.13 answers the player's "v4.12 sucks"
@@ -114,6 +114,27 @@ TOO LATE 53 (43 wave), UNASSISTED 34 (16 ship), OUT OF TIME 10.
    the budget queues the click for 1 tick and `resumeClick` continues from the cut delay. The
    resumed search now gets its own 4 ms `simDeadline` (it had none).
 7. Full log: spam-judged wave inputs set `lastBase` (they showed "not judged" → UNASSISTED).
+
+## v4.25.0 (Dec 25: 2 Kyouki logs on v4.24, 585 deaths)
+
+### Findings (presses outside wave / ship that crashed, against the nearest press of another attempt that worked)
+- 42 late presses in an orb, 36 without a `LATE CLICK` line: `lateFix` left when `realOrbs` had grown since the click.
+- The other silent late ones: dual (not supported), or made right at the respawn.
+- 63 early presses. 34 out of time (the search only went on for crashes 20+ ticks off), 11 "too late" / "same crash",
+  8 at spots left alone, 7 without a search line.
+- 21 of 83 failed forecast checks began with the ghost taking a gravity portal or pad at t0-1 that the player had just been
+  through. `canBeActivatedByPlayer` said yes to everything for the ghost.
+- 36 spots were left alone for the session, 34 deaths there.
+- 28 deaths at 9% have the assistance switched off by the player.
+- **Wrong in v4.24:** `NearCache` was meant to skip decoration. The lists hold none (`17345 objects, 17345 that matter`), so it
+  gains next to nothing. Time goes into the game checking thousands of real objects (14-20 us a tick in Kyouki).
+
+### Changes
+See PROJECT_OVERVIEW.md, 4.25.0.
+
+### What to suspect
+- Orbs fixed late: ring flags are cleared for the replay and put back (`latePlay`); visuals of the orb aren't repeated.
+- Clicks held longer than before where the forecast is wrong (`without it you live Nt` in the no save line).
 
 ## v4.24.0 (Dec 25: 4 logs on v4.23: Kyouki, Shadow KOCMOC, Slaughterhouse, Verdant Landscape)
 

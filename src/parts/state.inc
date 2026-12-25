@@ -118,6 +118,8 @@
         int resumes = 0;
         bool badLanding = false;  // v4.24: as you did it, it crashes right as it lands
         bool touchedDown = false;  // ...and it was back on the ground at some point
+        bool needOrb = false;  // v4.25: the click was in an orb
+        int idle = -1;     // v4.25: how long you live without pressing at all (-1 = not looked at)
         int base = -1;     // v4.24: how long pressing right then lives (it's a timing already tried)
         // v4.18 aim (see aimHeldPress): a held cube / ball press checks once, while it waits, where it
         // sits in the timings that make it
@@ -356,6 +358,13 @@
         // often still inside the orb you just clicked, and it may not use that orb again: the game doesn't
         // let you (unless the orb is set to multi activate).
         std::unordered_set<GameObject*> realOrbs[2];
+        // v4.25: the tick you used each orb, pad and portal at (see ghostSpent), and what Late clicks needs to
+        // play the last few ticks again: from which tick on what you used counts as not used yet, and what
+        // the replay itself used on the way
+        std::unordered_map<GameObject*, int> realUsedAt[2];
+        int replayFrom = INT_MAX;
+        std::vector<GameObject*> const* replayUsed = nullptr;
+        std::vector<GameObject*>* recordUsed = nullptr;
         int autoOrbTick = -1;        // v4.20: first tick the current run clicked an orb for you (the forecast's guess)
         bool moreTime = true;       // v2.43: at spots you keep dying, delay to give you more time
         bool ballSmart = true;       // v2.45: ball landing rules + spam guard

@@ -415,22 +415,38 @@
         int want = 0;
         bool got = false;
         std::vector<GameObject*> orbs;  // orbs it used on the way
+        std::vector<GameObject*> running, touched, all;  // v4.25: pads and portals; those plus the orbs
     } lateTry;
 
     void lateSink(int tick, PlayerObject* ghost, bool) {
         if (tick == lateTry.want) {
             copyState(lateSnaps.back(), ghost);
             lateTry.orbs.assign(buf.orbsUsed.begin(), buf.orbsUsed.end());
+            lateTry.touched = lateTry.running;
+            lateTry.all = lateTry.orbs;
+            lateTry.all.insert(lateTry.all.end(), lateTry.touched.begin(), lateTry.touched.end());
             lateTry.got = true;
         }
     }
 
     // plays `ticks` ticks from a remembered state with your input at their start; where that gets you is
     // in lateSnaps.back()
-    bool latePlay(PlayLayer* layer, PlayerObject* from, bool held, bool down, int ticks) {
+    // v4.25: `own` are the orbs your click used. They're unused again while it plays, like everything else
+    // you've used since then.
+    bool latePlay(PlayLayer* layer, PlayerObject* from, bool held, bool down, int ticks, std::vector<RingObject*> const& own) {
         lateTry.want = ticks;
         lateTry.got = false;
         lateTry.orbs.clear();
+        lateTry.running.clear();
+        lateTry.touched.clear();
+        lateTry.all.clear();
+        std::vector<std::array<bool, 3>> flags;
+        for (auto* r : own) {
+            flags.push_back({ r->m_isActivated, r->m_activated, r->m_activatedByPlayer1 });
+            r->m_isActivated = r->m_activated = r->m_activatedByPlayer1 = false;
+        }
+        buf.replayFrom = tickCount - ticks;
+        buf.recordUsed = &lateTry.running;
         bool applied = buf.appliedInput, full = buf.fullHorizon, bounds = buf.checkManualWaveBounds;
         buf.appliedInput = held;
         buf.fullHorizon = true;
@@ -443,6 +459,13 @@
         simulateOnce(layer, from, nullptr, false, 0, down, ticks, -1, ticks, &e);
         buf.cpSink = nullptr;
         buf.cpEvery = 0;
+        buf.recordUsed = nullptr;
+        buf.replayFrom = INT_MAX;
+        for (size_t i = 0; i < own.size(); ++i) {
+            own[i]->m_isActivated = flags[i][0];
+            own[i]->m_activated = flags[i][1];
+            own[i]->m_activatedByPlayer1 = flags[i][2];
+        }
         buf.orbClick = buf.assumeOrbs;
         buf.frozen = false;
         buf.checkManualWaveBounds = bounds;
@@ -460,12 +483,14 @@
         buf.skipPress = true;
         buf.captureKiller = true;  // (waveScore notes when your next turn is needed)
         buf.baseEscape = -1;
+        buf.replayUsed = &lateTry.all;  // v4.25
         SimEnd e;
         int r = p->m_isDart ? waveScore(layer, p, nullptr, false, 0, down, horizon, horizon, &e)
               : p->m_isShip ? shipScore(layer, p, nullptr, false, 0, down, horizon, horizon, &e)
               : down && p->m_isSpider ? spiderScore(layer, p, nullptr, false, 0, horizon, hold, horizon, &e)
               : down && (p->m_isBird || p->m_isSwing) ? ufoScore(layer, p, nullptr, false, 0, horizon, hold, horizon, &e)
               : simulateOrbs(layer, p, nullptr, false, 0, down, horizon, hold, horizon, &e);
+        buf.replayUsed = nullptr;
         buf.captureKiller = false;
         buf.skipPress = false;
         buf.planNow = buf.orbGoal = false;
@@ -473,11 +498,15 @@
     }
 
     // only orbs that change nothing but your own motion
-    bool latePlainOrbs() {
+    bool latePlainOrb(GameObject* o) {
         static constexpr uint64_t plain = typeBit(GameObjectType::YellowJumpRing) | typeBit(GameObjectType::PinkJumpRing) |
             typeBit(GameObjectType::RedJumpRing) | typeBit(GameObjectType::GravityRing) | typeBit(GameObjectType::GreenRing) |
             typeBit(GameObjectType::DropRing);
-        return std::all_of(lateTry.orbs.begin(), lateTry.orbs.end(), [](GameObject* o) { return hasType(plain, o); });
+        return hasType(plain, o);
+    }
+
+    bool latePlainOrbs() {
+        return std::all_of(lateTry.orbs.begin(), lateTry.orbs.end(), latePlainOrb);
     }
 
     void lateApply(PlayLayer* layer, PlayerObject* p, PlayerObject* to) {
@@ -495,6 +524,14 @@
             if (auto* ring = typeinfo_cast<RingObject*>(o)) {
                 ring->m_activatedByPlayer1 = true;
                 noteRealOrb(p, ring);
+            }
+        }
+        // v4.25: and the pads and portals: you've been through them now
+        for (auto* o : lateTry.touched) {
+            auto* effect = typeinfo_cast<EffectGameObject*>(o);
+            if (effect && !effect->m_isMultiActivate) {
+                effect->m_activatedByPlayer1 = true;
+                buf.realUsedAt[0].try_emplace(o, tickCount);
             }
         }
     }
@@ -519,14 +556,42 @@
         auto at = [&](int i) { return (lateHead - i + static_cast<int>(lateSteps.size())) % static_cast<int>(lateSteps.size()); };
         // v4.24: up to 4 ticks (it was 2): where a forecast step is slow, 2 only had time for one or two moments
         if (bad || count == 0 || since > need + more || realInputs != ask.inputs || buf.appliedInput != ask.down || !buf.queue.empty() ||
-            p->m_isDashing || lateSteps[lateHead].speed != p->m_playerSpeed ||
-            static_cast<int>(buf.realOrbs[0].size()) != lateSteps[at(std::min(since, count) - 1)].orbs) {
-            ask.active = false;  // it's a different situation by now, or your click did something else (an orb)
+            p->m_isDashing || lateSteps[lateHead].speed != p->m_playerSpeed) {
+            ask.active = false;  // it's a different situation by now
+            if (fullLog.open && ask.from == 0) {
+                say("LATE CLICK: not looked at ({})", bad ? "it went wrong twice here" : realInputs != ask.inputs ? "you clicked again"
+                    : p->m_isDashing ? "dashing" : count == 0 ? "just respawned" : "something else changed since");
+            }
             return;
         }
         decltype(lateSteps) steps;
         for (int i = 0; i < count; ++i) {
             steps[i] = lateSteps[at(i)];
+        }
+        // v4.25: a click that used an orb was never looked at ("it did something else"): in two Kyouki sessions
+        // 42 presses in an orb, most of them 1-8 ticks too late in it, died without a try. The orb belongs to
+        // the click: it's played again with it, and only an earlier moment that uses the same orb counts.
+        std::vector<RingObject*> own;
+        {
+            int first = 0;
+            while (first < count && steps[first].tick > ask.tick) {
+                ++first;
+            }
+            for (auto const& [o, tick] : buf.realUsedAt[0]) {
+                auto* ring = tick >= ask.tick && buf.realOrbs[0].contains(o) ? typeinfo_cast<RingObject*>(o) : nullptr;
+                if (ring) {
+                    own.push_back(ring);
+                }
+            }
+            bool fits = first < count && static_cast<int>(buf.realOrbs[0].size() - own.size()) == steps[first].orbs &&
+                std::all_of(own.begin(), own.end(), [](RingObject* r) { return latePlainOrb(r); });
+            if (!fits) {
+                ask.active = false;
+                if (fullLog.open) {
+                    say("LATE CLICK: not looked at (an orb that does more than move you, or one from before the click)");
+                }
+                return;
+            }
         }
         ClickTimer timer;
         auto deadline = buf.simDeadline;
@@ -548,10 +613,14 @@
             }
         }
         int until = lateGrace.active ? std::min(ask.tick, lateGrace.tick) : ask.tick;  // from before you hit something
-        for (int i = ask.active ? basu::lateNext(steps, count, until, ask.down, ask.from, st(basu::LATE_MAX_TICKS)) : -1; i >= 0;
-             i = basu::lateNext(steps, count, until, ask.down, i + 1, st(basu::LATE_MAX_TICKS))) {
+        int back = st(steer ? basu::LATE_MAX_TICKS : basu::LATE_MAX_CLICK);
+        for (int i = ask.active ? basu::lateNext(steps, count, until, ask.down, ask.from, back) : -1; i >= 0;
+             i = basu::lateNext(steps, count, until, ask.down, i + 1, back)) {
             int ago = tickCount - steps[i].tick;
-            bool ok = latePlay(layer, lateSnaps[at(i)], steps[i].held, ask.down, ago);
+            bool ok = latePlay(layer, lateSnaps[at(i)], steps[i].held, ask.down, ago, own) &&
+                std::all_of(own.begin(), own.end(), [](RingObject* r) {
+                    return std::find(lateTry.orbs.begin(), lateTry.orbs.end(), r) != lateTry.orbs.end();
+                });
             if (ok) {
                 ok = lateKind(to) / 2 == lateKind(p) / 2 && to->m_playerSpeed == p->m_playerSpeed && !to->m_isDashing &&
                     std::abs(to->getPositionX() - p->getPositionX()) < 3.f &&

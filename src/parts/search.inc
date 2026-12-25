@@ -141,6 +141,9 @@
         if (buf.manualWaveExitedBounds || !buf.tryBothOrbs || !buf.smart || !buf.touchedOrb || first >= stopAt || clickOverTime()) {
             return first;
         }
+        if (buf.assumeOrbs && buf.autoOrbTick < 0 && !buf.simAborted) {
+            return first;  // v4.25: no orb was clicked for you on the way, so the three other ways to click them are this same run
+        }
         SimEnd firstEnd = *end;
         buf.orbClick = !buf.assumeOrbs;
         int second = simulate(layer, p1, p2, dual, delay, down, horizon, releaseAfter, stopAt, end);
@@ -902,6 +905,37 @@
     // search goes on past it instead of calling the click too late. Shadow KOCMOC 1.2%: pressed 17t
     // before the jump (upside down, a spike between), "NO TIMING WORKED", died; the next attempts
     // pressed 17t later and lived.
+    bool pressSearch = false;  // v4.25: this search is for a press of yours that isn't wave or ship
+    bool pressOwn = false;     // not pressing lives clearly longer than pressing now: you're early
+    bool needOrb = false;      // pressing now uses an orb, so a later press has to use one too
+    int idleFor = -1;          // how long not pressing lives (-1 = not looked at)
+
+    // v4.25: your click was in an orb, and by then you're out of it: that press does nothing and you just fall
+    // past. Living through that isn't the click you made.
+    bool lostOrb(int k) {
+        return needOrb && !buf.simAborted && (buf.orbUsedTick < 0 || buf.orbUsedTick > k + st(2));
+    }
+
+    // v4.25: how long you'd live without pressing at all (up to len). A press can only wait until then, and
+    // when it's past the crash of pressing now, that crash is the press's own and a later one can be right.
+    int idleLives(PlayLayer* layer, PlayerObject* p1, PlayerObject* p2, bool dual, int len) {
+        bool orbClick = buf.orbClick, goal = buf.orbGoal, full = buf.fullHorizon;
+        buf.skipPress = true;
+        buf.orbClick = false;
+        buf.orbGoal = false;
+        buf.fullHorizon = true;  // standing on the ground isn't the end of it
+        int safeAt = buf.safeAtByDelay[0], safeWhy = buf.safeWhyByDelay[0];  // (those are about pressing now)
+        SimEnd e;
+        int ret = simulate(layer, p1, p2, dual, 0, true, len, -1, len, &e);
+        buf.safeAtByDelay[0] = safeAt;
+        buf.safeWhyByDelay[0] = safeWhy;
+        buf.skipPress = false;
+        buf.orbClick = orbClick;
+        buf.orbGoal = goal;
+        buf.fullHorizon = full;
+        return buf.simAborted ? -1 : ret;
+    }
+
     bool noPressLivesPast(PlayLayer* layer, PlayerObject* p1, PlayerObject* p2, bool dual, int crashAt) {
         if (crashAt < 0 || clickOverTime()) {
             return false;
@@ -944,14 +978,22 @@
         dbgBestRet = -1;
         budgetCutK = 0;
         int streak = 0;
+        bool jumped = false;
         for (int k = searchFrom; k <= maxDelay; ++k) {
             SimEnd end;
             int ret = score(k, target, &end);
+            if (lostOrb(k)) {
+                return 0;
+            }
             if (ret > dbgBestRet) {
                 dbgBestRet = ret;
                 dbgBestK = k;
             }
             if (end == SimEnd::StopSearch) {
+                if (buf.simAborted && pressSearch) {
+                    searchAborted = true;  // v4.25: as in searchDelay (v4.24)
+                    budgetCutK = k - 1;
+                }
                 return 0;
             }
             if (ret >= target) {
@@ -959,6 +1001,14 @@
                 return k;
             }
             if (sameCrash(k, ret, base, streak)) {
+                if (pressSearch && pressOwn && !jumped) {
+                    // v4.25: you're early: on from just before that crash, where a press starts to come after it
+                    jumped = true;
+                    crashFixed = false;
+                    streak = 0;
+                    k = std::max(k, base - st(2));
+                    continue;
+                }
                 return 0;
             }
             if (std::chrono::duration<double, std::milli>(clock::now() - start).count() > budget) {
@@ -982,11 +1032,13 @@
         if (k > 0) {
             return k;
         }
+        int quickCut = budgetCutK;
         crashFixed = false;
         double left = buf.budgetMs - clickMs();
-        if (left < 0.5) {
+        if (left < 0.5 || (pressSearch && buf.simAborted)) {
             say("prediction budget hit (quick pass only)");
-            budgetCutK = 0;
+            budgetCutK = pressSearch ? quickCut : 0;
+            searchAborted = searchAborted || (pressSearch && quickCut == 0);  // v4.25
             return 0;
         }
         return searchSmallest(horizon, maxDelay, base, landed, score, left, false, needFull);
@@ -1131,6 +1183,9 @@
             SimEnd end;
             // Wave needs the full run to compare gains; elsewhere reaching `target` is enough.
             int ret = simulateOrbs(layer, p1, p2, dual, k, down, horizon, releaseAfter, anyWave ? horizon : target, &end);
+            if (lostOrb(k)) {
+                break;
+            }
             if (ret > dbgBestRet) {
                 dbgBestRet = ret;
                 dbgBestK = k;
@@ -1179,7 +1234,7 @@
             else if (ret < target && sameCrash(k, ret, base, sameStreak)) {
                 // v4.18: unless not pressing lives past that crash (it's the press's own): then go on
                 // from just before it, where a press starts to come after it
-                if (down && !probed && k < base - st(1) && noPressLivesPast(layer, p1, p2, dual, base)) {
+                if (down && !probed && k < base - st(1) && (idleFor >= 0 ? pressOwn : noPressLivesPast(layer, p1, p2, dual, base))) {
                     probed = true;
                     pressCausedCrash = true;
                     crashFixed = false;
