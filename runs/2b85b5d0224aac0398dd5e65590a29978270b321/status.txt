@@ -1,0 +1,2 @@
+outcome=failure
+commit=2b85b5d0224aac0398dd5e65590a29978270b321
