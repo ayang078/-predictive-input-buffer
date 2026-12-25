@@ -499,6 +499,8 @@
         }
     }
 
+    constexpr int LATE_MORE = 3;
+
     void lateFix(PlayLayer* layer, PlayerObject* p) {
         auto& ask = lateAsk;
         int since = tickCount - ask.tick;
@@ -506,6 +508,7 @@
         if (since < need) {
             return;
         }
+        int more = lateGrace.active ? 1 : LATE_MORE;  // (a death that's waiting doesn't wait any longer than before)
         int slice = sliceOf(p);
         bool bad = false;
         for (int s = slice - 1; s <= slice + 1; ++s) {
@@ -514,7 +517,8 @@
         }
         int count = lateCount;
         auto at = [&](int i) { return (lateHead - i + static_cast<int>(lateSteps.size())) % static_cast<int>(lateSteps.size()); };
-        if (bad || count == 0 || since > need + 1 || realInputs != ask.inputs || buf.appliedInput != ask.down || !buf.queue.empty() ||
+        // v4.24: up to 4 ticks (it was 2): where a forecast step is slow, 2 only had time for one or two moments
+        if (bad || count == 0 || since > need + more || realInputs != ask.inputs || buf.appliedInput != ask.down || !buf.queue.empty() ||
             p->m_isDashing || lateSteps[lateHead].speed != p->m_playerSpeed ||
             static_cast<int>(buf.realOrbs[0].size()) != lateSteps[at(std::min(since, count) - 1)].orbs) {
             ask.active = false;  // it's a different situation by now, or your click did something else (an orb)
@@ -569,8 +573,8 @@
         buf.simAborted = false;
         buf.clickExpired = false;
         sweepGhostLayer();
-        if (resume >= 0 && since == need) {
-            ask.from = resume + 1;  // out of time: once more next tick (one tick was noted since)
+        if (resume >= 0 && since < need + more) {
+            ask.from = resume + 1;  // out of time: on from there next tick (one tick was noted since)
             return;
         }
         bool was = ask.active;

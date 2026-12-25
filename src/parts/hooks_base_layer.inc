@@ -156,6 +156,9 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
             if (buf.simUsed.contains(object)) {
                 return false;
             }
+            if (buf.recordTouch) {
+                buf.recordTouch->push_back({ buf.simTick, object->m_objectID, static_cast<int>(object->m_positionX), static_cast<int>(object->m_positionY) });
+            }
             snapshotObject(object);
             return true;
         }
@@ -169,6 +172,13 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
         }
         static std::vector<GameObject*> relevant;
         relevant.clear();
+        // v4.24: the same lists, without the decoration in them, for the rest of this tick's forecasts
+        if (!buf.offscreenFill && !buf.addingObjects) {
+            if (auto* kept = nearCache.get(objects, objectCount)) {
+                objects = kept;
+                objectCount = static_cast<int>(kept->size());
+            }
+        }
         if (static_cast<int>(relevant.capacity()) < objectCount) {
             relevant.reserve(objectCount);
         }
@@ -244,6 +254,12 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
             if (!buf.smart) {
                 continue;
             }
+            if (letterBlock(object)) {
+                if (buf.simDisabled.empty() || !buf.simDisabled.contains(object)) {
+                    relevant.push_back(object);  // v4.24
+                }
+                continue;
+            }
             bool stop = (STOP_TYPES & bit) != 0;
             bool size = (SIZE_TYPES & bit) != 0;
             float speed = (stop || size) ? 0.f : speedPortalValue(object->m_objectID);
@@ -304,7 +320,7 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
             for (auto* object : buf.simEnabled) {
                 auto type = static_cast<unsigned>(object->m_objectType);
                 uint64_t bit = type < 64 ? (1ull << type) : 0;
-                if (!(keep & bit) || buf.simDisabled.contains(object) || std::abs(object->m_positionX - pos.x) > 200.f ||
+                if ((!(keep & bit) && !(buf.smart && letterBlock(object))) || buf.simDisabled.contains(object) || std::abs(object->m_positionX - pos.x) > 200.f ||
                     std::abs(object->m_positionY - pos.y) > 200.f) {
                     continue;
                 }
@@ -379,6 +395,8 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
             buf.simRuns = 0;
             buf.simTicks = 0;
             buf.settleRejumps = 0;
+            buf.nearSeen = buf.nearKept = buf.nearHits = 0;  // v4.24
+            ++nearCache.stamp;  // (the game may have moved things since this tick's own forecasts)
             buf.safeWhyByDelay.fill(-2);  // v4.11: unknown
             buf.movedAdded = 0;
             buf.movingMax = 0;
@@ -434,9 +452,11 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
                 if (!buf.perfLog && ms > 3.0 && buf.simRuns > 0 && tickCount - lastSlow > st(60)) {
                     lastSlow = tickCount;
                     say("slow click: {:.1f} ms, {} forecasts, {} ghost ticks ({:.1f} us/tick), {} movers, {} moved objects added | "
-                        "objects {:.2f} ms, hit checks {:.2f} ms, physics {:.2f} ms, setup {:.2f} ms{}", ms,
+                        "objects {:.2f} ms, hit checks {:.2f} ms, physics {:.2f} ms, setup {:.2f} ms | lists: {} objects, {} that matter, "
+                        "reused {}x{}", ms,
                         buf.simRuns, buf.simTicks, ms * 1000.0 / static_cast<double>(std::max(1L, buf.simTicks)), buf.movingMax,
                         buf.movedAdded, buf.tObjects / 1000.0, buf.tCheck / 1000.0, buf.tStep / 1000.0, buf.tSetup / 1000.0,
+                        buf.nearSeen, buf.nearKept, buf.nearHits,
                         buf.horizonCut > 0 ? fmt::format(" | look-ahead cut to {}t", buf.horizonCut) : std::string());
                 }
             }

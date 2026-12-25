@@ -118,7 +118,9 @@
         }
         if (!extra.empty()) {
             buf.offscreenAdded += static_cast<long long>(extra.size());
+            buf.addingObjects = true;  // v4.24
             layer->collisionCheckObjects(ghost, &extra, static_cast<int>(extra.size()), dt);
+            buf.addingObjects = false;
         }
     }
 
@@ -176,7 +178,9 @@
         }
         if (!extra.empty()) {
             buf.movedAdded += static_cast<long>(extra.size());
+            buf.addingObjects = true;  // v4.24
             layer->collisionCheckObjects(ghost, &extra, static_cast<int>(extra.size()), dt);
+            buf.addingObjects = false;
         }
     }
 
@@ -249,6 +253,73 @@
             buf.dashCrashStart = buf.ghostDashStart;
         }
     }
+
+    // v4.24: a big level gives every hit check hundreds of objects, nearly all of them decoration, and the
+    // forecast read every one of them again on every step of every timing it tried. Which of them can
+    // matter doesn't change while one tick's forecasts run (the forecast moves objects without refiling
+    // them), so each of the game's lists is sorted out once per click or tick and the short list is used after that.
+    // The first uses, and then one in 64, are checked against the game's list; a difference switches this
+    // off for the session.
+    struct NearCache {
+        struct Entry {
+            std::vector<GameObject*>* from = nullptr;
+            GameObject** data = nullptr;
+            int count = 0;
+            int tick = -1;
+            int stamp = -1;
+            bool smart = false;
+            std::vector<GameObject*> kept;
+        };
+        std::array<Entry, 256> entries;
+        std::vector<GameObject*> check;
+        int stamp = 0;  // goes up with every click of yours
+        long uses = 0;
+        bool off = false;
+
+        static bool matters(GameObject* o, bool smart) {
+            return hasType(COLLIDING_TYPES, o) ||
+                (smart && (hasType(INTERACT_TYPES | STOP_TYPES | SIZE_TYPES, o) || letterBlock(o) || speedPortalValue(o->m_objectID) > 0.f));
+        }
+
+        static void fill(std::vector<GameObject*>& out, std::vector<GameObject*> const& list, int count, bool smart) {
+            out.clear();
+            for (int i = 0; i < count; ++i) {
+                if (list[i] && matters(list[i], smart)) {
+                    out.push_back(list[i]);
+                }
+            }
+        }
+
+        std::vector<GameObject*>* get(std::vector<GameObject*>* list, int count) {
+            if (off || count < 24 || count > static_cast<int>(list->size())) {
+                return nullptr;  // short lists are as quick as they are
+            }
+            auto& e = entries[(reinterpret_cast<uintptr_t>(list) >> 4) * 2654435761u % entries.size()];
+            if (e.from != list || e.data != list->data() || e.count != count || e.tick != tickCount || e.stamp != stamp || e.smart != buf.smart) {
+                e.from = list;
+                e.data = list->data();
+                e.count = count;
+                e.tick = tickCount;
+                e.stamp = stamp;
+                e.smart = buf.smart;
+                fill(e.kept, *list, count, buf.smart);
+                buf.nearSeen += count;
+                buf.nearKept += static_cast<long>(e.kept.size());
+                return &e.kept;
+            }
+            ++uses;
+            if (uses < 2000 || uses % 64 == 0) {
+                fill(check, *list, count, buf.smart);
+                if (check != e.kept) {
+                    off = true;
+                    say("forecast lists: one changed during a tick, reading them in full from now on");
+                    return nullptr;
+                }
+            }
+            ++buf.nearHits;
+            return &e.kept;
+        }
+    } nearCache;
 
     // Returns ticks survived after the input (horizon = fully safe).
     // releaseAfter: ticks after the input at which the ghost does the opposite (-1 = never).
@@ -802,16 +873,34 @@
             }
         };
         rewind();
+        // v4.24: what the callers read about the plain run. It was simply run again to get this back when the
+        // re-jump didn't make it either, so every timing with a bad landing cost three forecasts: at
+        // Slaughterhouse 19.6% pressing as you did used up the whole click by itself.
+        auto facts = [] {
+            return std::tie(buf.ghostDied, buf.ghostHitPortal, buf.ghostSwitched, buf.ghostSolo, buf.firstOrbTick, buf.lastOrbTick,
+                buf.laterOrbTick, buf.minClear, buf.goalTick, buf.goalAfter, buf.pressRings, buf.goalRing, buf.goalLastTouch, buf.goalEnd,
+                buf.laterOrbTouched, buf.touchedOrb, buf.orbUsedTick, buf.autoOrbTick, buf.ghostDashStart, buf.dashCrashSeen,
+                buf.dashCrashStart, buf.leftGroundTick, buf.simExtra, buf.switchTick, buf.turnTick, buf.settleLand,
+                buf.manualWaveExitedBounds, buf.lastRunSwitched, buf.runSafeWhy, buf.runSafeAt);
+        };
+        std::decay_t<decltype(std::apply([](auto&... v) { return std::make_tuple(v...); }, facts()))> plain = facts();
+        bool capture = buf.captureKiller;
+        buf.captureKiller = false;  // what it crashed into is the plain run's
         buf.retapAt = land - delay - 1;  // the retap presses one tick after this: on the landing tick
         SimEnd again;
         int rejump = simulateOnce(layer, p1, p2, dual, delay, down, horizon, releaseAfter, stopAt, &again);
         buf.retapAt = -1;
+        buf.captureKiller = capture;
         if (!buf.ghostDied && !buf.simAborted) {
             ++buf.settleRejumps;
             *end = again;
             return rejump;
         }
         rewind();
+        if (!buf.recordPath && !buf.recordNotes && !buf.extendFalls) {
+            facts() = plain;
+            return ret;
+        }
         return simulateOnce(layer, p1, p2, dual, delay, down, horizon, releaseAfter, stopAt, end);
     }
 

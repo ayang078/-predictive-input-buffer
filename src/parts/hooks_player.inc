@@ -234,6 +234,9 @@ class $modify(BufPlayerObject, PlayerObject) {
                 if (buf.orbUsedTick < 0) {
                     buf.orbUsedTick = buf.simTick;
                 }
+                if (buf.recordTouch) {  // v4.24
+                    buf.recordTouch->push_back({ buf.simTick, ring->m_objectID, static_cast<int>(ring->m_positionX), static_cast<int>(ring->m_positionY) });
+                }
             }
             return;
         }

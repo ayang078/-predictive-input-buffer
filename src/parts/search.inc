@@ -297,6 +297,7 @@
             }
             buf.recordPath = &logPending.path;
             buf.recordNotes = &logPending.notes;
+            buf.recordTouch = &logPending.touch;  // v4.24
             bool orbClick = buf.orbClick, orbAfter = buf.orbAfterFirst;
             buf.orbClick = buf.trustOrbAligned ? false : buf.assumeOrbs;
             buf.orbAfterFirst = buf.trustOrbAligned;
@@ -304,6 +305,7 @@
             simulate(layer, p1, p2, dual, delay, down, horizon, releaseAfter, delay + horizon, &re);
             buf.recordPath = nullptr;
             buf.recordNotes = nullptr;
+            buf.recordTouch = nullptr;
             buf.orbClick = orbClick;
             buf.orbAfterFirst = orbAfter;
             if (buf.simAborted) {
@@ -677,6 +679,8 @@
     // previous tick), and where the last search ran out of time (0 = it didn't)
     int searchFrom = 1;
     int budgetCutK = 0;
+    bool searchAborted = false;  // v4.24: the clock ran out in the middle of a timing (which wasn't judged)
+    int sameTries = 4;           // v4.24: see SAME_CRASH_TRIES
     // set while a search is going on from a previous tick
     bool resumeNow = false;
     QueuedInput resumeEntry {};
@@ -920,7 +924,7 @@
         else {
             streak = -1;
         }
-        if (streak >= SAME_CRASH_TRIES) {
+        if (streak >= sameTries) {
             crashFixed = true;
             return true;
         }
@@ -1145,6 +1149,12 @@
                 subCarry = ret;
             }
             if (end == SimEnd::StopSearch) {
+                if (buf.simAborted && !anyWave) {
+                    // v4.24: out of time inside this timing: it isn't known to crash, so the search goes on
+                    // with it on the next tick (it was given up here, as if nothing had worked)
+                    searchAborted = true;
+                    budgetCutK = k - 1;
+                }
                 break;
             }
             if (anyWave) {

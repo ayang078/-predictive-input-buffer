@@ -1,4 +1,4 @@
-# Recent changes (v4.9.1 → v4.23.0) and a brief for diagnosing them
+# Recent changes (v4.9.1 → v4.24.0) and a brief for diagnosing them
 
 Read `PROJECT_OVERVIEW.md` first for how the mod works. This file covers what changed since
 v4.9.1, what each change was based on, and what to suspect. v4.13 answers the player's "v4.12 sucks"
@@ -114,6 +114,37 @@ TOO LATE 53 (43 wave), UNASSISTED 34 (16 ship), OUT OF TIME 10.
    the budget queues the click for 1 tick and `resumeClick` continues from the cut delay. The
    resumed search now gets its own 4 ms `simDeadline` (it had none).
 7. Full log: spam-judged wave inputs set `lastBase` (they showed "not judged" → UNASSISTED).
+
+## v4.24.0 (Dec 25: 4 logs on v4.23: Kyouki, Shadow KOCMOC, Slaughterhouse, Verdant Landscape)
+
+The player: some cube clicks in Slaughterhouse and KOCMOC can't be buffered or are corrected inaccurately. Named: the
+jump from one two-block pillar over three spikes onto another (19.6%), and the one near the end of the cube through a
+gap between two spikes to a lower surface (taken to be 20.4%).
+
+### Findings
+- Slaughterhouse 19.6%: presses at x 5506 / 5508 / 5510 crash at t118 / 117 / 115 into the side of the next pillar (y 345,
+  no object), x 5512 lands at t112. 3 forecasts each, no search: the late crash rule passed them (crash >= 90t and
+  `baseTouchedDown`). Since the landing settle (v4.11) that rule could only fire on crashes right at a landing.
+  KOCMOC 84.97% (t124, 6 forecasts) is the same.
+- The base run alone cost 3.4 ms there: a crash at a landing runs the plain forecast, a re-jump, and the plain one again.
+- `best +1t -> 0t` (13 presses in the four logs): the 4 ms limit hit inside a timing, `StopSearch` ended the search with
+  `budgetCutK` = 0, so it neither went on nor said it was out of time. Causes read NO TIMING WORKED.
+- Slaughterhouse 20.41%: the search went on once, spent it on the base run again, was cut off at +9 and gave up; the
+  same press 9 units later was saved with +2. 20.48%: too late by a few ticks, same crash (t65) at every timing, never given
+  to Late clicks (limit 30t for such crashes).
+- KOCMOC 27-28%: the wave slides along blocks (vy 0) and 86 of its 105 "crash" verdicts on a surface were wrong
+  (Slaughterhouse 30 of 42), nearly all "crushed" by no object. The game's `Special` objects (type 40: letter blocks) were
+  filtered out of the ghost's hit checks.
+- Late clicks: 109 counted; 34 of those were followed by a death within 60t.
+- **Open:** Kyouki 9.3%: robot, blue orb (obj 84 at 3825,891): in 9 of 23 presses the forecast's gravity flips back within 8-9
+  ticks and yours doesn't. 5.0% and 22% look the same. The cause isn't known; the check line now lists what the forecast used.
+
+### Changes
+See PROJECT_OVERVIEW.md, 4.24.0. Tests: `tests/cube_search_test.cpp` runs the real `searchDelay` and `NearCache`.
+
+### What to suspect
+- `forecast lists: one changed during a tick`: the assumption behind `NearCache` is wrong somewhere; it switches itself off.
+- Waves held where they weren't before: the D block forecasts.
 
 ## v4.23.0 (Dec 25: 2 logs on v4.22, Verdant Landscape and Defeated Circles)
 

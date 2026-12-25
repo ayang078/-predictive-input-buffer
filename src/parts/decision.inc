@@ -33,6 +33,8 @@
         bool resuming = resumeNow;
         searchFrom = resuming ? std::max(1, resumeEntry.from) : 1;
         budgetCutK = 0;
+        searchAborted = false;  // v4.24
+        sameTries = SAME_CRASH_TRIES;
         struct SearchFromReset {
             ~SearchFromReset() {
                 searchFrom = 1;
@@ -528,7 +530,21 @@
         };
         buf.dashCrashSeen = false;  // v4.17
         buf.dashCrashStart = -1;
-        int base = runBase();
+        // v4.24: a search going on from the last tick: pressing now is the timing after the one you clicked
+        // at, and that one was tried and crashed. The time goes into timings not tried yet.
+        bool baseKnown = resuming && resumeEntry.base > 0 && !cubeStyleWave && !shipInput;
+        end = SimEnd::Ok;
+        if (baseKnown) {
+            buf.settleLand = -1;
+            buf.lastRunSwitched = false;
+            buf.ghostHitPortal = false;
+            buf.ghostDied = true;
+            buf.goalTick = -1;
+            buf.goalRing = nullptr;
+            buf.baseTouchedDown = resumeEntry.touchedDown;
+        }
+        int base = baseKnown ? resumeEntry.base : runBase();
+        bool baseBadLanding = resuming ? resumeEntry.badLanding : base < horizon && buf.settleLand >= 0;
         bool baseCut = buf.simAborted;  // v4.13: out of time before its end (not a crash at that tick)
         bool baseDashCrash = buf.dashCrashSeen;
         int baseDashStart = buf.dashCrashStart;
@@ -919,7 +935,11 @@
         bool groundPress = down && !anyFlyer && !anyRobot && !anySpider && !anyWave;
         // v2.63: only once the jump came back down. A long jump (Acheron's first: ~94 ticks in
         // the air, then onto a spike) crashes late too, and that crash *is* this click's.
-        if (groundPress && buf.lateCrash > 0 && base >= st(buf.lateCrash) && buf.baseTouchedDown) {
+        // v4.24: and not when it crashes right as it lands (into the side of the block it lands on, or the
+        // spike behind it): that landing is this press's own. Slaughterhouse 19.6%, from one two-block pillar
+        // over three spikes to the next: 1-3 ticks early hit the side of the second pillar at t115-118,
+        // called "the next obstacle's", so no other timing was ever tried. A tick later lands on top.
+        if (groundPress && buf.lateCrash > 0 && base >= st(buf.lateCrash) && buf.baseTouchedDown && !baseBadLanding && !resuming) {
             if (buf.explain) {
                 say("pass press: crash only at {}t, after the jump would land (late crash rule)", base);
             }
@@ -1003,6 +1023,11 @@
         bool fromMemory = false;
         crashFixed = false;
         pressCausedCrash = false;  // v4.18
+        // v4.24: a wall at the landing is always hit at the same moment, however much too early the press
+        // is, so there the same crash four times in a row doesn't mean no timing clears it
+        if (groundPress && baseBadLanding) {
+            sameTries = st(12);
+        }
         // v2.13 memory: the delay that worked here on earlier runs is tried first, so the
         // same gap gets the same save every time.
         // The same judgement this mode's search uses, for a single delay.
@@ -1078,10 +1103,17 @@
         // v4.21: back on for cube / ball presses that crash 20+ ticks out (56 OUT OF TIME deaths on
         // Dec 24): as you did it crashes anyway, so a tick or two more to search costs nothing
         bool groundResume = groundPress && !baseCut && base >= st(20);
-        if (saved <= 0 && (buf.noHitch || groundResume) && budgetCutK > 0 && budgetCutK < maxDelay &&
-            resumes < (groundResume ? 2 : MAX_RESUMES) &&
+        // v4.24: a timing cut off halfway counts as not tried (searchAborted), and a crash far off leaves
+        // room for a third tick
+        if (saved <= 0 && (buf.noHitch || groundResume) && (budgetCutK > 0 || searchAborted) && budgetCutK < maxDelay &&
+            resumes < (groundResume ? (base >= st(60) ? 3 : 2) : MAX_RESUMES) &&
             (budgetCutK + st(2) < base || (groundPress && pressCausedCrash)) && base >= st(6) && !(anyWave && buf.waveV46)) {
             QueuedInput next { std::max(0, 1 - early), down, true, budgetCutK, (resuming ? resumeEntry.elapsed : 0) + 1, resumes + 1 };
+            next.badLanding = baseBadLanding;
+            next.touchedDown = buf.baseTouchedDown;
+            if (groundPress && budgetCutK >= 1) {
+                next.base = base - 1;  // v4.24: known from this tick
+            }
             if (buf.explain) {
                 say("search goes on next tick (tried up to +{}t of {}t)", budgetCutK + (resuming ? resumeEntry.elapsed : 0),
                     maxDelay + (resuming ? resumeEntry.elapsed : 0));
@@ -1098,9 +1130,14 @@
             decided(layer, p1, p2, dual, 0, down, horizon, releaseAfter);
             // v4.23 Late clicks: your click crashes and waiting doesn't help. It goes to the game as you made
             // it, and the next tick looks whether it would have made it a few ticks earlier (lateClickTick).
-            if (buf.lateClicks && !dual && !twoPlayer && !resuming && !baseCut && !buf.train && !p1->m_isDashing &&
-                base <= st(crashFixed ? 30 : 55)) {
-                lateAsk = { true, down, buf.inRealUpdate, tickCount, realInputs, base, horizon, 0 };
+            // v4.24: a jump that crashes before it's back on the ground, or right as it lands, is this press's
+            // own crash however far off it is (Slaughterhouse 20.48%: pressed a few ticks late, onto the second
+            // spike 65t later, and the click was never looked at)
+            bool ownJump = groundPress && (baseBadLanding || !buf.baseTouchedDown) && base <= st(120);
+            // (a search that went on for a tick or two sends your click at the start of a tick, like a mid-tick one)
+            if (buf.lateClicks && !dual && !twoPlayer && (!resuming || groundPress) && !baseCut && !buf.train && !p1->m_isDashing &&
+                (ownJump || base <= st(crashFixed ? 30 : 55))) {
+                lateAsk = { true, down, buf.inRealUpdate || resuming, tickCount, realInputs, base, horizon, 0 };
             }
             buf.appliedInput = down;
             return false;
@@ -1266,7 +1303,8 @@
         buf.shift = saved;
         queueInput(saved - early, down);
         // v4.18: checked on the next tick for where it sits among the timings that make it
-        if (groundPress && !dual && !twoPlayer && !fromMemory && !resuming && buf.planAhead && saved - early >= 2 && saved < maxDelay &&
+        // v4.24: also when the search took more than one tick (those presses sat right on the edge)
+        if (groundPress && !dual && !twoPlayer && !fromMemory && buf.planAhead && saved - early >= 2 && saved < maxDelay &&
             !buf.train) {
             auto& q = buf.queue.back();
             q.aimHorizon = horizon;

@@ -1,3 +1,14 @@
+# v4.24.0
+
+From your four Dec 25 logs on v4.23 (Kyouki, Shadow KOCMOC, Slaughterhouse, Verdant Landscape) and the cube clicks you named:
+
+- **Jumps that crash into the block they land on are buffered now.** At Slaughterhouse 19.6% (two-block pillar, over three spikes, onto the next one) your three presses were 1-3 ticks early and hit the side of the second pillar. The mod took that for the next obstacle's crash and tried no other timing. Same at Shadow KOCMOC 85%.
+- **A search that runs out of time goes on where it stopped.** If the time ran out in the middle of a timing, the search gave up as if nothing had worked. That's what happened at KOCMOC 69.4% and 75.9%, and in one try at Slaughterhouse 20.4%. The next tick also no longer repeats work, so it gets further.
+- **Presses found that way are moved to the middle of the timings that work**, like the others already were.
+- **Late clicks works on long jumps.** A jump that crashed more than 30-55 ticks after your click was never looked at (Slaughterhouse 20.5%: pressed a few ticks late, onto the second spike 65 ticks later).
+- **Waves sliding along blocks are forecast right.** The forecast ignored the D blocks that let a wave slide, so at KOCMOC 27-28% it saw a crash on turn after turn while you slid through. J, S, H and F blocks count now too.
+- **Faster forecasts in levels full of decoration:** each list of nearby objects is sorted out once per click instead of on every step.
+
 # v4.23.0
 
 From your two Dec 25 logs on v4.22 (Verdant Landscape, Defeated Circles) and what you said about them:

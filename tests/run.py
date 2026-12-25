@@ -46,7 +46,13 @@ with tempfile.TemporaryDirectory(prefix="basu-legacy-") as tmp:
         extract(r"^    int waveScore\(.*?^    }"), encoding="utf-8")
     start = source.index("    int guideDelay(PlayLayer* layer, PlayerObject* p1, bool down, int maxDelay) {")
     (tests / "guide.inc").write_text(source[start:source.index("    void fetchOnlineMacro(int levelId);", start)], encoding="utf-8")
-    for case in ("settings_test", "landing_test", "wide_harness", "wave_policy_test", "guide_test", "late_click_test"):
+    (tests / "cube_search.inc").write_text(
+        extract(r"^    bool letterBlock\(.*?^    }") +
+        extract(r"^    bool hasType\(.*?^    }") +
+        extract(r"^    struct NearCache \{.*?^    } nearCache;") +
+        extract(r"^    bool sameCrash\(.*?^    }") +
+        extract(r"^    int searchDelay\(.*?^    }"), encoding="utf-8")
+    for case in ("settings_test", "landing_test", "wide_harness", "wave_policy_test", "guide_test", "late_click_test", "cube_search_test"):
         program = temp / case
         print(f"-- {case} --", flush=True)
         subprocess.run([compiler, "-std=c++20", "-O2", "-Wall", "-Wextra",

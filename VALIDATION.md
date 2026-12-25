@@ -1,3 +1,14 @@
+# What to check in play for v4.24.0
+
+| Try | Expected | Log line |
+|---|---|---|
+| Slaughterhouse 19.6%, pressed 1-6 ticks early | Held onto the second pillar | `SAVED press +Nt ... 118->` |
+| Slaughterhouse 20.4%, early / a little late | Held to land in the gap / counted earlier | `SAVED`, `aim:` / `LATE CLICK: counted` |
+| Shadow KOCMOC 27-28%, wave sliding on blocks | Turns go through, no crash predicted | `safe` instead of `crash in 11t` |
+| Shadow KOCMOC cube (69-86%) | No `best +1t -> 0t` with nothing after it | `search went on` |
+| Any level with much decoration | Lower us/tick than before (was 7-12) | `slow click: ... lists: N objects, M that matter` |
+| Waves in tight parts without D blocks | Same as v4.23 | none |
+
 # What to check in play for v4.23.0
 
 Nothing here has been run in Geometry Dash yet. `python3 tests/run.py` covers the rules on toy levels only.

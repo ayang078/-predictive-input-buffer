@@ -270,6 +270,14 @@
                 if (logCheck.offYou[1] != logCheck.offGhost[1] || logCheck.offYou[2] != logCheck.offGhost[2]) {
                     where += " (mode/size/gravity differ)";
                 }
+                // v4.24: Kyouki 9.3%: 9 of 23 robot presses on one blue orb flipped back within 8 ticks in the
+                // forecast and not in the game. What it touched there says why.
+                int shown = 0;
+                for (auto const& t : logCheck.touch) {
+                    if (t[0] <= logCheck.offAt && shown++ < 5) {
+                        where += fmt::format("{} t{} obj {} at {},{}", shown == 1 ? " | the forecast used:" : ",", t[0], t[1], t[2], t[3]);
+                    }
+                }
             }
             return fmt::format("forecast was off: {:.0f} units at t{} (matched for {}t before){}", logCheck.maxErr, logCheck.offAt,
                 logCheck.offAt, where);

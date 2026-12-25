@@ -54,6 +54,21 @@
     // (Mirror portals only flip the screen, so the ghost simply ignores them.)
     constexpr uint64_t SIZE_TYPES = typeBit(GameObjectType::RegularSizePortal) | typeBit(GameObjectType::MiniSizePortal);
 
+    // v4.24: the letter blocks. They only set something on the player that touches them: D (1755) lets a
+    // wave slide along blocks, J (1813) stops a held jump from jumping again, S (1829) ends a dash,
+    // H (1859) lets a cube bump its head without dying, F (2866) flips it there. The forecast left them
+    // out, so a wave sliding along blocks was "crushed" in every one of its forecasts (Shadow KOCMOC
+    // 27-28%: "crash in 11t" on turn after turn while you slid through).
+    bool letterBlock(GameObject* object) {
+        if (object->m_objectType != GameObjectType::Special) {
+            return false;
+        }
+        switch (object->m_objectID) {
+            case 1755: case 1813: case 1829: case 1859: case 2866: return true;
+            default: return false;
+        }
+    }
+
     bool hasType(uint64_t mask, GameObject* object) {
         auto type = static_cast<unsigned>(object->m_objectType);
         return type < 64 && ((mask >> type) & 1);
@@ -101,6 +116,9 @@
         int from = 0;      // first delay (from then) not tried yet
         int elapsed = 0;   // ticks since your click
         int resumes = 0;
+        bool badLanding = false;  // v4.24: as you did it, it crashes right as it lands
+        bool touchedDown = false;  // ...and it was back on the ground at some point
+        int base = -1;     // v4.24: how long pressing right then lives (it's a timing already tried)
         // v4.18 aim (see aimHeldPress): a held cube / ball press checks once, while it waits, where it
         // sits in the timings that make it
         int aimHorizon = 0;  // 0: no check
@@ -197,6 +215,10 @@
         // v4.11 landing settle: the tick a run landed at when it then crashed within LANDING_SETTLE
         // ticks (-1 = it didn't), and per delay what this click's plain runs vouched for
         int settleLand = -1;
+        // v4.24: what the forecast's object lists cost (see NearCache)
+        long nearSeen = 0, nearKept = 0, nearHits = 0;
+        std::vector<std::array<int, 4>>* recordTouch = nullptr;  // full log: orbs, pads and portals this forecast used (tick, id, x, y)
+        bool addingObjects = false;  // the mod's own extra objects are being checked, not one of the game's lists
         int settleRejumps = 0;       // runs this click that only made it by jumping again right at landing
         std::array<int, 64> safeAtByDelay {};
         std::array<int, 64> safeWhyByDelay {};
@@ -604,6 +626,7 @@
         // v4.13: the ghost's state at each recorded tick (vy, mode, size, gravity), and yours and
         // the forecast's where it first went off, so a check line says what differed
         std::vector<std::array<float, 3>> notes;  // vy, mode code, flags (1 upside down, 2 mini)
+        std::vector<std::array<int, 4>> touch;  // v4.24: what the forecast used on its way (tick, id, x, y)
         std::array<float, 3> offYou {}, offGhost {};
         CCPoint offYouPos, offGhostPos;
         // v4.15: a teleport one side has and the other doesn't (a teleport portal or trigger the

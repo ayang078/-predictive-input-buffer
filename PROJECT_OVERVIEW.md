@@ -1,7 +1,7 @@
 # Click Before Frames (BASU input buffer): project overview
 
 This document explains the whole project for someone (a person or another AI) who has the
-source and needs to work on it. It describes v4.23.0. Read it before changing anything.
+source and needs to work on it. It describes v4.24.0. Read it before changing anything.
 
 ## 1. What the mod is
 
@@ -278,6 +278,7 @@ menu key 7, then **Tools**, then **Logs folder**.
 - **4.10.0**: wave next-turn windows, strict Wave wall rescue (off by default), truer death causes in the full log, code split into parts.
 - **4.11.0**: a landing only counts as safe if the next 6 ticks are survived (or a jump right at landing makes it); saves made without time for a trust check are still watched by their forecast's safe end.
 - **4.12.0**: Rescue works with the alternate jump key; wave saves leave the next turn more time (the v4.10 scoring now actually runs); spam saves need slack; Ship assistance (setting, on); runs through mode portals can count; searches that run out of time go on next tick.
+- **4.24.0**: the late crash rule skips crashes right at the landing (`baseBadLanding`); a search cut off inside a timing goes on (`searchAborted`), without a new base run (`QueuedInput::base`), up to 3 ticks when the crash is 60+ ticks off; aim after resumed searches; Late clicks for a press's own jump up to 120 ticks and up to 4 ticks of looking; letter blocks (D, J, S, H, F) in the forecast; `NearCache`; the plain run isn't repeated after a failed re-jump.
 - **4.23.0**: Late clicks replaces Late rescue (your own late click counts up to 8 ticks earlier; nothing is clicked for you; a death waits 4 ticks for a click); Straight fly removed; new small menu.
 - **4.22.0**: Late rescue for every mode; the full log written on its own thread; trigger / mover state reset per attempt and restored per checkpoint; the level's trigger list extended instead of rebuilt when objects are added; trigger self-check capped at 300 objects; respawn and slow-frame timing in the log.
 - **4.21.0**: (1) held cube / ball ground presses can land partway through a tick. `searchDelay` notes the first neighbouring whole-tick timings that crash 8+ ticks apart (`subK`, `subLo`, `subHi`); if no whole tick works the press waits, and `refineSubTick` (rescue_tick.inc) bisects between them on the next tick with its own 3 ms, then takes the middle of the timings that work. `buf.pressFrac` drives the ghost; for the real press `deliverPending` slides you along the ground (`slideAlong`) and the update hook steps only the rest of the tick (`subCut`, `subShift`). Single player only (no dual). (2) `copyState` copies `m_touchingRings`: the game uses an orb at the moment you press inside it, the ghost only did after its first step. (3) A cube / ball ground press that crashes 20+ ticks out and runs out of search time goes on searching for up to 2 more ticks (`groundResume`).

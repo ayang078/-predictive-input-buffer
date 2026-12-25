@@ -1,11 +1,17 @@
-# Handoff brief: Click Before Frames (BASU), v4.23.0
+# Handoff brief: Click Before Frames (BASU), v4.24.0
 
 This is for another model (or person) picking up the mod. Read it first, then
 `PROJECT_OVERVIEW.md` (how the mod works), then `RECENT_CHANGES.md` (every change since
 4.9.1 and the evidence behind it). Sections 0-6 were written on Dec 17-18 2026 for v4.15 and are kept
 for their findings; section "NOW" is the current state and wins where they differ.
 
-## NOW (Dec 25 2026, v4.23.0)
+## NOW (Dec 25 2026, v4.24.0)
+
+**State:** v4.24.0, not played yet. It answers four logs on v4.23 and "I don't understand how I literally can't
+just buffer those" about cube clicks in Slaughterhouse and Shadow KOCMOC. See RECENT_CHANGES.md, v4.24.0. The player
+said nothing about Late clicks or the new menu yet.
+
+## Before that (Dec 25 2026, v4.23.0)
 
 **State:** v4.23.0, not played yet. The player rejected v4.22's Late rescue (it clicked for them): never click for
 the player again. Late clicks replaced it: only their own late click, counted up to 8 ticks earlier. Straight fly
