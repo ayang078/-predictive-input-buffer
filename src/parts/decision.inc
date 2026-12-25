@@ -48,6 +48,49 @@
         }
         // v4.12: in a one-player level the alternate (P2-side) key is player 1's too
         bool steersP1 = isPlayer1 || !(layer->m_level && layer->m_level->m_twoPlayerMode);
+        // v4.22 Late rescue: an input it made for you is out: yours is the late one it stood in for.
+        // Any real input of yours also starts its plan over.
+        if (steersP1 && !resuming && down) {
+            buf.pressSide = isPlayer1;
+        }
+        if (steersP1 && !resuming && (buf.lateRescue || late.active)) {
+            using LateInput = basu::LateRescue::Input;
+            int ago = tickCount - late.at;
+            bool robotNow = layer->m_player1 && layer->m_player1->m_isRobot;
+            auto what = late.input(down, buf.appliedInput, tickCount, lateTune, robotNow);
+            late.yours(tickCount);
+            if (what == LateInput::LetGoFirst) {
+                buf.queue.clear();
+                buf.shift = buf.releaseShift = 0;
+                sendButton(layer, false);
+                say("LATE RESCUE: your press {}t after it is a new click, decided as usual", ago);
+            }
+            else if (what != LateInput::Normal) {
+                buf.realInput = down;
+                pushGap(buf.sinceInput);
+                buf.sinceInput = 0;
+                buf.lastBase = -2;  // not judged
+                buf.rescueCopy = true;
+                buf.coreDone = true;
+                if (down) {
+                    say("LATE RESCUE: yours came {}t after it (already done)", ago);
+                }
+                if (what == LateInput::SkipAndHold) {
+                    buf.queue.clear();  // its planned release: it stays held as long as you hold
+                    buf.shift = buf.releaseShift = 0;
+                }
+                if (what == LateInput::PassRelease) {
+                    buf.queue.clear();
+                    buf.shift = buf.releaseShift = 0;
+                    buf.appliedInput = false;
+                    return false;
+                }
+                if (!down && !late.tap) {
+                    say("LATE RESCUE: yours came {}t after it (already done)", ago);
+                }
+                return true;
+            }
+        }
         // v2.80: the mod already clicked for you here; your own late click (press and its
         // release) is swallowed so it doesn't jump a second time
         if (buf.autoClicked && steersP1 && !resuming) {
@@ -1378,6 +1421,7 @@
         // holding now (otherwise, with the buffer switched off, it never would).
         auto* layer = GameManager::get()->m_playLayer;
         buf.waveRescued = false;
+        late.reset(tickCount);  // v4.22
         if (layer && !buf.autoReleased && buf.appliedInput != buf.realInput) {
             sendButton(layer, buf.realInput);
         }

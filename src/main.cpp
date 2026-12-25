@@ -63,6 +63,10 @@
 #include <unordered_set>
 #include <vector>
 #include "edge_order.hpp"
+#include "late_rescue.hpp"  // v4.22
+#include <condition_variable>
+#include <memory>
+#include <mutex>
 
 // Geode v6 returns asp::fs paths; the mod's file code uses std::filesystem.
 static std::filesystem::path toStd(asp::fs::Path const& p) { return std::filesystem::path(p.native()); }

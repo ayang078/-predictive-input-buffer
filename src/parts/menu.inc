@@ -151,9 +151,9 @@ class BufferMenu : public geode::Popup {
     };
     // v4.15: Wide clicks and Fly guard are off the menu (both off in your setup; the new Straight
     // fly replaces the guard), Straight fly and Route preview are new
-    static constexpr std::array<Switch, 9> Switches { {
+    static constexpr std::array<Switch, 8> Switches { {
         { "Assistance", nullptr }, { "Plan ahead", "plan-ahead" }, { "Ship assist", "ship-assist" },
-        { "Straight fly", "straight-fly" }, { "Rescue", "rescue-inputs" }, { "Wave rescue", "wave-rescue" },
+        { "Straight fly", "straight-fly" }, { "Late rescue", "rescue-inputs" },
         { "Route preview", "route-preview" }, { "Macro guide", "macro-guide" }, { "Full log", "full-log" },
     } };
 

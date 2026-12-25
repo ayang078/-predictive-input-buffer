@@ -196,6 +196,12 @@ class $modify(BufPlayLayer, PlayLayer) {
         if (!player || wasDead || !player->m_isDead) {
             return;
         }
+        ModWork work;  // v4.22
+        wall.dead = true;
+        wall.diedAt = WallClock::now();
+        wall.worst = wall.worstMod = 0.0;
+        wall.wait = -1.0;
+        wall.reportTick = -1;
         // v2.84: if the game still has the button down (a delayed release that hadn't fired
         // yet, or an auto press), let go now. Dropping the queue alone left the game holding,
         // so the next attempt started with the icon holding by itself until you clicked.
@@ -218,6 +224,8 @@ class $modify(BufPlayLayer, PlayLayer) {
         }
         // v4.17: forgotten only after trustDeath judged them. They were cleared a few lines before it,
         // so "you died after a held-back click" (v4.13 / v4.14) never fired once in any log.
+        lateRescueDeath();  // v4.22
+        late.reset(tickCount);
         saveWatch.active = false;  // v4.13
         autoWatch.active = false;
         clearSaveMarks();  // v4.14
@@ -266,6 +274,12 @@ class $modify(BufPlayLayer, PlayLayer) {
         benchBestTicks = benchSavedTicks();
         loadProfile();
         untrusted.clear();      // v4.3 trust check: per level session
+        lateBad.clear();        // v4.22
+        late.reset(tickCount);
+        lateKey = -1;
+        lateWatch.active = false;
+        wall.dead = false;
+        wall.haveFrame = false;
         leftAloneSpots.clear();  // v4.18
         verifiedFor.clear();    // v4.16
         buf.realOrbs[0].clear();  // v4.20
@@ -496,6 +510,10 @@ class $modify(BufPlayLayer, PlayLayer) {
     }
 
     void resetLevel() {
+        auto resetStart = WallClock::now();  // v4.22
+        late.reset(tickCount);
+        lateWatch.active = false;
+        forgetRunning();  // v4.22: what was moving in the last attempt (a checkpoint puts back its own)
         moversBuilt = -1;  // v4.8: objects go back to their start, the cached movers are stale
         // v4.20: a restart / respawn resets the orbs too
         buf.realOrbs[0].clear();
@@ -544,7 +562,9 @@ class $modify(BufPlayLayer, PlayLayer) {
         buf.autoClicked = false;
         buf.waveRescued = false;
         drift.active = false;
+        auto gameStart = WallClock::now();
         PlayLayer::resetLevel();
+        double gameMs = msSince(gameStart);
         fullAttempt(this);  // v4.7
         // v2.85: start every attempt from the game's own button state. A release you made while
         // your icon was dead never reached the mod, so it still thought you were holding and
@@ -554,11 +574,38 @@ class $modify(BufPlayLayer, PlayLayer) {
         if (autoplay.active) {
             autoplayAttemptStart(this);
         }
+        if (wall.dead) {  // v4.22: reported 30 ticks into the attempt (deliverPending)
+            wall.wait = std::chrono::duration<double, std::milli>(resetStart - wall.diedAt).count();
+            wall.restart = msSince(resetStart);
+            wall.restartGame = gameMs;
+            wall.reportTick = tickCount + 30;
+        }
+    }
+
+    // v4.22: the triggers running when a checkpoint is made come back with it, as far along as they
+    // were. The forecast used to keep the ones from the attempt you died in instead: after a respawn it
+    // still moved objects by triggers that hadn't fired yet, or had them further along than they were.
+    CheckpointObject* createCheckpoint() {
+        auto* checkpoint = PlayLayer::createCheckpoint();
+        if (checkpoint && buf.owner == this) {
+            saveRunning(checkpoint);
+        }
+        return checkpoint;
+    }
+
+    void loadFromCheckpoint(CheckpointObject* checkpoint) {
+        PlayLayer::loadFromCheckpoint(checkpoint);
+        if (checkpoint && buf.owner == this) {
+            restoreRunning(checkpoint);
+        }
     }
 
     // v2.99.4: see addPauseButton (iOS never ran the PauseLayer::customSetup hook)
     void pauseGame(bool unfocused) {
         wideForget();
+        wall.haveFrame = false;  // v4.22: the time you're paused isn't a slow frame
+        wall.dead = false;
+        wall.reportTick = -1;
         PlayLayer::pauseGame(unfocused);
         if (auto* scene = CCDirector::get()->getRunningScene()) {
             for (auto* child : CCArrayExt<CCNode*>(scene->getChildren())) {
@@ -626,6 +673,7 @@ class $modify(BufEffectGameObject, EffectGameObject) {
         }
         // v2.81: when a move (v2.83: or rotation) started, so a prediction can follow the rest of it
         if ((m_objectID == 901 || m_objectID == 1346) && buf.predictTriggers && m_duration > 0.f && firedMoves.size() < 256) {
+            ModWork work;  // v4.22
             firedMoves[this] = tickCount;
             startTriggerCheck(layer, this);  // v2.84
         }

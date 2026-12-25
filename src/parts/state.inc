@@ -237,6 +237,9 @@
         bool dashCrashSeen = false;  // a forecast since this was cleared crashed while still dashing
         int dashCrashStart = -1;     // that forecast's dash start
         bool clickExpired = false;   // a forecast of this click ran out of time
+        bool lateRescue = false;     // v4.22 Late rescue (the "Rescue" switch): see lateRescueTick
+        bool rescueCopy = false;     // v4.22: this input of yours was already made for you
+        bool pressSide = true;       // v4.22: the side (P1 / P2 key) of your last press
         bool rescueArmed = false;    // Rescue: a fresh P1 press happened this attempt
         // v4.10 Wave wall rescue (strict, off by default): see tryWaveRescue
         bool waveRescue = false;
@@ -551,7 +554,7 @@
     // what it cost), every save / no save line, every death and attempt, the settings, and a
     // summary when you leave. One file per level visit, the newest 40 kept.
     struct FullLog {
-        std::ofstream out;
+        std::shared_ptr<std::ofstream> out;  // v4.22: only touched by the log's own thread once open
         std::string pend;  // v4.14: written to disk only at deaths / level end, never during a click
         bool open = false;
         long bytes = 0;
@@ -572,6 +575,7 @@
         int checkNo = 0;      // the input the running forecast check belongs to
         int checks = 0, checksOff = 0;
         int waveRescues = 0, waveRescueDeaths = 0;  // v4.10
+        int lateMade = 0, lateYours = 0, lateDeaths = 0;  // v4.22: made for you, yours came after it, deaths within 60t
         // v4.10: the input the cause is judged from (an unjudged cube release doesn't move it)
         int lastMatterClock = -1;
         int lastHorizonT = 0;  // its forecast's look-ahead, counted from your click
@@ -715,6 +719,51 @@
     }
 
 
+    // v4.22 Late rescue: the planner (src/late_rescue.hpp) and what it's watched with
+    basu::LateRescue late;
+    basu::LateTune lateTune;
+    int lateKey = -1;                        // mode and button the plan was made for
+    std::unordered_map<int, int> lateBad;    // slice -> deaths right after one made there, this session
+    struct {
+        bool active = false;
+        int slice = 0;
+        int tick = 0;
+        int inputs = 0;  // your inputs by then
+    } lateWatch;
+
+    // v4.22: how long the mod itself works on the game's thread, and what a respawn costs, in real
+    // time (every other time in the log is in ticks, so a stutter never showed in it)
+    using WallClock = std::chrono::steady_clock;
+    double msSince(WallClock::time_point t) {
+        return std::chrono::duration<double, std::milli>(WallClock::now() - t).count();
+    }
+    struct {
+        int depth = 0;
+        double frame = 0.0;               // ms of the mod's work since the last frame started
+        WallClock::time_point lastFrame {};
+        bool haveFrame = false;
+        bool dead = false;                // from your death until 30 ticks into the next attempt
+        WallClock::time_point diedAt {};
+        double worst = 0.0, worstMod = 0.0;  // the longest frame since then, and the mod's part of it
+        double wait = -1.0, restart = 0.0, restartGame = 0.0;
+        int reportTick = -1;
+        int slowFrames = 0;
+        int lastSlow = -100000;
+    } wall;
+    struct ModWork {  // counts the outermost piece of the mod's work once
+        WallClock::time_point start {};
+        ModWork() {
+            if (wall.depth++ == 0) {
+                start = WallClock::now();
+            }
+        }
+        ~ModWork() {
+            if (--wall.depth == 0) {
+                wall.frame += msSince(start);
+            }
+        }
+    };
+
     void fullWrite(std::string const& line) {
         if (!fullLog.open || fullLog.bytes > FULL_LOG_CAP) {
             return;
@@ -730,10 +779,55 @@
         }
     }
 
+    // v4.22: the log is written by a thread of its own. It was written on the game's thread at every
+    // death (v4.14 moved it there out of clicks, after one write stalled a click for 98 ms), so a slow
+    // disk or a virus scan froze the game right as you died, before the respawn. The thread and its
+    // queue live until the game closes (never joined: that can hang while a Windows game shuts down).
+    class LogWriter {
+        struct Job {
+            std::shared_ptr<std::ofstream> out;  // the last job holding a file closes it
+            std::string text;
+        };
+        std::mutex m_lock;
+        std::condition_variable m_wake;
+        std::deque<Job> m_jobs;
+
+        void run() {
+            while (true) {
+                Job job;
+                {
+                    std::unique_lock<std::mutex> lock(m_lock);
+                    m_wake.wait(lock, [this] { return !m_jobs.empty(); });
+                    job = std::move(m_jobs.front());
+                    m_jobs.pop_front();
+                }
+                if (job.out && !job.text.empty()) {
+                    job.out->write(job.text.data(), static_cast<std::streamsize>(job.text.size()));
+                    job.out->flush();
+                }
+            }
+        }
+
+    public:
+        LogWriter() {
+            std::thread([this] { run(); }).detach();
+        }
+        static LogWriter& get() {
+            static auto* writer = new LogWriter();
+            return *writer;
+        }
+        void add(std::shared_ptr<std::ofstream> out, std::string text) {
+            {
+                std::lock_guard<std::mutex> lock(m_lock);
+                m_jobs.push_back({ std::move(out), std::move(text) });
+            }
+            m_wake.notify_one();
+        }
+    };
+
     void fullFlush() {
         if (!fullLog.pend.empty() && fullLog.out) {
-            fullLog.out.write(fullLog.pend.data(), static_cast<std::streamsize>(fullLog.pend.size()));
-            fullLog.out.flush();
+            LogWriter::get().add(fullLog.out, std::move(fullLog.pend));
         }
         fullLog.pend.clear();
         fullLog.sinceFlush = 0;
@@ -747,6 +841,8 @@
             fullWrite(exportLines.back());
             if (msg.starts_with("SAVED")) ++fullLog.saves;
             if (msg.starts_with("WAVE RESCUE: turned")) ++fullLog.waveRescues;
+            else if (msg.starts_with("LATE RESCUE: made")) ++fullLog.lateMade;
+            else if (msg.starts_with("LATE RESCUE: yours")) ++fullLog.lateYours;
             else if (msg.starts_with("no save")) ++fullLog.noSaves;
             else if (msg.starts_with("slow click")) ++fullLog.slow;
             else if (msg.starts_with("time limit")) ++fullLog.timeouts;
@@ -765,5 +861,29 @@
         // v2.71: redrawn once per physics step instead of on every line (a click that logs
         // 4 lines rebuilt all 8 labels 4 times)
         buf.panelDirty = buf.panelOpen;
+    }
+
+    // v4.22: once a frame (from the layer's update)
+    void wallFrame(bool playing) {
+        auto now = WallClock::now();
+        double ms = wall.haveFrame ? std::chrono::duration<double, std::milli>(now - wall.lastFrame).count() : 0.0;
+        wall.lastFrame = now;
+        wall.haveFrame = playing;
+        double mod = wall.frame;
+        wall.frame = 0.0;
+        if (!playing) {
+            return;
+        }
+        if (wall.dead && ms > wall.worst) {
+            wall.worst = ms;
+            wall.worstMod = mod;
+        }
+        if (ms > 25.0) {
+            ++wall.slowFrames;
+            if (!wall.dead && fullLog.open && logClock - wall.lastSlow > 240) {
+                wall.lastSlow = logClock;
+                fullWrite(fmt::format("[{:>6}] slow frame: {:.0f} ms ({:.1f} ms of it this mod)", logClock, ms, mod));
+            }
+        }
     }
 

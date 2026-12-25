@@ -76,12 +76,14 @@
         std::vector<ScriptedObject> objects;
     } scriptedCache;
 
+    void clearRunningSaves();
     void forgetMoveTriggers() {
         scriptedCache = {};
         pendingSpawns.clear();
         forgetTriggerChecks();  // v2.84: a new level starts the self-check over
         firedMoves.clear();
         levelTriggers.clear();
+        clearRunningSaves();  // v4.22
         levelTriggersLayer = nullptr;
         levelTriggersCount = 0;
     }
@@ -192,13 +194,24 @@
         if (layer == levelTriggersLayer && count == levelTriggersCount) {
             return;
         }
+        // v4.22: objects added since the last look (a checkpoint you placed) are at the end: only those
+        // are looked at. Every change used to go through the whole level again (221,205 objects in
+        // Kyouki), in the middle of play.
+        unsigned from = 0;
+        if (layer == levelTriggersLayer) {
+            from = std::min(levelTriggersCount, count);
+        }
+        else {
+            levelTriggers.clear();
+        }
         levelTriggersLayer = layer;
         levelTriggersCount = count;
-        levelTriggers.clear();
         if (!layer->m_objects) {
             return;
         }
-        for (auto* object : CCArrayExt<GameObject*>(layer->m_objects)) {
+        size_t known = levelTriggers.size();
+        for (unsigned i = from; i < count; ++i) {
+            auto* object = static_cast<GameObject*>(layer->m_objects->objectAtIndex(i));
             if (!object) {
                 continue;
             }
@@ -228,6 +241,9 @@
             if (plainTrigger(t, rotate)) {
                 levelTriggers.push_back({ t, t->m_positionX, rotate ? TriggerKind::Rotate : TriggerKind::Move, touch, rect });
             }
+        }
+        if (levelTriggers.size() == known) {
+            return;
         }
         std::sort(levelTriggers.begin(), levelTriggers.end(), [](auto const& a, auto const& b) { return a.x < b.x; });
     }
@@ -427,6 +443,86 @@
         return false;
     }
 
+    // v4.22: what's running in the level, by attempt and by checkpoint (see PlayLayer::createCheckpoint)
+    void forgetRunning() {
+        firedMoves.clear();
+        triggerFires.clear();
+        pendingSpawns.clear();
+        triggerChecks.clear();
+        scriptedCache = {};
+        knownMoved.clear();
+        knownMovedTick = -1;
+        // objects jump back to where the checkpoint has them: that isn't a speed. Every watched object
+        // used to count as moving at hundreds of units a tick right after a respawn.
+        watched.clear();
+        movingNow.clear();
+        movers.clear();
+        ++moversBuildId;
+        moversBuilt = -1;
+    }
+
+    struct RunningSave {
+        std::vector<std::pair<EffectGameObject*, int>> moves;  // and how long ago each started
+        std::vector<TriggerFire> fires;                        // tick: counted from the checkpoint (<= 0)
+        std::vector<PendingSpawn> spawns;                      // at: ticks after the checkpoint
+        std::unordered_set<GameObject*> orbs[2];
+    };
+    std::unordered_map<void*, RunningSave> runningSaves;
+
+    void clearRunningSaves() {
+        runningSaves.clear();
+    }
+
+    void saveRunning(void* checkpoint) {
+        float tickLength = buf.tickLength > 0.001f && buf.tickLength < 2.f ? buf.tickLength : TICK;
+        if (runningSaves.size() > 400) {
+            runningSaves.clear();  // (those checkpoints then start with nothing known, as at a restart)
+        }
+        auto& save = runningSaves[checkpoint];
+        save = {};
+        for (auto const& [t, at] : firedMoves) {
+            int ago = tickCount - at;
+            if (ago >= 0 && ago * tickLength <= t->m_duration * 60.f + 1.f) {
+                save.moves.push_back({ t, ago });
+            }
+        }
+        for (auto const& f : triggerFires) {
+            int ago = tickCount - f.tick;
+            if (ago >= 0 && (unmodeledMover(f.trigger->m_objectID) ? ago <= st(240) : ago <= f.move.steps + 1.0)) {
+                save.fires.push_back(f);
+                save.fires.back().tick = -ago;
+            }
+        }
+        for (auto const& p : pendingSpawns) {
+            if (p.at >= tickCount) {
+                save.spawns.push_back({ p.group, p.at - tickCount });
+            }
+        }
+        save.orbs[0] = buf.realOrbs[0];
+        save.orbs[1] = buf.realOrbs[1];
+    }
+
+    void restoreRunning(void* checkpoint) {
+        auto it = runningSaves.find(checkpoint);
+        forgetRunning();
+        if (it == runningSaves.end()) {
+            return;
+        }
+        auto const& save = it->second;
+        for (auto const& [t, ago] : save.moves) {
+            firedMoves[t] = tickCount - ago;
+        }
+        for (auto f : save.fires) {
+            f.tick += tickCount;
+            triggerFires.push_back(f);
+        }
+        for (auto const& p : save.spawns) {
+            pendingSpawns.push_back({ p.group, p.at + tickCount });
+        }
+        buf.realOrbs[0] = save.orbs[0];
+        buf.realOrbs[1] = save.orbs[1];
+    }
+
     void startTriggerCheck(GJBaseGameLayer* layer, EffectGameObject* t) {
         // v2.84.3: checks keep running while trigger prediction is off, so it can come back on;
         // triggers in the first quarter second of an attempt (level setup) aren't checked
@@ -443,7 +539,13 @@
         }
         float tickLength = buf.tickLength > 0.001f && buf.tickLength < 2.f ? buf.tickLength : TICK;
         double px = layer->m_player1->getPositionX();
+        // v4.22: a trigger moving a group of thousands of objects had all of them looked through the
+        // moment it fired, in the middle of play, when none was near you
+        int looked = 0;
         for (auto* object : CCArrayExt<GameObject*>(group)) {
+            if (++looked > 300) {
+                return;
+            }
             if (!object || object == t || object->m_isDecoration || object->m_objectType == GameObjectType::Decoration ||
                 object->m_positionX < px - 150.0 || object->m_positionX > px + 700.0) {
                 continue;

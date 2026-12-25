@@ -18,6 +18,7 @@ namespace {
         auto* layer = GameManager::get()->m_playLayer;
         if (buf.killed) {
             bool physical = wide::st.physical;
+            late.reset(tickCount);  // v4.22
             resetPending();
             wideForget();
             if (layer && buf.appliedInput != physical) {
@@ -52,6 +53,7 @@ namespace {
                     // Once disabled, the physics step no longer drains either queue.
                     bool physical = buf.isPlayer1 && (wide::st.engaged || wide::st.shipBlocked)
                         ? wide::st.physical : buf.realInput;
+                    late.reset(tickCount);  // v4.22
                     resetPending();
                     wideForget();
                     if (auto* layer = GameManager::get()->m_playLayer; layer && layer == buf.owner &&
@@ -66,7 +68,7 @@ namespace {
             readSettings();
             refreshAssistanceDisplay();
         });
-        for (auto* key : { "rescue-inputs", "plan-ahead", "macro-guide", "ship-assist", "straight-fly", "route-preview", "wave-rescue", "full-log" }) {
+        for (auto* key : { "rescue-inputs", "plan-ahead", "macro-guide", "ship-assist", "straight-fly", "route-preview", "full-log" }) {
             listenForSettingChanges<bool>(key, [](bool) {
                 readSettings();
                 if (auto* layer = GameManager::get()->m_playLayer; layer && layer == buf.owner) {
@@ -88,6 +90,15 @@ namespace {
     void keyAction(int action) {
         if (action == 6) {
             toggleAssistance();
+            return;
+        }
+        if (action == 7) {  // v4.22
+            auto* mod = Mod::get();
+            bool on = !mod->getSettingValue<bool>("rescue-inputs");
+            mod->setSettingValue<bool>("rescue-inputs", on);
+            say("late rescue switched {}", on ? "ON" : "OFF");
+            Notification::create(on ? "Late rescue ON" : "Late rescue OFF", NotificationIcon::None, 0.8f)->show();
+            BufferMenu::refreshStates();
             return;
         }
         auto* layer = GameManager::get()->m_playLayer;
@@ -135,8 +146,8 @@ namespace {
     }
 
     void setupKeybinds() {
-        // v4.15: only the three keys that are still settings (the four compatibility keys are gone)
-        std::pair<char const*, int> binds[] = { { "bind-menu", 1 }, { "bind-export", 2 }, { "bind-toggle", 6 } };
+        // v4.15: only the keys that are still settings (the four compatibility keys are gone)
+        std::pair<char const*, int> binds[] = { { "bind-menu", 1 }, { "bind-export", 2 }, { "bind-toggle", 6 }, { "bind-rescue", 7 } };
         for (auto [key, action] : binds) {
             listenForKeybindSettingPresses(key, [action](Keybind const&, bool down, bool repeat, double) {
                 if (down && !repeat) {

@@ -1,3 +1,14 @@
+# v4.22.0
+
+From your Dec 25 logs, and what you said about respawns:
+
+- **New: Late rescue** (off until you turn it on: key **9**, or the menu). The mod could only ever hold a click back, so a late one couldn't be helped. In your Dec 24 and 25 logs that was about 1,970 deaths, 1,389 of them in the wave and the ship. With this on, the mod looks at what happens if you do nothing. If that crashes, it finds the last moment a click still makes it, and clicks there only if you haven't by then. Your own click a few ticks later is skipped, so nothing happens twice. It works in every mode. It isn't an autoplayer: if your click never comes, it won't make a second one until you do something yourself.
+- It replaces the old Rescue (cube, ball, robot and spider only) and Wave rescue, so there's one switch.
+- **Dying no longer waits for the disk.** The log was saved on the game's own thread every time you died, right before the respawn. It has its own thread now.
+- **A respawn starts clean.** After a death the forecast still believed the moving parts of the attempt you died in were running, and saw everything that jumped back to the checkpoint as moving at huge speed. A checkpoint now remembers what was moving when you placed it.
+- **Less work in the middle of play in big levels:** placing a checkpoint no longer makes the mod go through every object in the level again (221,205 in Kyouki), and a trigger that moves a huge group no longer has all of it checked at once.
+- **The log now shows respawns and stutters in real time:** how long each respawn took, how much of it was the game and how much this mod, and any frame over 25 ms.
+
 # v4.21.0
 
 From your Dec 24 and 25 logs (Defeated Circles, Kyouki, Acheron, Zodiac, Fiberglass and more):

@@ -72,7 +72,11 @@
         buf.straightFly = cbfSetting<bool>("straight-fly");    // v4.15
         buf.routePreview = cbfSetting<bool>("route-preview");  // v4.15
         buf.planAhead = cbfSetting<bool>("plan-ahead");  // v4.2
-        buf.waveRescue = cbfSetting<bool>("wave-rescue");  // v4.10
+        // v4.22: one Late rescue for every mode (lateRescueTick) replaces the three older ones: the
+        // auto click (never wave, ship, UFO or swing), the wave wall rescue and Wide's
+        buf.lateRescue = cbfprofile::rescue();
+        buf.autoNormalRuns = false;
+        buf.waveRescue = false;
         buf.fullLogOn = cbfSetting<bool>("full-log");     // v4.7
         buf.observeMovers = buf.planAhead;                // v4.4
         buf.guideOn = cbfSetting<bool>("macro-guide");    // v4.2

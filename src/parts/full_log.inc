@@ -42,15 +42,10 @@
         // v3.7.7: the assists you can switch, and whether Wide can work in this level
         // v4.15: Wide clicks and the straight-fly guard switches are gone (neither did anything)
         text += fmt::format("straight fly {} | rescue {} | killswitch {}\n", buf.straightFly ? "on" : "off",
-            buf.autoNormalRuns ? "on" : "off", buf.killed ? "OFF (all assistance off)" : "ready");
+            buf.lateRescue ? "on (late rescue, every mode)" : "off", buf.killed ? "OFF (all assistance off)" : "ready");
         text += fmt::format("plan ahead {} | route preview {} | macro guide: {}\n", buf.planAhead ? "on" : "off",
             buf.routePreview ? "on (test, changes no inputs)" : "off", guideStatus());  // v4.2
-        // v4.13: auto clicks are Rescue's (on with Rescue after your first press, cube/ball/robot/spider
-        // only, within {} ticks of a crash); the old "auto-click false" here was a setting Rescue
-        // overrides every tick
-        text += fmt::format("auto clicks: {} | movers: avoid {} predict {}\n",
-            buf.autoNormalRuns ? fmt::format("Rescue on (cube/ball/robot/spider, a crash within {}t, your press within {}t is its copy)",
-                RESCUE_MAX_IDLE, RESCUE_COPY) : std::string("off"),
+        text += fmt::format("movers: avoid {} predict {}\n",
             buf.avoidMovers, buf.predictMovers);
         text += fmt::format("debug: drift check {} | path view {} | perf log {} | death log {} | ignore touching {}\n", buf.driftCheck,
             buf.showPath, buf.perfLog, buf.deathLog, buf.ignoreTouching);
@@ -140,10 +135,11 @@
                 fullLog.inputs, fullLog.held, fullLog.inputs - fullLog.held, fullLog.saves, fullLog.noSaves, fullLog.slow,
                 fullLog.timeouts, avg, fullLog.msMax));
             fullWrite(fmt::format("attempts {}, deaths {}, completed {}", fullLog.attempts, fullLog.deaths, fullLog.completes));
-            if (buf.waveRescue || fullLog.waveRescues > 0) {
-                fullWrite(fmt::format("wave wall rescue: {} turns made for you, {} followed by a death within 30t", fullLog.waveRescues,
-                    fullLog.waveRescueDeaths));
+            if (buf.lateRescue || fullLog.lateMade > 0) {  // v4.22
+                fullWrite(fmt::format("late rescue: {} made for you, your own came late after {} of them, {} deaths within 60t of one",
+                    fullLog.lateMade, fullLog.lateYours, fullLog.lateDeaths));
             }
+            fullWrite(fmt::format("frames over 25 ms: {}", wall.slowFrames));
             if (auto preview = routePreviewSummary(); !preview.empty()) {
                 fullWrite(preview);  // v4.15
             }
@@ -176,7 +172,7 @@
             }
         }
         fullFlush();
-        fullLog.out.close();
+        fullLog.out.reset();  // v4.22: closed by the log's thread after its last write
         fullLog.open = false;
     }
 
@@ -222,14 +218,16 @@
         fullLog.causePct.clear();
         fullLog.checks = fullLog.checksOff = 0;
         fullLog.waveRescues = fullLog.waveRescueDeaths = 0;
+        fullLog.lateMade = fullLog.lateYours = fullLog.lateDeaths = 0;
+        wall.slowFrames = 0;
         std::fill(&fullLog.errHist[0][0], &fullLog.errHist[0][0] + 8, 0);
         fullLog.lastMatterClock = -1;
         fullLog.lastKind = fullLog.lastNo = fullLog.checkNo = 0;
         fullLog.attemptInputs = fullLog.attemptHeld = 0;
         fullLog.lastInputClock = -1;
         fullLog.lastInput.clear();
-        fullLog.out.open(dir / fmt::format("{}_{}.txt", safeName(layer), when), std::ios::trunc);
-        if (!fullLog.out) {
+        fullLog.out = std::make_shared<std::ofstream>(dir / fmt::format("{}_{}.txt", safeName(layer), when), std::ios::trunc);
+        if (!*fullLog.out) {
             return;
         }
         fullLog.open = true;
@@ -326,6 +324,18 @@
             fullLog.msMax = std::max(fullLog.msMax, ms);
         }
         bool judged = checked && buf.lastBase >= -1;
+        if (checked && buf.rescueCopy) {  // v4.22: nothing was judged; what it did for you is what counts
+            fullWrite(fmt::format("[{:>6}] input #{}: {}{} at {:.2f}% (x {:.0f}, y {:.0f}, {}) -> already made for you by the late rescue",
+                logClock, fullLog.inputs, down ? "press" : "release", isPlayer1 ? "" : " (P2)", layer->getCurrentPercent(),
+                p->getPositionX(), p->getPositionY(), modeName(p)));
+            fullLog.lastInputClock = logClock;
+            fullLog.lastInput = fmt::format("{} (already made for you)", down ? "press" : "release");
+            if (held) {
+                --fullLog.held;
+                --fullLog.attemptHeld;
+            }
+            return;
+        }
         std::string what = !checked ? std::string("passed (assistance off)")
                          : held      ? (shift > 0 ? fmt::format("held back {}t ({:g}f)", shift, shift * TICK) : std::string("held back"))
                                      : std::string(judged ? "passed" : "passed (not judged)");
@@ -506,6 +516,10 @@
         if (logClock >= buf.waveRescueClock && logClock - buf.waveRescueClock <= st(30)) {
             ++fullLog.waveRescueDeaths;
             last += fmt::format(" | {}t after a WAVE RESCUE", logClock - buf.waveRescueClock);
+        }
+        if (lateWatch.active && tickCount - lateWatch.tick <= st(60)) {  // v4.22
+            ++fullLog.lateDeaths;
+            last += fmt::format(" | {}t after a LATE RESCUE", tickCount - lateWatch.tick);
         }
         fullCheckFinish(true);
         std::string key = cause.substr(0, cause.find_first_of(":("));

@@ -6,11 +6,11 @@
 		"mac": "2.2091",
 		"ios": "2.2091"
 	},
-	"version": "v4.21.0",
+	"version": "v4.22.0",
 	"id": "basu.input-buffer",
 	"name": "Click Before Frames",
 	"developer": "BASU",
-	"description": "BASU 4.21.0: the 4.0.3 Legacy buffer with Plan ahead (moving objects, tight gaps, wave spam, straight fly), 10f / 12f stages, last-moment Rescue, an optional macro guide and a full log of every level you play.",
+	"description": "BASU 4.22.0: the 4.0.3 Legacy buffer with Plan ahead (moving objects, tight gaps, wave spam, straight fly), 10f / 12f stages, a Late rescue switch, an optional macro guide and a full log of every level you play.",
 	"settings": {
 		"delay-ticks": {
 			"type": "int",
@@ -42,9 +42,9 @@
 		},
 		"rescue-inputs": {
 			"type": "bool",
-			"name": "Rescue inputs",
-			"default": true,
-			"description": "After your first press in an attempt, clicks for you at the last moment a click still makes it, when you haven't clicked yet (a late jump over spikes, a late orb, a late flap). Your own late press right after is ignored, so it doesn't jump twice. Cube, ball, UFO, robot, spider and swing; never wave or ship. With Wide on, grounded cubes also get Wide's checks."
+			"name": "Late rescue",
+			"default": false,
+			"description": "For clicks that come too late. The mod watches what happens if you do nothing. If that crashes, and no later click would still make it, it makes the click for you at that last moment. Your own click, a few ticks later, is then skipped (it's already done), so nothing happens twice. Works in every mode: a turn in the wave, ship and dashes, a normal click elsewhere. It only covers for a late click: if yours never comes, it won't make another until you click again. Off by default; key 9 or the menu switches it during play."
 		},
 		"ship-assist": {
 			"type": "bool",
@@ -69,12 +69,6 @@
 			"name": "Route preview (test)",
 			"default": false,
 			"description": "Test, off by default; changes none of your clicks. The route planner (the one autoplay uses) plans the level ahead of you in the background, about 0.6 ms a frame, starting over from you after each of your clicks. The full log then notes, for each click, the window of timings the planner found working there and where yours fell in it, and the summary has the totals and the time it cost. Turn it on for a few runs and send the logs; turn it off if you see any stutter."
-		},
-		"wave-rescue": {
-			"type": "bool",
-			"name": "Wave wall rescue (strict)",
-			"default": false,
-			"description": "Off by default. In the wave, turns for you only at the very last moment before a wall you can no longer miss: doing nothing hits something within 2 ticks, turning right now lives at least 16 ticks (or reaches a portal), and turning one tick later would no longer make it. Your own matching turn right after it is skipped (already done). Follows the Rescue inputs rule for normal runs. Every turn it makes is written to the full log (WAVE RESCUE lines, with the object it dodged)."
 		},
 		"macro-guide": {
 			"type": "bool",
@@ -118,6 +112,16 @@
 			"category": "gameplay",
 			"default": [
 				"Eight"
+			],
+			"allow-in-text-inputs": true
+		},
+		"bind-rescue": {
+			"type": "keybind",
+			"name": "Key: Late rescue on/off",
+			"description": "Switch Late rescue on or off while you play. Default key: 9.",
+			"category": "gameplay",
+			"default": [
+				"Nine"
 			],
 			"allow-in-text-inputs": true
 		},

@@ -38,6 +38,7 @@ class $modify(BufPlayerObject, PlayerObject) {
         }
         auto* layer = GameManager::get()->m_playLayer;
         if (layer && this == layer->m_player1) {
+            ModWork work;  // v4.22
             ++tickCount;
             if (!triggerChecks.empty()) {
                 runTriggerChecks(layer);  // v2.84
