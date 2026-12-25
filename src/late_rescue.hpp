@@ -136,10 +136,10 @@ struct LateRescue {
         }
         // the moment: checked again from where you really are
         int crashIn = crashAt - now;
-        int far = std::max(1, std::min(t.window, crashIn + 3));
-        int c = w.idle(far);
+        int reach = std::max(1, std::min(t.window, crashIn + 3));
+        int c = w.idle(reach);
         // (a window cut since the plan was made may not reach the crash: then it can't disagree)
-        if (c >= 0 && (c < far ? std::abs(c - crashIn) > 1 : crashIn < far)) {
+        if (c >= 0 && (c < reach ? std::abs(c - crashIn) > 1 : crashIn < reach)) {
             forgetPlan(now + 1);  // the crash isn't where it was: the plan is off
             return false;
         }
