@@ -1,0 +1,336 @@
+[0/2] Re-checking globbed directories...
+[1/4] Building CXX object CMakeFiles/BasuInputBuffer.dir/src/main.cpp.obj
+FAILED: [code=1] CMakeFiles/BasuInputBuffer.dir/src/main.cpp.obj 
+C:\Users\runneradmin\.cargo\bin\sccache "C:\Program Files\LLVM\bin\clang++.exe" -DARC_FEATURE_TIME=1 -DBasuInputBuffer_EXPORTS -DGEODE_COMP_GD_VERSION=22091 -DGEODE_GD_VERSION=2.2091 -DGEODE_GD_VERSION_STRING=\"2.2091\" -DGEODE_MOD_ID=\"basu.input-buffer\" -DMAT_JSON_DYNAMIC=1 -DNOMINMAX -DPROJECT_NAME=BasuInputBuffer -D_HAS_ITERATOR_DEBUGGING=0 -ID:/a/-predictive-input-buffer/-predictive-input-buffer/geode-sdk-clone/loader/include -ID:/a/-predictive-input-buffer/-predictive-input-buffer/geode-sdk-clone/loader/include/Geode/cocos/include -ID:/a/-predictive-input-buffer/-predictive-input-buffer/geode-sdk-clone/loader/include/Geode/cocos/extensions -ID:/a/-predictive-input-buffer/-predictive-input-buffer/geode-sdk-clone/loader/include/Geode/fmod -isystem D:/a/-predictive-input-buffer/-predictive-input-buffer/build/bindings/bindings -isystem D:/a/-predictive-input-buffer/-predictive-input-buffer/build/_deps/bindings-src/bindings/include -isystem D:/a/-predictive-input-buffer/-predictive-input-buffer/cpm-cache/fmt/73a7/include -isystem D:/a/-predictive-input-buffer/-predictive-input-buffer/cpm-cache/tuliphook/c46b/include -isystem D:/a/-predictive-input-buffer/-predictive-input-buffer/cpm-cache/result/9983/include -isystem D:/a/-predictive-input-buffer/-predictive-input-buffer/cpm-cache/json/f358/include -isystem D:/a/-predictive-input-buffer/-predictive-input-buffer/cpm-cache/nontype_functional/aaa0/include -isystem D:/a/-predictive-input-buffer/-predictive-input-buffer/cpm-cache/asp2/9972/include -isystem D:/a/-predictive-input-buffer/-predictive-input-buffer/cpm-cache/arc/e5fc/include -O3 -DNDEBUG -std=gnu++23 -D_DLL -D_MT -Xclang --dependent-lib=msvcrt -flto=thin -ferror-limit=0 --target=x86_64-pc-windows-msvc -Werror=return-type -Xclang -include-pch -Xclang D:/a/-predictive-input-buffer/-predictive-input-buffer/build/CMakeFiles/BasuInputBuffer.dir/cmake_pch.hxx.pch -Xclang -include -Xclang D:/a/-predictive-input-buffer/-predictive-input-buffer/build/CMakeFiles/BasuInputBuffer.dir/cmake_pch.hxx -MD -MT CMakeFiles/BasuInputBuffer.dir/src/main.cpp.obj -MF CMakeFiles\BasuInputBuffer.dir\src\main.cpp.obj.d -o CMakeFiles/BasuInputBuffer.dir/src/main.cpp.obj -c D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp
+In file included from D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:167:
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src\parts/full_log.inc:88:33: warning: 'localtime' is deprecated: This function or variable may be unsafe. Consider using localtime_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help for details. [-Wdeprecated-declarations]
+   88 |             if (auto* tm = std::localtime(&t)) {
+      |                                 ^
+C:\Program Files (x86)\Windows Kits\10\Include\10.0.26100.0\ucrt\time.h:524:9: note: 'localtime' has been explicitly marked deprecated here
+  524 |         _CRT_INSECURE_DEPRECATE(localtime_s)
+      |         ^
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\vcruntime.h:358:55: note: expanded from macro '_CRT_INSECURE_DEPRECATE'
+  358 |         #define _CRT_INSECURE_DEPRECATE(_Replacement) _CRT_DEPRECATE_TEXT(    \
+      |                                                       ^
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\vcruntime.h:348:47: note: expanded from macro '_CRT_DEPRECATE_TEXT'
+  348 | #define _CRT_DEPRECATE_TEXT(_Text) __declspec(deprecated(_Text))
+      |                                               ^
+In file included from D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:167:
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src\parts/full_log.inc:206:29: warning: 'localtime' is deprecated: This function or variable may be unsafe. Consider using localtime_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help for details. [-Wdeprecated-declarations]
+  206 |         if (auto* tm = std::localtime(&t)) {
+      |                             ^
+C:\Program Files (x86)\Windows Kits\10\Include\10.0.26100.0\ucrt\time.h:524:9: note: 'localtime' has been explicitly marked deprecated here
+  524 |         _CRT_INSECURE_DEPRECATE(localtime_s)
+      |         ^
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\vcruntime.h:358:55: note: expanded from macro '_CRT_INSECURE_DEPRECATE'
+  358 |         #define _CRT_INSECURE_DEPRECATE(_Replacement) _CRT_DEPRECATE_TEXT(    \
+      |                                                       ^
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\vcruntime.h:348:47: note: expanded from macro '_CRT_DEPRECATE_TEXT'
+  348 | #define _CRT_DEPRECATE_TEXT(_Text) __declspec(deprecated(_Text))
+      |                                               ^
+In file included from D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:168:
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src\parts/ghost_player.inc:168:16: warning: 'm_stateRingJump2' is deprecated: This name is deprecated, use m_statePreJump instead of m_stateRingJump2 [-Wdeprecated-declarations]
+  168 |         ghost->m_stateRingJump2 = real->m_stateRingJump2;
+      |                ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\bindings\bindings\Geode\binding\PlayerObject.hpp:2280:5: note: 'm_stateRingJump2' has been explicitly marked deprecated here
+ 2280 |     GEODE_DEFINE_ALIAS(m_statePreJump, m_stateRingJump2);
+      |     ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\_deps\bindings-src\bindings\include\Geode\modify\Codegen.hpp:37:7: note: expanded from macro 'GEODE_DEFINE_ALIAS'
+   37 |     [[deprecated("This name is deprecated, use " #canonical " instead of " #alias)]] \
+      |       ^
+In file included from D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:168:
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src\parts/ghost_player.inc:168:41: warning: 'm_stateRingJump2' is deprecated: This name is deprecated, use m_statePreJump instead of m_stateRingJump2 [-Wdeprecated-declarations]
+  168 |         ghost->m_stateRingJump2 = real->m_stateRingJump2;
+      |                                         ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\bindings\bindings\Geode\binding\PlayerObject.hpp:2280:5: note: 'm_stateRingJump2' has been explicitly marked deprecated here
+ 2280 |     GEODE_DEFINE_ALIAS(m_statePreJump, m_stateRingJump2);
+      |     ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\_deps\bindings-src\bindings\include\Geode\modify\Codegen.hpp:37:7: note: expanded from macro 'GEODE_DEFINE_ALIAS'
+   37 |     [[deprecated("This name is deprecated, use " #canonical " instead of " #alias)]] \
+      |       ^
+In file included from D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:168:
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src\parts/ghost_player.inc:191:16: warning: 'm_reverseRelated' is deprecated: This name is deprecated, use m_reverseCooldown instead of m_reverseRelated [-Wdeprecated-declarations]
+  191 |         ghost->m_reverseRelated = real->m_reverseRelated;
+      |                ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\bindings\bindings\Geode\binding\PlayerObject.hpp:2314:5: note: 'm_reverseRelated' has been explicitly marked deprecated here
+ 2314 |     GEODE_DEFINE_ALIAS(m_reverseCooldown, m_reverseRelated);
+      |     ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\_deps\bindings-src\bindings\include\Geode\modify\Codegen.hpp:37:7: note: expanded from macro 'GEODE_DEFINE_ALIAS'
+   37 |     [[deprecated("This name is deprecated, use " #canonical " instead of " #alias)]] \
+      |       ^
+In file included from D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:168:
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src\parts/ghost_player.inc:191:41: warning: 'm_reverseRelated' is deprecated: This name is deprecated, use m_reverseCooldown instead of m_reverseRelated [-Wdeprecated-declarations]
+  191 |         ghost->m_reverseRelated = real->m_reverseRelated;
+      |                                         ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\bindings\bindings\Geode\binding\PlayerObject.hpp:2314:5: note: 'm_reverseRelated' has been explicitly marked deprecated here
+ 2314 |     GEODE_DEFINE_ALIAS(m_reverseCooldown, m_reverseRelated);
+      |     ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\_deps\bindings-src\bindings\include\Geode\modify\Codegen.hpp:37:7: note: expanded from macro 'GEODE_DEFINE_ALIAS'
+   37 |     [[deprecated("This name is deprecated, use " #canonical " instead of " #alias)]] \
+      |       ^
+In file included from D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:168:
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src\parts/ghost_player.inc:193:16: warning: 'm_maybeReverseAcceleration' is deprecated: This name is deprecated, use m_reverseSyncStep instead of m_maybeReverseAcceleration [-Wdeprecated-declarations]
+  193 |         ghost->m_maybeReverseAcceleration = real->m_maybeReverseAcceleration;
+      |                ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\bindings\bindings\Geode\binding\PlayerObject.hpp:2319:5: note: 'm_maybeReverseAcceleration' has been explicitly marked deprecated here
+ 2319 |     GEODE_DEFINE_ALIAS(m_reverseSyncStep, m_maybeReverseAcceleration);
+      |     ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\_deps\bindings-src\bindings\include\Geode\modify\Codegen.hpp:37:7: note: expanded from macro 'GEODE_DEFINE_ALIAS'
+   37 |     [[deprecated("This name is deprecated, use " #canonical " instead of " #alias)]] \
+      |       ^
+In file included from D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:168:
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src\parts/ghost_player.inc:193:51: warning: 'm_maybeReverseAcceleration' is deprecated: This name is deprecated, use m_reverseSyncStep instead of m_maybeReverseAcceleration [-Wdeprecated-declarations]
+  193 |         ghost->m_maybeReverseAcceleration = real->m_maybeReverseAcceleration;
+      |                                                   ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\bindings\bindings\Geode\binding\PlayerObject.hpp:2319:5: note: 'm_maybeReverseAcceleration' has been explicitly marked deprecated here
+ 2319 |     GEODE_DEFINE_ALIAS(m_reverseSyncStep, m_maybeReverseAcceleration);
+      |     ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\_deps\bindings-src\bindings\include\Geode\modify\Codegen.hpp:37:7: note: expanded from macro 'GEODE_DEFINE_ALIAS'
+   37 |     [[deprecated("This name is deprecated, use " #canonical " instead of " #alias)]] \
+      |       ^
+In file included from D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:168:
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src\parts/ghost_player.inc:210:16: warning: 'm_yVelocityRelated3' is deprecated: This name is deprecated, use m_diagonalYStep instead of m_yVelocityRelated3 [-Wdeprecated-declarations]
+  210 |         ghost->m_yVelocityRelated3 = real->m_yVelocityRelated3;
+      |                ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\bindings\bindings\Geode\binding\PlayerObject.hpp:2377:5: note: 'm_yVelocityRelated3' has been explicitly marked deprecated here
+ 2377 |     GEODE_DEFINE_ALIAS(m_diagonalYStep, m_yVelocityRelated3);
+      |     ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\_deps\bindings-src\bindings\include\Geode\modify\Codegen.hpp:37:7: note: expanded from macro 'GEODE_DEFINE_ALIAS'
+   37 |     [[deprecated("This name is deprecated, use " #canonical " instead of " #alias)]] \
+      |       ^
+In file included from D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:168:
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src\parts/ghost_player.inc:210:44: warning: 'm_yVelocityRelated3' is deprecated: This name is deprecated, use m_diagonalYStep instead of m_yVelocityRelated3 [-Wdeprecated-declarations]
+  210 |         ghost->m_yVelocityRelated3 = real->m_yVelocityRelated3;
+      |                                            ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\bindings\bindings\Geode\binding\PlayerObject.hpp:2377:5: note: 'm_yVelocityRelated3' has been explicitly marked deprecated here
+ 2377 |     GEODE_DEFINE_ALIAS(m_diagonalYStep, m_yVelocityRelated3);
+      |     ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\_deps\bindings-src\bindings\include\Geode\modify\Codegen.hpp:37:7: note: expanded from macro 'GEODE_DEFINE_ALIAS'
+   37 |     [[deprecated("This name is deprecated, use " #canonical " instead of " #alias)]] \
+      |       ^
+In file included from D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:168:
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src\parts/ghost_player.inc:214:16: warning: 'm_maybeIsFalling' is deprecated: This name is deprecated, use m_hasStartedFalling instead of m_maybeIsFalling [-Wdeprecated-declarations]
+  214 |         ghost->m_maybeIsFalling = real->m_maybeIsFalling;
+      |                ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\bindings\bindings\Geode\binding\PlayerObject.hpp:2179:5: note: 'm_maybeIsFalling' has been explicitly marked deprecated here
+ 2179 |     GEODE_DEFINE_ALIAS(m_hasStartedFalling, m_maybeIsFalling);
+      |     ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\_deps\bindings-src\bindings\include\Geode\modify\Codegen.hpp:37:7: note: expanded from macro 'GEODE_DEFINE_ALIAS'
+   37 |     [[deprecated("This name is deprecated, use " #canonical " instead of " #alias)]] \
+      |       ^
+In file included from D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:168:
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src\parts/ghost_player.inc:214:41: warning: 'm_maybeIsFalling' is deprecated: This name is deprecated, use m_hasStartedFalling instead of m_maybeIsFalling [-Wdeprecated-declarations]
+  214 |         ghost->m_maybeIsFalling = real->m_maybeIsFalling;
+      |                                         ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\bindings\bindings\Geode\binding\PlayerObject.hpp:2179:5: note: 'm_maybeIsFalling' has been explicitly marked deprecated here
+ 2179 |     GEODE_DEFINE_ALIAS(m_hasStartedFalling, m_maybeIsFalling);
+      |     ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\_deps\bindings-src\bindings\include\Geode\modify\Codegen.hpp:37:7: note: expanded from macro 'GEODE_DEFINE_ALIAS'
+   37 |     [[deprecated("This name is deprecated, use " #canonical " instead of " #alias)]] \
+      |       ^
+In file included from D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:168:
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src\parts/ghost_player.inc:215:16: warning: 'm_isOnGround2' is deprecated: This name is deprecated, use m_touchingGround instead of m_isOnGround2 [-Wdeprecated-declarations]
+  215 |         ghost->m_isOnGround2 = real->m_isOnGround2;
+      |                ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\bindings\bindings\Geode\binding\PlayerObject.hpp:2341:5: note: 'm_isOnGround2' has been explicitly marked deprecated here
+ 2341 |     GEODE_DEFINE_ALIAS(m_touchingGround, m_isOnGround2);
+      |     ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\_deps\bindings-src\bindings\include\Geode\modify\Codegen.hpp:37:7: note: expanded from macro 'GEODE_DEFINE_ALIAS'
+   37 |     [[deprecated("This name is deprecated, use " #canonical " instead of " #alias)]] \
+      |       ^
+In file included from D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:168:
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src\parts/ghost_player.inc:215:38: warning: 'm_isOnGround2' is deprecated: This name is deprecated, use m_touchingGround instead of m_isOnGround2 [-Wdeprecated-declarations]
+  215 |         ghost->m_isOnGround2 = real->m_isOnGround2;
+      |                                      ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\bindings\bindings\Geode\binding\PlayerObject.hpp:2341:5: note: 'm_isOnGround2' has been explicitly marked deprecated here
+ 2341 |     GEODE_DEFINE_ALIAS(m_touchingGround, m_isOnGround2);
+      |     ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\_deps\bindings-src\bindings\include\Geode\modify\Codegen.hpp:37:7: note: expanded from macro 'GEODE_DEFINE_ALIAS'
+   37 |     [[deprecated("This name is deprecated, use " #canonical " instead of " #alias)]] \
+      |       ^
+In file included from D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:168:
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src\parts/ghost_player.inc:216:16: warning: 'm_isOnGround3' is deprecated: This name is deprecated, use m_landedSinceFlip instead of m_isOnGround3 [-Wdeprecated-declarations]
+  216 |         ghost->m_isOnGround3 = real->m_isOnGround3;
+      |                ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\bindings\bindings\Geode\binding\PlayerObject.hpp:2188:5: note: 'm_isOnGround3' has been explicitly marked deprecated here
+ 2188 |     GEODE_DEFINE_ALIAS(m_landedSinceFlip, m_isOnGround3);
+      |     ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\_deps\bindings-src\bindings\include\Geode\modify\Codegen.hpp:37:7: note: expanded from macro 'GEODE_DEFINE_ALIAS'
+   37 |     [[deprecated("This name is deprecated, use " #canonical " instead of " #alias)]] \
+      |       ^
+In file included from D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:168:
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src\parts/ghost_player.inc:216:38: warning: 'm_isOnGround3' is deprecated: This name is deprecated, use m_landedSinceFlip instead of m_isOnGround3 [-Wdeprecated-declarations]
+  216 |         ghost->m_isOnGround3 = real->m_isOnGround3;
+      |                                      ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\bindings\bindings\Geode\binding\PlayerObject.hpp:2188:5: note: 'm_isOnGround3' has been explicitly marked deprecated here
+ 2188 |     GEODE_DEFINE_ALIAS(m_landedSinceFlip, m_isOnGround3);
+      |     ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\_deps\bindings-src\bindings\include\Geode\modify\Codegen.hpp:37:7: note: expanded from macro 'GEODE_DEFINE_ALIAS'
+   37 |     [[deprecated("This name is deprecated, use " #canonical " instead of " #alias)]] \
+      |       ^
+In file included from D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:168:
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src\parts/ghost_player.inc:217:16: warning: 'm_isOnGround4' is deprecated: This name is deprecated, use m_wasTouchingGround instead of m_isOnGround4 [-Wdeprecated-declarations]
+  217 |         ghost->m_isOnGround4 = real->m_isOnGround4;
+      |                ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\bindings\bindings\Geode\binding\PlayerObject.hpp:2432:5: note: 'm_isOnGround4' has been explicitly marked deprecated here
+ 2432 |     GEODE_DEFINE_ALIAS(m_wasTouchingGround, m_isOnGround4);
+      |     ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\_deps\bindings-src\bindings\include\Geode\modify\Codegen.hpp:37:7: note: expanded from macro 'GEODE_DEFINE_ALIAS'
+   37 |     [[deprecated("This name is deprecated, use " #canonical " instead of " #alias)]] \
+      |       ^
+In file included from D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:168:
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src\parts/ghost_player.inc:217:38: warning: 'm_isOnGround4' is deprecated: This name is deprecated, use m_wasTouchingGround instead of m_isOnGround4 [-Wdeprecated-declarations]
+  217 |         ghost->m_isOnGround4 = real->m_isOnGround4;
+      |                                      ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\bindings\bindings\Geode\binding\PlayerObject.hpp:2432:5: note: 'm_isOnGround4' has been explicitly marked deprecated here
+ 2432 |     GEODE_DEFINE_ALIAS(m_wasTouchingGround, m_isOnGround4);
+      |     ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\_deps\bindings-src\bindings\include\Geode\modify\Codegen.hpp:37:7: note: expanded from macro 'GEODE_DEFINE_ALIAS'
+   37 |     [[deprecated("This name is deprecated, use " #canonical " instead of " #alias)]] \
+      |       ^
+In file included from D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:168:
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src\parts/ghost_player.inc:224:16: warning: 'm_blackOrbRelated' is deprecated: This name is deprecated, use m_lastSlopeSnapOffset instead of m_blackOrbRelated [-Wdeprecated-declarations]
+  224 |         ghost->m_blackOrbRelated = real->m_blackOrbRelated;
+      |                ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\bindings\bindings\Geode\binding\PlayerObject.hpp:2250:5: note: 'm_blackOrbRelated' has been explicitly marked deprecated here
+ 2250 |     GEODE_DEFINE_ALIAS(m_lastSlopeSnapOffset, m_blackOrbRelated);
+      |     ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\_deps\bindings-src\bindings\include\Geode\modify\Codegen.hpp:37:7: note: expanded from macro 'GEODE_DEFINE_ALIAS'
+   37 |     [[deprecated("This name is deprecated, use " #canonical " instead of " #alias)]] \
+      |       ^
+In file included from D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:168:
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src\parts/ghost_player.inc:224:42: warning: 'm_blackOrbRelated' is deprecated: This name is deprecated, use m_lastSlopeSnapOffset instead of m_blackOrbRelated [-Wdeprecated-declarations]
+  224 |         ghost->m_blackOrbRelated = real->m_blackOrbRelated;
+      |                                          ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\bindings\bindings\Geode\binding\PlayerObject.hpp:2250:5: note: 'm_blackOrbRelated' has been explicitly marked deprecated here
+ 2250 |     GEODE_DEFINE_ALIAS(m_lastSlopeSnapOffset, m_blackOrbRelated);
+      |     ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\_deps\bindings-src\bindings\include\Geode\modify\Codegen.hpp:37:7: note: expanded from macro 'GEODE_DEFINE_ALIAS'
+   37 |     [[deprecated("This name is deprecated, use " #canonical " instead of " #alias)]] \
+      |       ^
+In file included from D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:168:
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src\parts/ghost_player.inc:225:16: warning: 'm_padRingRelated' is deprecated: This name is deprecated, use m_ringJumpedSincePress instead of m_padRingRelated [-Wdeprecated-declarations]
+  225 |         ghost->m_padRingRelated = real->m_padRingRelated;
+      |                ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\bindings\bindings\Geode\binding\PlayerObject.hpp:2174:5: note: 'm_padRingRelated' has been explicitly marked deprecated here
+ 2174 |     GEODE_DEFINE_ALIAS(m_ringJumpedSincePress, m_padRingRelated);
+      |     ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\_deps\bindings-src\bindings\include\Geode\modify\Codegen.hpp:37:7: note: expanded from macro 'GEODE_DEFINE_ALIAS'
+   37 |     [[deprecated("This name is deprecated, use " #canonical " instead of " #alias)]] \
+      |       ^
+In file included from D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:168:
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src\parts/ghost_player.inc:225:41: warning: 'm_padRingRelated' is deprecated: This name is deprecated, use m_ringJumpedSincePress instead of m_padRingRelated [-Wdeprecated-declarations]
+  225 |         ghost->m_padRingRelated = real->m_padRingRelated;
+      |                                         ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\bindings\bindings\Geode\binding\PlayerObject.hpp:2174:5: note: 'm_padRingRelated' has been explicitly marked deprecated here
+ 2174 |     GEODE_DEFINE_ALIAS(m_ringJumpedSincePress, m_padRingRelated);
+      |     ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\_deps\bindings-src\bindings\include\Geode\modify\Codegen.hpp:37:7: note: expanded from macro 'GEODE_DEFINE_ALIAS'
+   37 |     [[deprecated("This name is deprecated, use " #canonical " instead of " #alias)]] \
+      |       ^
+In file included from D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:168:
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src\parts/ghost_player.inc:226:16: warning: 'm_ringJumpRelated' is deprecated: This name is deprecated, use m_usedRingThisStep instead of m_ringJumpRelated [-Wdeprecated-declarations]
+  226 |         ghost->m_ringJumpRelated = real->m_ringJumpRelated;
+      |                ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\bindings\bindings\Geode\binding\PlayerObject.hpp:2208:5: note: 'm_ringJumpRelated' has been explicitly marked deprecated here
+ 2208 |     GEODE_DEFINE_ALIAS(m_usedRingThisStep, m_ringJumpRelated);
+      |     ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\_deps\bindings-src\bindings\include\Geode\modify\Codegen.hpp:37:7: note: expanded from macro 'GEODE_DEFINE_ALIAS'
+   37 |     [[deprecated("This name is deprecated, use " #canonical " instead of " #alias)]] \
+      |       ^
+In file included from D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:168:
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src\parts/ghost_player.inc:226:42: warning: 'm_ringJumpRelated' is deprecated: This name is deprecated, use m_usedRingThisStep instead of m_ringJumpRelated [-Wdeprecated-declarations]
+  226 |         ghost->m_ringJumpRelated = real->m_ringJumpRelated;
+      |                                          ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\bindings\bindings\Geode\binding\PlayerObject.hpp:2208:5: note: 'm_ringJumpRelated' has been explicitly marked deprecated here
+ 2208 |     GEODE_DEFINE_ALIAS(m_usedRingThisStep, m_ringJumpRelated);
+      |     ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\_deps\bindings-src\bindings\include\Geode\modify\Codegen.hpp:37:7: note: expanded from macro 'GEODE_DEFINE_ALIAS'
+   37 |     [[deprecated("This name is deprecated, use " #canonical " instead of " #alias)]] \
+      |       ^
+In file included from D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:168:
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src\parts/ghost_player.inc:232:16: warning: 'm_maybeUpsideDownSlope' is deprecated: This name is deprecated, use m_slopeResnapped instead of m_maybeUpsideDownSlope [-Wdeprecated-declarations]
+  232 |         ghost->m_maybeUpsideDownSlope = real->m_maybeUpsideDownSlope;
+      |                ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\bindings\bindings\Geode\binding\PlayerObject.hpp:2298:5: note: 'm_maybeUpsideDownSlope' has been explicitly marked deprecated here
+ 2298 |     GEODE_DEFINE_ALIAS(m_slopeResnapped, m_maybeUpsideDownSlope);
+      |     ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\_deps\bindings-src\bindings\include\Geode\modify\Codegen.hpp:37:7: note: expanded from macro 'GEODE_DEFINE_ALIAS'
+   37 |     [[deprecated("This name is deprecated, use " #canonical " instead of " #alias)]] \
+      |       ^
+In file included from D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:168:
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src\parts/ghost_player.inc:232:47: warning: 'm_maybeUpsideDownSlope' is deprecated: This name is deprecated, use m_slopeResnapped instead of m_maybeUpsideDownSlope [-Wdeprecated-declarations]
+  232 |         ghost->m_maybeUpsideDownSlope = real->m_maybeUpsideDownSlope;
+      |                                               ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\bindings\bindings\Geode\binding\PlayerObject.hpp:2298:5: note: 'm_maybeUpsideDownSlope' has been explicitly marked deprecated here
+ 2298 |     GEODE_DEFINE_ALIAS(m_slopeResnapped, m_maybeUpsideDownSlope);
+      |     ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\_deps\bindings-src\bindings\include\Geode\modify\Codegen.hpp:37:7: note: expanded from macro 'GEODE_DEFINE_ALIAS'
+   37 |     [[deprecated("This name is deprecated, use " #canonical " instead of " #alias)]] \
+      |       ^
+In file included from D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:168:
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src\parts/ghost_player.inc:238:16: warning: 'm_slopeFlipGravityRelated' is deprecated: This name is deprecated, use m_slopeIsDownhill instead of m_slopeFlipGravityRelated [-Wdeprecated-declarations]
+  238 |         ghost->m_slopeFlipGravityRelated = real->m_slopeFlipGravityRelated;
+      |                ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\bindings\bindings\Geode\binding\PlayerObject.hpp:2133:5: note: 'm_slopeFlipGravityRelated' has been explicitly marked deprecated here
+ 2133 |     GEODE_DEFINE_ALIAS(m_slopeIsDownhill, m_slopeFlipGravityRelated);
+      |     ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\_deps\bindings-src\bindings\include\Geode\modify\Codegen.hpp:37:7: note: expanded from macro 'GEODE_DEFINE_ALIAS'
+   37 |     [[deprecated("This name is deprecated, use " #canonical " instead of " #alias)]] \
+      |       ^
+In file included from D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:168:
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src\parts/ghost_player.inc:238:50: warning: 'm_slopeFlipGravityRelated' is deprecated: This name is deprecated, use m_slopeIsDownhill instead of m_slopeFlipGravityRelated [-Wdeprecated-declarations]
+  238 |         ghost->m_slopeFlipGravityRelated = real->m_slopeFlipGravityRelated;
+      |                                                  ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\bindings\bindings\Geode\binding\PlayerObject.hpp:2133:5: note: 'm_slopeFlipGravityRelated' has been explicitly marked deprecated here
+ 2133 |     GEODE_DEFINE_ALIAS(m_slopeIsDownhill, m_slopeFlipGravityRelated);
+      |     ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\_deps\bindings-src\bindings\include\Geode\modify\Codegen.hpp:37:7: note: expanded from macro 'GEODE_DEFINE_ALIAS'
+   37 |     [[deprecated("This name is deprecated, use " #canonical " instead of " #alias)]] \
+      |       ^
+In file included from D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:168:
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src\parts/ghost_player.inc:283:16: warning: 'm_maybeStateForce2' is deprecated: This name is deprecated, use m_stateNoWallPush instead of m_maybeStateForce2 [-Wdeprecated-declarations]
+  283 |         ghost->m_maybeStateForce2 = real->m_maybeStateForce2;
+      |                ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\bindings\bindings\Geode\binding\PlayerObject.hpp:2397:5: note: 'm_maybeStateForce2' has been explicitly marked deprecated here
+ 2397 |     GEODE_DEFINE_ALIAS(m_stateNoWallPush, m_maybeStateForce2);
+      |     ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\_deps\bindings-src\bindings\include\Geode\modify\Codegen.hpp:37:7: note: expanded from macro 'GEODE_DEFINE_ALIAS'
+   37 |     [[deprecated("This name is deprecated, use " #canonical " instead of " #alias)]] \
+      |       ^
+In file included from D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:168:
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src\parts/ghost_player.inc:283:43: warning: 'm_maybeStateForce2' is deprecated: This name is deprecated, use m_stateNoWallPush instead of m_maybeStateForce2 [-Wdeprecated-declarations]
+  283 |         ghost->m_maybeStateForce2 = real->m_maybeStateForce2;
+      |                                           ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\bindings\bindings\Geode\binding\PlayerObject.hpp:2397:5: note: 'm_maybeStateForce2' has been explicitly marked deprecated here
+ 2397 |     GEODE_DEFINE_ALIAS(m_stateNoWallPush, m_maybeStateForce2);
+      |     ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\build\_deps\bindings-src\bindings\include\Geode\modify\Codegen.hpp:37:7: note: expanded from macro 'GEODE_DEFINE_ALIAS'
+   37 |     [[deprecated("This name is deprecated, use " #canonical " instead of " #alias)]] \
+      |       ^
+In file included from D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:186:
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src\parts/rescue_tick.inc:490:23: error: use of overloaded operator '=' is ambiguous (with operand types 'cocos2d::CCPoint' and 'void')
+  490 |         p->m_position = { px, to->m_position.y };
+      |         ~~~~~~~~~~~~~ ^ ~~~~~~~~~~~~~~~~~~~~~~~~
+D:\a\-predictive-input-buffer\-predictive-input-buffer\geode-sdk-clone\loader\include\Geode\cocos\include\..\actions\..\cocoa\CCGeometry.h:71:31: note: candidate function
+   71 |     inline constexpr CCPoint& operator= (const CCPoint& other) {
+      |                               ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\geode-sdk-clone\loader\include\Geode\cocos\include\..\actions\..\cocoa\CCGeometry.h:416:29: note: candidate function
+  416 | constexpr CCPoint& CCPoint::operator= (const CCSize& size) {
+      |                             ^
+In file included from D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:188:
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src\parts/menu.inc:35:10: warning: 'init' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+   35 |     bool init() {
+      |          ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\geode-sdk-clone\loader\include\Geode\cocos\include\..\layers_scenes_transitions_nodes\CCLayer.h:317:18: note: overridden virtual function is here
+  317 |     virtual bool init();
+      |                  ^
+In file included from D:/a/-predictive-input-buffer/-predictive-input-buffer/src/main.cpp:188:
+D:/a/-predictive-input-buffer/-predictive-input-buffer/src\parts/menu.inc:391:10: warning: 'init' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+  391 |     bool init() {
+      |          ^
+D:\a\-predictive-input-buffer\-predictive-input-buffer\geode-sdk-clone\loader\include\Geode\cocos\include\..\layers_scenes_transitions_nodes\CCLayer.h:317:18: note: overridden virtual function is here
+  317 |     virtual bool init();
+      |                  ^
+32 warnings and 1 error generated.
+ninja: build stopped: cannot make progress due to previous errors.
