@@ -115,7 +115,7 @@ TOO LATE 53 (43 wave), UNASSISTED 34 (16 ship), OUT OF TIME 10.
    resumed search now gets its own 4 ms `simDeadline` (it had none).
 7. Full log: spam-judged wave inputs set `lastBase` (they showed "not judged" → UNASSISTED).
 
-## v4.21.0 (Dec 24 / 25: 19 logs on v4.20, 11 levels)
+## v4.21.0 (Dec 24 / 25: 20 logs on v4.20, 12 levels)
 
 ### Findings
 
