@@ -487,7 +487,8 @@
         }
         copyMotion(p, to);
         p->setPosition({ x, to->getPositionY() });
-        p->m_position = { px, to->m_position.y };
+        p->m_position.x = px;
+        p->m_position.y = to->m_position.y;
         p->m_lastPosition.x = lx;
         p->setRotation(to->getRotation());
         for (auto* o : lateTry.orbs) {
