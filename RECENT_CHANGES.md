@@ -161,6 +161,10 @@ code did wrong at a death or respawn:
 4. `scanMoveTriggers` only looks at added objects; `startTriggerCheck` stops after 300.
 5. Log: `respawn:` and `slow frame:` lines in real time.
 6. `wave-rescue` is gone from the settings and the menu. `rescue-inputs` now defaults to off.
+7. Keys 8 (assistance) and 9 (Late rescue) no longer act while a text box is focused. With
+   `allow-in-text-inputs` on, typing an 8 into the level search switched all assistance off, and that is
+   remembered. No log shows it happening; it was found by reading the code and Geode's source. 7 and F8
+   still work in text boxes, as v3.7.2 meant them to.
 
 ### What to check in the next log
 - `respawn:` lines. If "the game" has nearly all of the restart time, the stutter is the level's own reload

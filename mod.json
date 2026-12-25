@@ -113,7 +113,7 @@
 			"default": [
 				"Eight"
 			],
-			"allow-in-text-inputs": true
+			"allow-in-text-inputs": false
 		},
 		"bind-rescue": {
 			"type": "keybind",
@@ -123,7 +123,7 @@
 			"default": [
 				"Nine"
 			],
-			"allow-in-text-inputs": true
+			"allow-in-text-inputs": false
 		},
 		"bind-menu": {
 			"type": "keybind",

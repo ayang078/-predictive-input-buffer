@@ -1,3 +1,20 @@
+# What to check in play for v4.22.0
+
+Nothing here has been run in Geometry Dash yet. `python3 tests/run.py` covers the rules on toy levels only.
+
+| Try | Expected | Log line |
+|---|---|---|
+| Late rescue off (default) | Clicks behave as in v4.21 | header: `rescue off` |
+| Press 9 in a level | Short note on screen, menu switch changes | `late rescue switched ON` |
+| Late rescue on, click late on purpose (cube, wave, ship) | It clicks at the last workable tick, your own is skipped, no double jump | `LATE RESCUE: made a ...`, then `yours came Nt after it` |
+| Late rescue on, no input at all | One click at most, then nothing until you click | `your own never came` |
+| Late rescue on, click on time | Nothing extra | no `LATE RESCUE` lines |
+| Die ten times at one checkpoint | Even respawns | `respawn:` lines: compare "the game" with "this mod" |
+| Type 8 or 9 in the level search | Nothing switches | none |
+| Leave the level, open the log | Complete, ends with the summary | `frames over 25 ms:` |
+
+---
+
 # Validation for BASU 4.2.0
 
 4.2.0 is 4.0.3 Legacy plus Plan ahead, the 10f / 12f presets and the macro

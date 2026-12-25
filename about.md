@@ -8,6 +8,7 @@ From your Dec 25 logs, and what you said about respawns:
 - **A respawn starts clean.** After a death the forecast still believed the moving parts of the attempt you died in were running, and saw everything that jumped back to the checkpoint as moving at huge speed. A checkpoint now remembers what was moving when you placed it.
 - **Less work in the middle of play in big levels:** placing a checkpoint no longer makes the mod go through every object in the level again (221,205 in Kyouki), and a trigger that moves a huge group no longer has all of it checked at once.
 - **The log now shows respawns and stutters in real time:** how long each respawn took, how much of it was the game and how much this mod, and any frame over 25 ms.
+- **Typing an 8 or 9 in a search box no longer switches anything.** Key 8 used to turn all assistance off even while you typed a level ID.
 
 # v4.21.0
 
