@@ -1,7 +1,7 @@
 # Click Before Frames (BASU input buffer): project overview
 
 This document explains the whole project for someone (a person or another AI) who has the
-source and needs to work on it. It describes v4.21.0. Read it before changing anything.
+source and needs to work on it. It describes v4.22.0. Read it before changing anything.
 
 ## 1. What the mod is
 
@@ -12,12 +12,12 @@ source and needs to work on it. It describes v4.21.0. Read it before changing an
   ~120 physics ticks. It checks whether your click, as you made it, would crash. If so, it
   searches later timings and holds your click back by the first (or best) timing that survives.
   It can only ever **delay** a click (up to 12 frames = 48 ticks for most modes, 4 frames = 16
-  ticks for wave). It never moves a click earlier, and outside "Rescue" (cube-like modes) it
-  doesn't click for you (Wave wall rescue, off by default, is the wave's equivalent).
+  ticks for wave). It never moves a click earlier, and unless **Late rescue** (v4.22, off
+  by default) is on it never clicks for you.
 - **Intended use**: practice. It is not for verified or leaderboard runs.
-- **The player using it**: plays at 0.7x game speed (speedhack), 480 FPS, 240 TPS physics, with
-  the separate mod Click Between Frames (CBF) loaded. Usual settings: 12f max delay, Plan ahead
-  on, Rescue on, Wide off, lookahead 120. **Their clicks arrive on the alternate (player 2 side)
+- **The player using it**: 720 FPS cap, 240 TPS physics, 1.0x speed in the latest logs (they also
+  practice at 0.7-0.85x and move up), with the separate mod Click Between Frames (CBF) loaded. Usual
+  settings: 12f max delay, Plan ahead on, Ship assist on, Straight fly off, Rescue off, lookahead 180. **Their clicks arrive on the alternate (player 2 side)
   jump key** (`isPlayer1 == false` in one-player levels; logged as "(P2)").
 
 Units used everywhere: **tick** = one physics step (1/240 s). **1f** = 4 ticks (one 60 FPS
@@ -30,7 +30,7 @@ frame). `st(n)` converts a 240-TPS tick count to the current physics rate.
 - v3.7.8: the last version before the branch used today.
 - **v4.0.3 "Legacy"**: a ChatGPT rewrite on top of v3.7.8. Compact menu, fixed profile for most
   old settings. This is the base the current work builds on.
-- **v4.2.0 to v4.21.0**: Claude's work on branch `v4` (see section 11 for each version).
+- **v4.2.0 to v4.22.0**: Claude's work on branch `v4` (see section 11 for each version).
 
 ## 3. Repository layout
 
@@ -159,25 +159,40 @@ All of this runs inside one click and must finish in time (section 6).
   under. The forecast moves objects without refiling them, so moved objects near the ghost that
   GD didn't hand over are added to the check (`collectMovedNear` / `injectMoved`).
 
-### Rescue (`tryAutoClick`) and Wave wall rescue (`tryWaveRescue`)
+### Late rescue (v4.22: `src/late_rescue.hpp`, `lateRescueTick` in `rescue_tick.inc`)
 
-When you're about to crash in cube / ball / robot / spider (since v4.13 not UFO or swing, where
-every press is its own flap) and haven't clicked, Rescue checks for the last moment a click (held
-your usual time) is fully safe and clicks then, only when doing nothing crashes within
-`RESCUE_MAX_IDLE` (16) ticks. It needs a press of yours first each attempt. Until v4.12 it only
-armed on the P1 key, so it **never ran for this player** (alternate key); v4.12 was the first
-version where it did, and it swallowed every press for 30 ticks after an auto click, which killed
-runs (v4.12 logs: Fiberglass 45% UFO 8 times, Verdant cube / ball / UFO). Since v4.13:
-- only your press within `RESCUE_COPY` (6) ticks of it counts as its late copy (a robot's also
-  while it's still in the air). While the auto click is still held, the copy cancels its planned
-  release, so it stays held as long as you hold and your release lets go;
-- a later press is a new click: the auto click's hold ends and your press is decided as usual;
-- `autoWatch`: dying before the auto click's forecast safe end, with no new press since, takes
-  that spot off auto clicks (`autoUntrusted`, separate from the saves' `untrusted`).
-It also skips distrusted spots and crashes 0-1 ticks away.
+One switch (`rescue-inputs`, key 9, off by default) for every mode. It replaced the old Rescue
+(`tryAutoClick`), Wave wall rescue (`tryWaveRescue`) and Wide's rescue; their code is still there but
+`readSettings` keeps `autoNormalRuns` and `waveRescue` false.
 
-Wave wall rescue (v4.10, off by default) turns the wave only when doing nothing hits something
-within 2 ticks, turning now lives 16 ticks, and turning a tick later wouldn't.
+- **Plan** (`basu::LateRescue::step`, no game types, unit tested): a do-nothing forecast looks 40 (wave),
+  50 (ship) or 60 ticks ahead. If it crashes, timings are tried from the crash backwards until the last
+  one that still helps. 2 = makes it, 1 = lives clearly longer than doing nothing. That's `actAt`. Work is
+  spread over ticks (1.2 ms a tick). Nothing happens before then, so an input made in time is untouched.
+- **Act**: at `actAt - 1` (or `actAt`) both forecasts are run again from where the player really is. If the
+  crash moved by more than a tick, the plan is dropped. Otherwise the input is sent.
+- **Turn or tap**: wave, ship and a held dash get the other button state. Other modes get a press with its
+  own release after the player's usual hold.
+- **The player's own late input** (`LateRescue::input`, called at the top of `intercept`): a turn that
+  matches is skipped. A press within 20 ticks (12 for UFO / swing) is skipped; if the made press is still
+  down, it stays down for as long as the player holds. A later press is a new click.
+- **Not an autoplayer**: if no input of the player's follows within 24 ticks, the button goes back to what
+  they're holding and it's `locked` until their next real input.
+- **Off at**: distrusted spots, spots with two deaths within 24 ticks of one (`lateBad`), two-player
+  levels, platformer, while a held-back click is waiting, the first 4 ticks of an attempt.
+- **Log**: `LATE RESCUE: made a ...`, `LATE RESCUE: yours came Nt after it`, death lines end with
+  `Nt after a LATE RESCUE`, and the summary has the totals.
+- **Limits**: it works in whole ticks, so a jump that only works between ticks isn't rescued.
+
+### Attempts, checkpoints and respawns (v4.22)
+
+- `forgetRunning()` at every `resetLevel`: running / pending triggers, watched objects and their speeds.
+- `createCheckpoint` / `loadFromCheckpoint` hooks save and restore what was running (`RunningSave`: moves
+  with how long ago they started, trigger fires, delayed spawns, used orbs).
+- `LogWriter` (state.inc): the full log is written by its own thread; game code only queues text.
+- `wall`, `ModWork`, `wallFrame`: real-time measurements. The log gets a `respawn:` line 30 ticks into each
+  attempt after a death (wait, restart time split into game / mod, longest frame) and `slow frame:` lines
+  for frames over 25 ms with the mod's share.
 
 ## 5. Settings (mod.json)
 
@@ -185,15 +200,14 @@ within 2 ticks, turning now lives 16 ticks, and turning a tick later wouldn't.
 |---|---|---|
 | `delay-ticks` | 16 | Max hold-back in ticks (presets in the menu: 0.5f..12f; 12f = 48). |
 | `lookahead-ticks` | 90 | Forecast length (30-180; the user uses 120). Cut automatically when forecasts are slow (v4.8). |
-| `rescue-inputs` | on | Rescue (above). |
+| `rescue-inputs` | off (v4.22) | Late rescue (above). Key 9 (`bind-rescue`). |
 | `ship-assist` | off (v4.14; was `ship-buffer`, on, in 4.12-4.13) | Ship assistance (max 4 ticks). Off = ship inputs outside a corridor untouched, as in 4.0.3. |
 | `straight-fly` | on (v4.15) | Straight fly: ship clicks in a tight corridor judged with your next click at your rhythm (section 4). Works with Ship assistance on or off. |
 | `plan-ahead` | on | All the "judge the next click too" logic (v4.2+). Off = 4.0.3 behavior. |
 | `route-preview` | off (v4.15, test) | Route preview: autoplay's route planner plans ahead of you and the full log compares your clicks with it. Changes no inputs. |
-| `wave-rescue` | off (v4.10) | Wave wall rescue (strict). Before v4.15 it was blocked after the first level session where it fired (clock bug). |
 | `macro-guide` / `macro-guide-file` | off | Align clicks to a GDR/JSON macro of the level. |
 | `full-log` | on | The full log (section 7). |
-| Keybinds | 7 menu, 8 killswitch, F8 copy log | The four compatibility keys are gone (v4.15). |
+| Keybinds | 7 menu, 8 killswitch, 9 Late rescue, F8 copy log | The four compatibility keys are gone (v4.15). |
 
 Every older (v3.x) setting not listed is fixed by the `cbfprofile` namespace (`cbfSetting<T>()`
 returns either the live setting or the fixed profile value).
@@ -246,11 +260,10 @@ menu key 7, then **Tools**, then **Logs folder**.
 
 ## 8. Menu and controls
 
-- **7** (any screen, v4.8) opens/closes the menu: Assistance, Wide, Rescue, Straight-fly guard,
-  Plan ahead, Macro guide, Wave wall rescue; **Timing** (presets; "Fine ticks & keys" opens the
-  Geode settings, where Ship assistance is); **Tools** (copy log, statistics, show log
-  panel, run check, pause icon on/off, playback, pick guide macro, logs folder); **Playback**
-  (old autoplay with Discord-linked macros).
+- **7** (any screen) opens/closes the menu: Assistance, Plan ahead, Ship assist, Straight fly, Late
+  rescue, Route preview, Macro guide, Full log; **Timing** (presets); **Tools** (copy log, statistics,
+  logs folder, pick guide macro, pause icon, show log).
+- **9** switches Late rescue (v4.22), with a short on-screen note.
 - **8** killswitch (a small green dot top-left while assistance is off). **F8** copy log.
 - v4.9.1: no menu icon on screens (pause icon only if turned on in Tools); dark themed menu.
 
@@ -295,6 +308,7 @@ menu key 7, then **Tools**, then **Logs folder**.
 - **4.10.0**: wave next-turn windows, strict Wave wall rescue (off by default), truer death causes in the full log, code split into parts.
 - **4.11.0**: a landing only counts as safe if the next 6 ticks are survived (or a jump right at landing makes it); saves made without time for a trust check are still watched by their forecast's safe end.
 - **4.12.0**: Rescue works with the alternate jump key; wave saves leave the next turn more time (the v4.10 scoring now actually runs); spam saves need slack; Ship assistance (setting, on); runs through mode portals can count; searches that run out of time go on next tick.
+- **4.22.0**: Late rescue for every mode; the full log written on its own thread; trigger / mover state reset per attempt and restored per checkpoint; the level's trigger list extended instead of rebuilt when objects are added; trigger self-check capped at 300 objects; respawn and slow-frame timing in the log.
 - **4.21.0**: (1) held cube / ball ground presses can land partway through a tick. `searchDelay` notes the first neighbouring whole-tick timings that crash 8+ ticks apart (`subK`, `subLo`, `subHi`); if no whole tick works the press waits, and `refineSubTick` (rescue_tick.inc) bisects between them on the next tick with its own 3 ms, then takes the middle of the timings that work. `buf.pressFrac` drives the ghost; for the real press `deliverPending` slides you along the ground (`slideAlong`) and the update hook steps only the rest of the tick (`subCut`, `subShift`). Single player only (no dual). (2) `copyState` copies `m_touchingRings`: the game uses an orb at the moment you press inside it, the ghost only did after its first step. (3) A cube / ball ground press that crashes 20+ ticks out and runs out of search time goes on searching for up to 2 more ticks (`groundResume`).
 - **4.20.0**: (1) the ghost can't use an orb the real player (P1 / P2, matched to ghost 1 / 2) already used this attempt (`buf.realOrbs`, filled by the real `ringJump` / `startDashing` hooks when the orb changed motion, gravity, dash or position; multi-activate orbs excepted; cleared on reset, level load and quit; route forecasts from a saved state (`simFrom`) keep the old rule). Checked in `canBeActivatedByPlayer`, the ghost's `ringJump` and `playerTouchedRing` (no orb bookkeeping or auto click for such an orb). (2) `orbCheckLimit` (search.inc): only a press's own orb use (`down`, and not after an auto click, `buf.autoOrbTick`) extends a forecast check to the next orb, and no check goes past the forecast's first auto orb click. (3) `alignOrb`: when your press already uses the orb and only crashes later, it's left alone if `nextClickAt` finds a later click that makes it; a move of a press already in the orb stays within 3 ticks of the first safe timing. (4) Full log: "orb used at x, y (obj id)" for each real orb use.
 - **4.19.0**: a forecast check only marks a spot wrong (`wrongAt`) when it's more than 12 units off. A mode / size / gravity change on a different tick at 8-12 units no longer does. Speed changes are logged ("game speed now", and "at 0.80x speed" on attempt lines).

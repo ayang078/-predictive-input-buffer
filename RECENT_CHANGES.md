@@ -1,4 +1,4 @@
-# Recent changes (v4.9.1 → v4.21.0) and a brief for diagnosing them
+# Recent changes (v4.9.1 → v4.22.0) and a brief for diagnosing them
 
 Read `PROJECT_OVERVIEW.md` first for how the mod works. This file covers what changed since
 v4.9.1, what each change was based on, and what to suspect. v4.13 answers the player's "v4.12 sucks"
@@ -114,6 +114,60 @@ TOO LATE 53 (43 wave), UNASSISTED 34 (16 ship), OUT OF TIME 10.
    the budget queues the click for 1 tick and `resumeClick` continues from the cut delay. The
    resumed search now gets its own 4 ms `simDeadline` (it had none).
 7. Full log: spam-judged wave inputs set `lastBase` (they showed "not judged" → UNASSISTED).
+
+## v4.22.0 (Dec 25: 13 logs, v4.20 and v4.21)
+
+The player: "can you figure out a way to fix the late clicks? [...] maybe with a rescue or something?
+something i can turn on and off?" and "when i have this mod turned on, it makes the respawn times in
+practice mode inconsistent, also with huge frame drops when i die multiple times in a row at the same
+checkpoint".
+
+### Findings
+
+**Late inputs, Dec 24 + 25 logs together (33 logs, 3,584 deaths):**
+
+| Cause | Deaths | wave | ship | cube | other |
+|---|---|---|---|---|---|
+| TOO LATE | 940 | 311 | 327 | 175 | 127 |
+| NEXT INPUT LATE | 1,030 | 460 | 291 | 160 | 119 |
+
+70% are wave and ship, which the old Rescue never touched. All 33 logs had Rescue off.
+
+**v4.21 confirmed in play:**
+- Orb clicks: 15 of 23 measured forecasts exact (v4.20: 1 of 10).
+- Between-tick presses: 2 made (Shadow defeated circ's first jump, x 143-151); both cleared it. The
+  working window was 0.31 of a tick (1.3 ms). 14 other tries found nothing between the ticks.
+
+**Respawns.** The logs up to v4.21 only have tick counts, so no log shows a stutter directly. What the
+code did wrong at a death or respawn:
+- `fullDeath` wrote and flushed the log file on the game's thread at every death. (v4.14 moved writes out
+  of clicks after one click with a write took 98.5 ms.)
+- `resetLevel` kept `firedMoves`, `triggerFires`, `pendingSpawns` and `watched` from the attempt you died
+  in. Moves that hadn't fired yet after the respawn counted as running, and every watched object that
+  jumped back looked like it moved hundreds of units a tick.
+- `scanMoveTriggers` went through every object again (221,205 in Kyouki) whenever the object count changed.
+- `startTriggerCheck` could go through a whole group (thousands of objects) when a trigger fired.
+- Ruled out: forecast cost doesn't grow with repeated deaths at one checkpoint (median 6.6 us a tick for
+  the first five attempts, 9.1, 8.4, 5.1, 4.2 after), and clicks stay under their 4 ms limit (one of
+  about 15,600 reached 10.4 ms).
+
+### Changes
+1. Late rescue (see PROJECT_OVERVIEW.md, "Late rescue"). `tests/late_rescue_test.cpp` plays the planner in
+   toy wave / ship / cube levels: a player 2-10 ticks late finishes 0 of 60 runs without it and 60 of 60
+   with it, a player on time triggers it 0 times, and with no input at all it acts once. That tests the
+   rules with perfect forecasts, not the game.
+2. The log has its own writing thread (`LogWriter`).
+3. `forgetRunning`, `saveRunning`, `restoreRunning` (attempts and checkpoints).
+4. `scanMoveTriggers` only looks at added objects; `startTriggerCheck` stops after 300.
+5. Log: `respawn:` and `slow frame:` lines in real time.
+6. `wave-rescue` is gone from the settings and the menu. `rescue-inputs` now defaults to off.
+
+### What to check in the next log
+- `respawn:` lines. If "the game" has nearly all of the restart time, the stutter is the level's own reload
+  (or another mod), not this one. If "this mod" is more than 1-2 ms, look there.
+- `LATE RESCUE: made` followed by `yours came Nt after it` is the intended case. Many "your own never came"
+  lines mean it acts where the player didn't mean to click.
+- Deaths marked `Nt after a LATE RESCUE`.
 
 ## v4.21.0 (Dec 24 / 25: 20 logs on v4.20, 12 levels)
 

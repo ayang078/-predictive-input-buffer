@@ -1,9 +1,42 @@
-# Handoff brief: Click Before Frames (BASU), v4.21.0
+# Handoff brief: Click Before Frames (BASU), v4.22.0
 
 This is for another model (or person) picking up the mod. Read it first, then
 `PROJECT_OVERVIEW.md` (how the mod works), then `RECENT_CHANGES.md` (every change since
-4.9.1 and the evidence behind it). Everything below about the player's latest feedback
-comes from Dec 17-18 2026.
+4.9.1 and the evidence behind it). Sections 0-6 were written on Dec 17-18 2026 for v4.15 and are kept
+for their findings; section "NOW" is the current state and wins where they differ.
+
+## NOW (Dec 25 2026, v4.22.0)
+
+**State:** v4.22.0 is built by CI and passes the package check. **Nobody has played it yet.** Nothing in
+this project can run Geometry Dash; every behavior claim comes from the player's logs.
+
+**What the player asked for last (Dec 25):**
+1. A way to fix late clicks, "maybe with a rescue", that they can turn on and off. Done as **Late rescue**
+   (off by default, key 9). Unplayed.
+2. Respawns in practice feel inconsistent, with huge frame drops when dying repeatedly at one checkpoint.
+   Several real problems fixed (see RECENT_CHANGES.md, v4.22.0). **The cause isn't proven**: older logs have
+   no real-time data. v4.22 logs `respawn:` and `slow frame:` lines with the mod's share, so the next
+   log settles it.
+
+**Earlier December feedback still in force:** fixes must be general, never tuned to one level; "assist more
+than it doesn't, only the right direction"; "don't break anything"; never bring back the v5 pilot; deliver
+the built `.geode` with every change; full logs are what to ask for (Tools > Logs folder > `full`).
+
+**Open, in order of deaths (Dec 24 + 25 logs, 3,584 deaths):**
+1. Late inputs: 1,970 (Late rescue targets these; unproven in play).
+2. NO TIMING WORKED 427, OUT OF TIME 315 (cube 130, wave 66), NO INPUT 272.
+3. FORECAST WRONG: about 300. In the Dec 24 logs most say "it said you'd be fine until tN": the forecast
+   clicks later orbs by itself on their first tick and the player didn't, or something the ghost can't
+   see killed them.
+4. Portal, size and gravity changes a few ticks early in the forecast at high speed. Fixing portal timing
+   was part of the rejected v5: ask the player first.
+5. Moving / rotating hazards the ghost misses (Kyouki 91.66% object 678; Cosmic Cyclone 79.4%, crushed 4-6
+   ticks after a press from a checkpoint). v4.22's checkpoint state may fix some of the second kind.
+6. Late rescue and orb timing work in whole ticks; only held cube / ball presses can land between ticks.
+
+**Ideas not tried:** rewinding a late click (keep the last ~10 ticks of player state, and if your press
+would have made it N ticks ago, put you where that press would have you now). It needs writing the real
+player's state, so it's riskier than Late rescue.
 
 ## 00. READ FIRST: what the player actually wants (Dec 18, 13:38, after playing v4.15)
 
@@ -80,6 +113,8 @@ deaths):
     only works there). The forecast starts out touching the orbs you're touching, so an orb click is
     used at the moment you press, as in the game. Ground presses that run out of search time go on
     for up to 2 ticks.
+  - **v4.22.0:** Late rescue, clean state per attempt / checkpoint, the log on its own thread,
+    respawn timing in the log.
   - See RECENT_CHANGES.md.
 
 ## 0. What changed in v4.15.0 (Dec 18), and a correction
@@ -111,7 +146,7 @@ click is held back that many physics ticks (240 per second). It never makes a cl
 
 Other parts:
 
-- Rescue: auto clicks (off for this player now).
+- Late rescue (v4.22, off by default): makes a late click for you at the last moment that works.
 - Spot memory / trust checks: stop assisting where the forecast proved wrong.
 - A full-log diagnostic system: `logs/full/*.txt`. The player's logs are these files.
 - A menu.
@@ -124,12 +159,12 @@ Other parts:
 |---|---|
 | Max delay | 12f (48 ticks); wave capped at 4f (16 ticks) |
 | Look-ahead | 180 ticks (the maximum) |
-| Game speed | 1.0x (earlier logs: 0.7x speedhack) |
-| FPS cap | 480 |
+| Game speed | 1.0x in the logs; they also practice at 0.7-0.85x |
+| FPS cap | 720 |
 | Click Between Frames | loaded |
 
-Switches: Plan ahead **on**, Ship assist **on**, Full log **on**, Rescue **off** (they turned
-it off), Wide **off**, Straight-fly guard **off**.
+Switches (Dec 25 log headers): Plan ahead **on**, Ship assist **on**, Full log **on**, Straight fly
+**off**, Rescue **off** (from before v4.22; it's now the Late rescue switch).
 
 They play with the alternate jump key, which shows as "(P2)" inputs in one-player levels.
 Levels: Slaughterhouse (their main goal), Cosmic Cyclone, Tidal Wave, Fiberglass, Acu, EKO,
@@ -174,8 +209,8 @@ Checked in the code on Dec 18.
 | `plan-ahead` | used | all the "smart" judging (movers, orb tries, wave rhythm, trust checks) |
 | `ship-assist` | used | v4.14 key (was `ship-buffer`); ship inputs judged, max 4 ticks |
 | `full-log` | used | writes `logs/full/*.txt` |
-| `rescue-inputs` (Rescue) | used | auto clicks / auto releases; player turned it off |
-| `wave-rescue` | used | experimental, off by default; turns a wave for you at a wall. **The player has it on.** Before v4.15 it was blocked after its first turn in a game session (clock bug, fixed). |
+| `rescue-inputs` (Late rescue) | used (v4.22) | off by default; key 9 (`bind-rescue`) |
+| `wave-rescue` | **removed in v4.22** | part of Late rescue now |
 | `macro-guide`, `macro-guide-file` | used | nudges clicks toward a recorded macro's timings |
 | `ship-release-help` ("Straight-fly guard") | **removed in v4.15** | it did work (correction: `wide::shipControl` in `src/wide.inc` pressed or let go for you at the last moment); the player had it off. Replaced by `straight-fly`. |
 | `wide-window`, `wide-window-ms` ("Wide clicks") | **removed in v4.15** | it did work (`src/wide.inc`); the player had it off. |
@@ -322,7 +357,8 @@ There's no notion of "this is a straight-fly corridor, keep it level".
   - `ghost_sim.inc` `simulateOnce` / `simulate`: the forecast.
   - `search.inc` `decided()`, `recordLogCheck`: decisions and checks.
   - `trust_memory.inc`: spot distrust.
-  - `rescue_tick.inc`: per-tick auto inputs and the resumed search.
+  - `rescue_tick.inc`: per-tick work: Late rescue (`lateRescueTick`), presses between ticks
+    (`refineSubTick`), aiming, delivering held clicks. Rules: `src/late_rescue.hpp`.
   - `full_log.inc`: the log text.
   - `menu.inc`: the menu.
 - **Build:** no local build. A GitHub Actions workflow (`.github/workflows/v4.yml`) builds on
@@ -335,10 +371,4 @@ There's no notion of "this is a straight-fly corridor, keep it level".
 
 ## 8. Files in this package
 
-| File | What it is |
-|---|---|
-| `basu.input-buffer-v4.15.0.geode` | the mod as the player has it |
-| `basu-v4.15.0-source.zip` | the whole repository (this brief, `PROJECT_OVERVIEW.md`, `RECENT_CHANGES.md` included) |
-| `basu-v4.15.0-all-source.txt` | `mod.json`, `CMakeLists.txt`, `main.cpp`, every part in include order, and `wide.inc`, `assistance_indicator.hpp`, `edge_order.hpp`, in one text file |
-| `recent-changes-v4.10-v4.15.patch` | the code changes of 4.10-4.15 as patches, one per commit |
-| `PROJECT_OVERVIEW.md`, `RECENT_CHANGES.md`, `HANDOFF.md` | also sent loose |
+See `START_HERE.md` in the zip.

@@ -5,10 +5,12 @@ with the next click in mind), **10f / 12f** presets and an optional
 **Macro guide**. Wave and ship play exactly as in 4.0.3. The unchanged mod ID
 keeps your saved settings.
 
-- **7** opens the compact menu: Assistance, Wide, Rescue, Straight-fly guard,
-  Plan ahead, Macro guide. **Timing** has the presets (0.5f to 12f).
+- **7** opens the compact menu: Assistance, Plan ahead, Ship assist, Straight fly,
+  Late rescue, Route preview, Macro guide, Full log. **Timing** has the presets (0.5f to 12f).
   **Tools** shows which guide macro is loaded and opens the settings to pick one.
 - **8** toggles assistance. A small green light in the top-left means it's off.
+- **9** switches **Late rescue** on or off: makes a click for you at the last moment it still
+  works when yours is late, then skips yours. Off by default.
 - **F8** copies the log; it's also copied by itself when you leave a level, and kept in the `logs` folder.
 
 ### Install
