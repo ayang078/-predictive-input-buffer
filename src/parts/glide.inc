@@ -71,7 +71,7 @@
                 continue;
             }
             float part = left * left * (3.f - 2.f * left);  // slow start, slow end
-            g.now = { g.from.x * part, g.from.y * part };
+            g.now = CCPoint { g.from.x * part, g.from.y * part };
             // the icon's node sits inside the player's, which is turned and scaled
             float turn = p->getRotation() * 0.017453293f;
             float sx = p->getScaleX(), sy = p->getScaleY();

@@ -437,7 +437,6 @@
         ufoPress = ufoPress || swingPress;
         bool shipInput = anyShip && !anyWave;  // v2.25: press or release, both steer the ship
         // v4.26: a press that flips a spider or a ball (or both in a dual)
-        bool anyBall = p1->m_isBall || (dual && p2 && p2->m_isBall);
         bool routePress = down && (anySpider || anyBall) && !anyWave && !anyShip && !anyRobot && !ufoPress && !twoPlayer;
 
         // v4.3 wave spam (Plan ahead): in a fast zigzag every input "died" at your next one (the
