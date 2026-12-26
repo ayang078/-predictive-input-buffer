@@ -3,6 +3,7 @@
 // order they're included in matters (a function has to be declared before it's used).
     // v4.23 Late clicks: where you were at the start of each of the last ticks (hidden players)
     std::array<PlayerObject*, 17> lateSnaps {};   // the last one holds the state being tried
+    std::array<PlayerObject*, 17> lateSnaps2 {};  // v4.26: player 2 at the same ticks (dual)
     std::array<basu::LateStep, 16> lateSteps {};
     int lateHead = 0, lateCount = 0;
 
@@ -23,8 +24,9 @@
         buf.ghost2 = nullptr;
         buf.ghostLayer = nullptr;
         lateSnaps.fill(nullptr);
+        lateSnaps2.fill(nullptr);
 #else
-        for (auto*& s : lateSnaps) {
+        for (auto* set : { &lateSnaps, &lateSnaps2 }) for (auto*& s : *set) {
             if (s) {
                 s->removeFromParentAndCleanup(true);
                 s->release();

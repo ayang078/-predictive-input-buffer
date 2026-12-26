@@ -1,4 +1,4 @@
-# Recent changes (v4.9.1 → v4.25.0) and a brief for diagnosing them
+# Recent changes (v4.9.1 → v4.26.0) and a brief for diagnosing them
 
 Read `PROJECT_OVERVIEW.md` first for how the mod works. This file covers what changed since
 v4.9.1, what each change was based on, and what to suspect. v4.13 answers the player's "v4.12 sucks"
@@ -114,6 +114,26 @@ TOO LATE 53 (43 wave), UNASSISTED 34 (16 ship), OUT OF TIME 10.
    the budget queues the click for 1 tick and `resumeClick` continues from the cut delay. The
    resumed search now gets its own 4 ms `simDeadline` (it had none).
 7. Full log: spam-judged wave inputs set `lastBase` (they showed "not judged" → UNASSISTED).
+
+## v4.26.0 (Dec 26: 24 logs on v4.25, about 2,970 deaths)
+
+### Findings
+- **Regression from v4.25:** `pressResume` sent 355 presses up to 4 ticks late after finding nothing (Climax 87, BEING HOME 60,
+  Shardscapes 42).
+- 205 late wave clicks moved the player: 13 units in the middle, up to 44. All in one tick, icon and trail with it.
+- The worst spots are duals, where Late clicks did nothing: Climax 58% and 41%, Wavterminal 52.5%, BEING HOME 36%.
+- Wavterminal 52.5% (ball + spider): the first timing that lands (x 23942) leaves no second press; from x 23948 on there is one.
+- 212 spider holds only had to live 12 ticks longer: 32% dead within 60 ticks, 16% for full saves.
+- 67 spots switched off after one death.
+- A restart takes 60-130 ms, all of it the game's. Whether the next frame plays that time at once isn't known: it's logged now.
+
+### Changes
+See PROJECT_OVERVIEW.md, 4.26.0.
+
+### What to suspect
+- Icon off its hitbox after a glide: `glideClear` puts `m_mainLayer` back only if nothing else moved it.
+- Song and level apart after a practice respawn: `spawnFrame`.
+- Spider or ball presses held a little when they were fine: `routeDead` calls it a dead end when two quick presses are needed.
 
 ## v4.25.0 (Dec 25: 2 Kyouki logs on v4.24, 585 deaths)
 

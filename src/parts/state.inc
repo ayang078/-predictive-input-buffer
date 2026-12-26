@@ -134,6 +134,11 @@
         int subLo = 0;       // how long pressing at this tick lives
         int subHi = 0;       // how long pressing a tick later lives
         float frac = 0.f;    // the press lands this far into its tick
+        // v4.26 spider and ball, also in a dual (see aimRoute): each timing from this one on. 0 not looked at,
+        // 1 makes it, 2 doesn't, 3 makes it into a dead end, 4 makes it and a next click can too
+        int routeHorizon = 0;  // 0: no check
+        std::array<signed char, 17> route {};
+        std::array<int, 17> routeLand {};  // the tick it lands (tickCount), -1: it ends another way
     };
 
     struct ObjSnapshot {
@@ -763,12 +768,15 @@
         int base = 0;        // it crashes this many ticks after it
         int horizon = 0;
         int from = 0;        // the next earlier moment to try
+        int waited = 0;      // v4.26: ticks it was held for a search that found nothing
+        bool look = true;    // false: only put it back to when you made it
     } lateAsk;
     struct {             // you've hit something, and your click may be just coming (see lateHoldDeath)
         bool active = false;
         bool over = false;   // no more waiting
         int tick = 0;
         GameObject* object = nullptr;
+        PlayerObject* player = nullptr;  // v4.26: which of you hit it
     } lateGrace;
     int lateLag = 0;         // this death was held back this many ticks (what's judged by it counts from the crash)
     int lateAfter = -1;      // this click came this many ticks after the crash (-1: before it)
@@ -903,6 +911,56 @@
         // v2.71: redrawn once per physics step instead of on every line (a click that logs
         // 4 lines rebuilt all 8 labels 4 times)
         buf.panelDirty = buf.panelOpen;
+    }
+
+    // v4.26 trouble spots: what happened in each half percent, for the list at the end of the log
+    struct Trouble {
+        int deaths = 0, held = 0, back = 0, moved = 0, marks = 0;
+        float most = 0.f;  // the furthest a late click moved you
+        std::map<std::string, int> causes;
+    };
+    std::map<int, Trouble> trouble;  // half percent -> what happened there
+    int marks = 0;
+
+    Trouble& troubleAt(float pct) {
+        return trouble[static_cast<int>(std::floor(pct * 2.f))];
+    }
+
+    void noteMoved(float pct, float units) {
+        auto& t = troubleAt(pct);
+        ++t.moved;
+        t.most = std::max(t.most, units);
+    }
+
+    // v4.26: the frames right after a restart. Putting the level back takes the game 60-130 ms (Dec 26 logs, on
+    // nearly every death), and the next frame is told that much time went by. Playing it all at once puts you a
+    // few blocks past your checkpoint before you see anything. In practice mode those frames count as usual ones.
+    struct {
+        int frames = 0;
+        float usual = 1.f / 240.f;
+        float wanted = 0.f, given = 0.f;  // seconds, the longest of them
+        int ticks = 0;                    // physics ticks the game played in that frame
+    } spawnClock;
+
+    float spawnFrame(float dt, bool practice) {
+        auto& s = spawnClock;
+        if (s.frames <= 0) {
+            if (dt > 0.f && dt < 0.05f) {
+                s.usual = s.usual * 0.95f + dt * 0.05f;
+            }
+            return dt;
+        }
+        --s.frames;
+        float give = dt;
+        if (practice && dt > std::max(s.usual * 2.f, 1.f / 120.f)) {
+            give = std::max(s.usual, 1.f / 1000.f);
+        }
+        if (dt > s.wanted) {
+            s.wanted = dt;
+            s.given = give;
+            s.ticks = -1;  // counted after the step
+        }
+        return give;
     }
 
     // v4.22: once a frame (from the layer's update)

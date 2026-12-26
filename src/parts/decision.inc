@@ -181,11 +181,13 @@
 
         // v4.23: you've just hit something: this is the click a death is waiting for (lateHoldDeath). It goes
         // to the game, and the next tick looks whether it would have made it a little earlier.
-        if (lateGrace.active && p1 && steersP1 && !resuming && !dual && !lateGrace.over) {
+        if (lateGrace.active && p1 && steersP1 && !resuming && !lateGrace.over) {
             resetPending();
             pushGap(buf.sinceInput);
             buf.sinceInput = 0;
-            int look = p1->m_isDart ? fullWaveHorizon(p1->m_vehicleSize < 1.f) : st(isFlying(p1) ? 48 : 120);
+            bool wave = p1->m_isDart || (dual && p2 && p2->m_isDart);
+            int look = wave ? fullWaveHorizon((p1->m_isDart ? p1 : p2)->m_vehicleSize < 1.f)
+                            : st(isFlying(p1) || (dual && p2 && isFlying(p2)) ? 48 : 120);
             lateAsk = { true, down, buf.inRealUpdate, tickCount, realInputs, 0, look, 0 };
             lateAfter = tickCount - lateGrace.tick;
             buf.appliedInput = down;
@@ -434,6 +436,9 @@
         bool swingPress = down && anySwing && !anyWave && !anyShip && !ufoPress && buf.swingSmart;
         ufoPress = ufoPress || swingPress;
         bool shipInput = anyShip && !anyWave;  // v2.25: press or release, both steer the ship
+        // v4.26: a press that flips a spider or a ball (or both in a dual)
+        bool anyBall = p1->m_isBall || (dual && p2 && p2->m_isBall);
+        bool routePress = down && (anySpider || anyBall) && !anyWave && !anyShip && !anyRobot && !ufoPress && !twoPlayer;
 
         // v4.3 wave spam (Plan ahead): in a fast zigzag every input "died" at your next one (the
         // normal check wants 16 quiet ticks after a turn), so nothing was ever saved and each input
@@ -918,6 +923,44 @@
                     }
                 }
             }
+            // v4.26: it lands safely, but does it lead anywhere? (see routeDead) If it's certain it doesn't, and a
+            // timing a little later does, the press waits for that one.
+            if (routePress && buf.planAhead && !resuming && !distrusted && !buf.train && !baseCut && !buf.simAborted &&
+                buf.safeWhyByDelay[0] == 1 && clickMs() < HARD_MS * 0.5 &&
+                routeDead(layer, p1, p2, dual, 0, releaseAfter, buf.safeAtByDelay[0]) == 1) {
+                int pick = 0;
+                for (int k = 1; k <= std::min(maxDelay, st(8)) && clickMs() < HARD_MS * 0.8; ++k) {
+                    SimEnd e;
+                    int r = simulateOrbs(layer, p1, p2, dual, k, down, horizon, releaseAfter, horizon, &e);
+                    if (r < horizon || buf.simAborted) {
+                        break;
+                    }
+                    if (buf.runSafeWhy != 1 || routeDead(layer, p1, p2, dual, k, releaseAfter, buf.runSafeAt) == 0) {
+                        pick = buf.simAborted ? 0 : k;
+                        break;
+                    }
+                }
+                if (pick > 0) {
+                    buf.coreDone = true;
+                    noteSave(layer, pick);
+                    say("SAVED press{} +{}t ({:g}f)  lands either way, but as you did it no next click gets through", tickTag, pick, pick * TICK);
+                    decided(layer, p1, p2, dual, pick, down, horizon, releaseAfter);
+                    buf.shift = pick;
+                    queueInput(pick - early, down);
+                    if (pick - early >= 1 && pick < maxDelay) {
+                        auto& q = buf.queue.back();
+                        q.routeHorizon = horizon;
+                        q.aimRelease = releaseAfter;
+                        q.aimFrom = q.ticksLeft;
+                        q.aimMax = maxDelay - early;
+                        q.aimX = p1->getPositionX();
+                    }
+                    return true;
+                }
+                if (buf.simAborted) {
+                    buf.simAborted = buf.clickExpired = false;  // your click is safe as it is: this was extra
+                }
+            }
             // v2.82: a robot press that's only safe with a hold unlike your usual one
             if (robotPress && baseHold > 0) {
                 int usual = robotUsual(st(20));
@@ -1071,7 +1114,9 @@
         // through untouched instead of being moved by up to 10 frames for nothing.
         // v2.75: robot jumps and UFO / swing flaps too (no more half saves there either)
         // v4.12: ship too (a ship save that only lived 12 ticks longer still crashed)
-        int needed = (groundPress || robotPress || robotRelease || ufoPress || shipInput) ? horizon : std::min(horizon, base + st(12));
+        // v4.26: spider too. "Lives 12 ticks longer" was all a spider save had to do: 212 of those on Dec 26, 32% dead
+        // within 60 ticks, against 16% of the ones that made it all the way.
+        int needed = (groundPress || robotPress || robotRelease || ufoPress || shipInput || spiderPress) ? horizon : std::min(horizon, base + st(12));
         int learned = memoryDelay(slice);
         if (learned >= searchFrom && learned <= maxDelay && !(anyWave && buf.waveV46)) {
             int target = needed;
@@ -1093,7 +1138,7 @@
                     }, searchBudget(), false, true)
                   : spiderPress   ? searchTwoPass(horizon, maxDelay, base, &landed, [&](int k, int target, SimEnd* e) {
                         return spiderScore(layer, p1, p2, dual, k, horizon, releaseAfter, target, e);
-                    })
+                    }, true)
                   : shipInput     ? searchSmallest(horizon, maxDelay, base, &landed, [&](int k, int target, SimEnd* e) {
                         return shipScore(layer, p1, p2, dual, k, down, horizon, target, e);
                     }, searchBudget(), false, true)
@@ -1102,6 +1147,12 @@
                     }, true)
                                   : searchDelay(layer, p1, p2, dual, down, anyWave, horizon, maxDelay, releaseAfter, base, &landed,
                                         groundPress);
+        }
+        // v4.26: no spider timing makes it all the way: one that crashes clearly later (30 ticks, counted from now)
+        // still gets past what kills you now
+        if (saved <= 0 && spiderPress && budgetCutK == 0 && !searchAborted && dbgBestK > 0 && dbgBestK + dbgBestRet >= base + st(30)) {
+            saved = dbgBestK;
+            landed = needed = dbgBestRet;
         }
         // v4.21: no whole tick works, but between two of them the crash changes: the press waits there and
         // the next tick looks for the timing between them (refineSubTick), with time of its own
@@ -1131,9 +1182,14 @@
         // v4.25: every press (not wave or ship) goes on for up to 4 ticks, as long as you live that long
         // without it. Pressing now crashes, so waiting loses nothing, and Late clicks can still count it from
         // before the wait if no later timing makes it.
-        bool pressResume = freePress && !baseCut && budgetCutK + st(2) < (idleFor >= 0 ? idleFor : base);
+        // v4.26: 4 ticks only when the crash is this press's own (you're early, it's close, or it's in the jump
+        // itself), and only while the search gets anywhere: 355 presses went in up to 4 ticks late for nothing on
+        // Dec 26, most of them robot and UFO presses that tried one timing a tick. One tick otherwise.
+        bool ownCrash = pressOwn || base <= st(40) || (groundPress && (baseBadLanding || !buf.baseTouchedDown) && base <= st(120));
+        bool stuck = resumes >= 1 && budgetCutK < 2;
+        bool pressResume = freePress && !baseCut && !stuck && budgetCutK + st(2) < (idleFor >= 0 ? idleFor : base);
         if (saved <= 0 && (budgetCutK > 0 || searchAborted) && budgetCutK < maxDelay &&
-            (pressResume ? resumes < 4
+            (pressResume ? resumes < (ownCrash ? 4 : 1)
                          : !freePress && buf.noHitch && budgetCutK > 0 && resumes < MAX_RESUMES && budgetCutK + st(2) < base &&
                      base >= st(6) && !(anyWave && buf.waveV46))) {
             QueuedInput next { std::max(0, 1 - early), down, true, budgetCutK, (resuming ? resumeEntry.elapsed : 0) + 1, resumes + 1 };
@@ -1166,9 +1222,12 @@
             // spike 65t later, and the click was never looked at)
             bool ownJump = groundPress && (baseBadLanding || !buf.baseTouchedDown) && base <= st(120);
             // (a search that went on for a tick or two sends your click at the start of a tick, like a mid-tick one)
-            if (buf.lateClicks && !dual && !twoPlayer && (!resuming || freePress) && !baseCut && !buf.train && !p1->m_isDashing &&
-                (ownJump || base <= st(crashFixed ? 30 : 55))) {
-                lateAsk = { true, down, buf.inRealUpdate || resuming, tickCount, realInputs, base, horizon, 0 };
+            // v4.26: also in a dual, and a click that waited for nothing is always put back to when you made it
+            bool look = !baseCut && (ownJump || base <= st(crashFixed ? 30 : 55));
+            int waited = resuming ? resumeEntry.elapsed : 0;
+            if (buf.lateClicks && !twoPlayer && (!resuming || freePress) && !buf.train && !p1->m_isDashing &&
+                !(dual && p2->m_isDashing) && (look || waited >= 2)) {
+                lateAsk = { true, down, buf.inRealUpdate || resuming, tickCount, realInputs, base, horizon, 0, waited, look };
             }
             buf.appliedInput = down;
             return false;
@@ -1335,10 +1394,11 @@
         queueInput(saved - early, down);
         // v4.18: checked on the next tick for where it sits among the timings that make it
         // v4.24: also when the search took more than one tick (those presses sat right on the edge)
-        if (groundPress && !dual && !twoPlayer && !fromMemory && buf.planAhead && saved - early >= 2 && saved < maxDelay &&
-            !buf.train) {
+        bool routeAim = routePress && !fromMemory && buf.planAhead && !buf.train && needed >= horizon;  // v4.26
+        if (((groundPress && !dual && saved - early >= 2) || (routeAim && saved - early >= 1)) && !twoPlayer && !fromMemory && buf.planAhead &&
+            saved < maxDelay && !buf.train) {
             auto& q = buf.queue.back();
-            q.aimHorizon = horizon;
+            (routeAim ? q.routeHorizon : q.aimHorizon) = horizon;
             q.aimRelease = releaseAfter;
             q.aimFrom = q.ticksLeft;
             q.aimMax = maxDelay - early;

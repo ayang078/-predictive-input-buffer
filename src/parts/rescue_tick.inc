@@ -292,6 +292,29 @@
         }
     }
 
+    // moves the waiting press (and your release after it) `pick` ticks later
+    void moveHeld(int pick, float clickX) {
+        for (auto& e : buf.queue) {
+            e.ticksLeft += pick;  // the press and what's queued after it (your release)
+        }
+        buf.shift += pick;
+        // the checks of this click were recorded for the old timing
+        trust.active = false;
+        if (std::abs(logCheck.clickX - clickX) < 0.5f) {
+            logCheck.active = false;
+        }
+        if (saveWatch.active) {
+            saveWatch.until += pick;
+            saveWatch.safeAt += pick;
+        }
+        {
+            auto& m = saveMarks[(saveMarkNext + saveMarks.size() - 1) % saveMarks.size()];  // this click's
+            if (m.active && std::abs(m.x - clickX) < 0.5f && m.safeWhy != -2) {
+                m.safeAt += pick;
+            }
+        }
+    }
+
     // v4.18: a held press is aimed into the timings that make it, not at the first one. The search
     // takes the earliest timing whose forecast clears, so a forecast a tick or two off puts you right
     // on the edge. Shadow KOCMOC's mini double spikes (0.5x): your press at x 760 was held to x 765,
@@ -349,25 +372,7 @@
         if (pick <= 0) {
             return;
         }
-        for (auto& e : buf.queue) {
-            e.ticksLeft += pick;  // the press and what's queued after it (your release)
-        }
-        buf.shift += pick;
-        // the checks of this click were recorded for the old timing
-        trust.active = false;
-        if (std::abs(logCheck.clickX - clickX) < 0.5f) {
-            logCheck.active = false;
-        }
-        if (saveWatch.active) {
-            saveWatch.until += pick;
-            saveWatch.safeAt += pick;
-        }
-        {
-            auto& m = saveMarks[(saveMarkNext + saveMarks.size() - 1) % saveMarks.size()];  // this click's
-            if (m.active && std::abs(m.x - clickX) < 0.5f && m.safeWhy != -2) {
-                m.safeAt += pick;
-            }
-        }
+        moveHeld(pick, clickX);
         say("aim: press moved {}t later, into the middle of the timings that make it ({} of the next {} work from here)", pick,
             b - a + 1, b + 1);
     }
@@ -379,12 +384,14 @@
     // that waiting can't save, is played again from 1, 2, ... 8 ticks before it, and the first one that
     // makes it is where you go on from: as if you had clicked that much earlier.
     bool lateMakeSnap(PlayLayer* layer) {
-        for (auto*& s : lateSnaps) {
-            if (!s) {
-                sweepGhostLayer();
-                s = makeGhost(layer);
-                buf.ghostLayerBase = buf.ghostLayer->getChildrenCount();
-                return true;
+        for (auto* set : { &lateSnaps, &lateSnaps2 }) {  // v4.26: the second set is player 2 in a dual
+            for (auto*& s : *set) {
+                if (!s) {
+                    sweepGhostLayer();
+                    s = makeGhost(layer);
+                    buf.ghostLayerBase = buf.ghostLayer->getChildrenCount();
+                    return true;
+                }
             }
         }
         return false;
@@ -395,8 +402,20 @@
         return static_cast<int>(n[1]) * 4 + static_cast<int>(n[2]);
     }
 
-    // where you are at the start of this tick
-    void lateNote(PlayLayer* layer, PlayerObject* p) {
+    int lateKinds(PlayerObject* p, PlayerObject* p2) {
+        return p2 ? 1000 * (1 + lateKind(p2)) + lateKind(p) : lateKind(p);
+    }
+
+    int lateOrbs() {
+        return static_cast<int>(buf.realOrbs[0].size() + buf.realOrbs[1].size());
+    }
+
+    bool lateSteer(PlayerObject* p, PlayerObject* p2) {
+        return p->m_isDart || p->m_isShip || (p2 && (p2->m_isDart || p2->m_isShip));
+    }
+
+    // where you are at the start of this tick (p2: only in a dual)
+    void lateNote(PlayLayer* layer, PlayerObject* p, PlayerObject* p2) {
         if (lateMakeSnap(layer)) {
             lateCount = 0;
             return;
@@ -406,57 +425,70 @@
         bool simulating = buf.simulating;
         buf.simulating = true;  // copying a player's mode must not play effects
         copyState(lateSnaps[lateHead], p);
+        if (p2) {
+            copyState(lateSnaps2[lateHead], p2);
+        }
         buf.simulating = simulating;
-        lateSteps[lateHead] = { tickCount, buf.appliedInput, lateKind(p), p->m_playerSpeed, static_cast<int>(buf.realOrbs[0].size()),
-            p->m_isDashing };
+        lateSteps[lateHead] = { tickCount, buf.appliedInput, lateKinds(p, p2), p->m_playerSpeed, lateOrbs(),
+            p->m_isDashing || (p2 && p2->m_isDashing) };
     }
 
     struct {
         int want = 0;
         bool got = false;
+        bool held = false;              // the button there
         std::vector<GameObject*> orbs;  // orbs it used on the way
         std::vector<GameObject*> running, touched, all;  // v4.25: pads and portals; those plus the orbs
     } lateTry;
 
-    void lateSink(int tick, PlayerObject* ghost, bool) {
+    void lateSink(int tick, PlayerObject* ghost, bool held) {
         if (tick == lateTry.want) {
             copyState(lateSnaps.back(), ghost);
+            if (buf.simSecond) {
+                copyState(lateSnaps2.back(), buf.ghost2);
+            }
             lateTry.orbs.assign(buf.orbsUsed.begin(), buf.orbsUsed.end());
             lateTry.touched = lateTry.running;
             lateTry.all = lateTry.orbs;
             lateTry.all.insert(lateTry.all.end(), lateTry.touched.begin(), lateTry.touched.end());
+            lateTry.held = held;
             lateTry.got = true;
         }
     }
 
-    // plays `ticks` ticks from a remembered state with your input at their start; where that gets you is
-    // in lateSnaps.back()
-    // v4.25: `own` are the orbs your click used. They're unused again while it plays, like everything else
-    // you've used since then.
-    bool latePlay(PlayLayer* layer, PlayerObject* from, bool held, bool down, int ticks, std::vector<RingObject*> const& own) {
-        lateTry.want = ticks;
-        lateTry.got = false;
+    void lateTryClear(int want) {
+        lateTry.want = want;
+        lateTry.got = lateTry.held = false;
         lateTry.orbs.clear();
         lateTry.running.clear();
         lateTry.touched.clear();
         lateTry.all.clear();
-        std::vector<std::array<bool, 3>> flags;
+    }
+
+    // plays `ticks` ticks from a remembered state with your input at their start; where that gets you is
+    // in lateSnaps.back() (player 2: lateSnaps2.back())
+    // v4.25: `own` are the orbs your click used. They're unused again while it plays, like everything else
+    // you've used since then.
+    bool latePlay(PlayLayer* layer, PlayerObject* from, PlayerObject* from2, bool held, bool down, int ticks,
+        std::vector<RingObject*> const& own) {
+        lateTryClear(ticks);
+        std::vector<std::array<bool, 4>> flags;
         for (auto* r : own) {
-            flags.push_back({ r->m_isActivated, r->m_activated, r->m_activatedByPlayer1 });
-            r->m_isActivated = r->m_activated = r->m_activatedByPlayer1 = false;
+            flags.push_back({ r->m_isActivated, r->m_activated, r->m_activatedByPlayer1, r->m_activatedByPlayer2 });
+            r->m_isActivated = r->m_activated = r->m_activatedByPlayer1 = r->m_activatedByPlayer2 = false;
         }
         buf.replayFrom = tickCount - ticks;
         buf.recordUsed = &lateTry.running;
         bool applied = buf.appliedInput, full = buf.fullHorizon, bounds = buf.checkManualWaveBounds;
         buf.appliedInput = held;
         buf.fullHorizon = true;
-        buf.checkManualWaveBounds = from->m_isDart;
+        buf.checkManualWaveBounds = from->m_isDart && !from2;
         buf.frozen = true;
         buf.orbClick = false;
         buf.cpEvery = ticks;
         buf.cpSink = lateSink;
         SimEnd e;
-        simulateOnce(layer, from, nullptr, false, 0, down, ticks, -1, ticks, &e);
+        simulateOnce(layer, from, from2, from2 != nullptr, 0, down, ticks, -1, ticks, &e);
         buf.cpSink = nullptr;
         buf.cpEvery = 0;
         buf.recordUsed = nullptr;
@@ -465,31 +497,38 @@
             own[i]->m_isActivated = flags[i][0];
             own[i]->m_activated = flags[i][1];
             own[i]->m_activatedByPlayer1 = flags[i][2];
+            own[i]->m_activatedByPlayer2 = flags[i][3];
         }
         buf.orbClick = buf.assumeOrbs;
         buf.frozen = false;
         buf.checkManualWaveBounds = bounds;
         buf.fullHorizon = full;
         buf.appliedInput = applied;
-        return lateTry.got && !buf.ghostDied && !buf.ghostHitPortal && !buf.ghostSwitched && !buf.simAborted &&
-            !buf.manualWaveExitedBounds;
+        return lateTry.got && !buf.ghostDied && !buf.ghostHitPortal && !buf.ghostSwitched && !buf.ghostSolo && !buf.simAborted &&
+            !buf.manualWaveExitedBounds && (!from2 || buf.simSecond);
     }
 
     // from that state on, with the button as you have it: judged like a click of yours in this mode
-    int lateScore(PlayLayer* layer, PlayerObject* p, bool down, int horizon, int ago) {
-        bool steer = p->m_isDart || p->m_isShip;
-        int hold = !down || steer ? -1 : std::max(1, (p->m_isRobot ? robotUsual(st(20)) : holdEstimate()) - ago);
+    int lateScore(PlayLayer* layer, PlayerObject* p, PlayerObject* p2, bool down, int horizon, int ago) {
+        bool dual = p2 != nullptr;
+        bool steer = lateSteer(p, p2);
+        bool wave = p->m_isDart || (p2 && p2->m_isDart);
+        bool ship = p->m_isShip || (p2 && p2->m_isShip);
+        bool robot = p->m_isRobot || (p2 && p2->m_isRobot);
+        bool spider = p->m_isSpider || (p2 && p2->m_isSpider);
+        bool flap = p->m_isBird || p->m_isSwing || (p2 && (p2->m_isBird || p2->m_isSwing));
+        int hold = !down || steer ? -1 : std::max(1, (robot ? robotUsual(st(20)) : holdEstimate()) - ago);
         buf.planNow = buf.orbGoal = buf.planAhead && !steer;
         buf.skipPress = true;
         buf.captureKiller = true;  // (waveScore notes when your next turn is needed)
         buf.baseEscape = -1;
         buf.replayUsed = &lateTry.all;  // v4.25
         SimEnd e;
-        int r = p->m_isDart ? waveScore(layer, p, nullptr, false, 0, down, horizon, horizon, &e)
-              : p->m_isShip ? shipScore(layer, p, nullptr, false, 0, down, horizon, horizon, &e)
-              : down && p->m_isSpider ? spiderScore(layer, p, nullptr, false, 0, horizon, hold, horizon, &e)
-              : down && (p->m_isBird || p->m_isSwing) ? ufoScore(layer, p, nullptr, false, 0, horizon, hold, horizon, &e)
-              : simulateOrbs(layer, p, nullptr, false, 0, down, horizon, hold, horizon, &e);
+        int r = wave ? waveScore(layer, p, p2, dual, 0, down, horizon, horizon, &e)
+              : ship ? shipScore(layer, p, p2, dual, 0, down, horizon, horizon, &e)
+              : down && spider && !robot ? spiderScore(layer, p, p2, dual, 0, horizon, hold, horizon, &e)
+              : down && flap && !robot ? ufoScore(layer, p, p2, dual, 0, horizon, hold, horizon, &e)
+              : simulateOrbs(layer, p, p2, dual, 0, down, horizon, hold, horizon, &e);
         buf.replayUsed = nullptr;
         buf.captureKiller = false;
         buf.skipPress = false;
@@ -505,11 +544,39 @@
         return hasType(plain, o);
     }
 
-    bool latePlainOrbs() {
-        return std::all_of(lateTry.orbs.begin(), lateTry.orbs.end(), latePlainOrb);
+    // the state in the last snapshot is one you can go on from
+    bool lateFits(PlayerObject* p, PlayerObject* p2, std::vector<RingObject*> const& own) {
+        auto near1 = [](PlayerObject* to, PlayerObject* real) {
+            float most = real->m_isDart ? basu::LATE_MAX_SHIFT_WAVE : basu::LATE_MAX_SHIFT;
+            return lateKind(to) / 2 == lateKind(real) / 2 && to->m_playerSpeed == real->m_playerSpeed && !to->m_isDashing &&
+                std::abs(to->getPositionX() - real->getPositionX()) < 3.f &&
+                std::abs(to->getPositionY() - real->getPositionY()) <= most;
+        };
+        if (!near1(lateSnaps.back(), p) || (p2 && !near1(lateSnaps2.back(), p2)) ||
+            !std::all_of(lateTry.orbs.begin(), lateTry.orbs.end(), latePlainOrb)) {
+            return false;
+        }
+        // the orbs your click used are used again
+        for (auto* r : own) {
+            if (std::find(lateTry.orbs.begin(), lateTry.orbs.end(), r) == lateTry.orbs.end()) {
+                return false;
+            }
+        }
+        if (p2) {
+            // two of you: which one used something new isn't known, so nothing new may be used
+            if (lateTry.orbs.size() != own.size()) {
+                return false;
+            }
+            for (auto* o : lateTry.touched) {
+                if (!buf.realUsedAt[0].contains(o) && !buf.realUsedAt[1].contains(o)) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
-    void lateApply(PlayLayer* layer, PlayerObject* p, PlayerObject* to) {
+    void lateMove(PlayLayer* layer, PlayerObject* p, PlayerObject* to) {
         float x = p->getPositionX(), px = p->m_position.x, lx = p->m_lastPosition.x;  // x stays: song and triggers go by it
         if (p->m_isUpsideDown != to->m_isUpsideDown) {
             layer->flipGravity(p, to->m_isUpsideDown, true);
@@ -520,10 +587,26 @@
         p->m_position.y = to->m_position.y;
         p->m_lastPosition.x = lx;
         p->setRotation(to->getRotation());
+    }
+
+    // `turned`: where the click counts from now (its corner in a wave trail)
+    void lateApply(PlayLayer* layer, PlayerObject* p, PlayerObject* p2, PlayerObject* turned, PlayerObject* turned2) {
+        CCPoint seen = p->getPosition(), seen2 = p2 ? p2->getPosition() : CCPoint {};
+        lateMove(layer, p, lateSnaps.back());
+        glideCorner(p, turned->getPosition());
+        glideStart(layer, 0, seen);
+        if (p2) {
+            lateMove(layer, p2, lateSnaps2.back());
+            glideCorner(p2, turned2->getPosition());
+            glideStart(layer, 1, seen2);
+            return;  // (nothing new was used: lateFits)
+        }
         for (auto* o : lateTry.orbs) {
             if (auto* ring = typeinfo_cast<RingObject*>(o)) {
                 ring->m_activatedByPlayer1 = true;
-                noteRealOrb(p, ring);
+                if (!buf.realOrbs[0].contains(ring)) {
+                    noteRealOrb(p, ring);
+                }
             }
         }
         // v4.25: and the pads and portals: you've been through them now
@@ -538,7 +621,7 @@
 
     constexpr int LATE_MORE = 3;
 
-    void lateFix(PlayLayer* layer, PlayerObject* p) {
+    void lateFix(PlayLayer* layer, PlayerObject* p, PlayerObject* p2) {
         auto& ask = lateAsk;
         int since = tickCount - ask.tick;
         int need = ask.mid ? 1 : 2;  // the game has to have taken your click first
@@ -555,10 +638,11 @@
         int count = lateCount;
         auto at = [&](int i) { return (lateHead - i + static_cast<int>(lateSteps.size())) % static_cast<int>(lateSteps.size()); };
         // v4.24: up to 4 ticks (it was 2): where a forecast step is slow, 2 only had time for one or two moments
-        if (bad || count == 0 || since > need + more || realInputs != ask.inputs || buf.appliedInput != ask.down || !buf.queue.empty() ||
-            p->m_isDashing || lateSteps[lateHead].speed != p->m_playerSpeed) {
+        if (count == 0 || since > need + more || realInputs != ask.inputs || buf.appliedInput != ask.down || !buf.queue.empty() ||
+            p->m_isDashing || (p2 && p2->m_isDashing) || lateSteps[lateHead].speed != p->m_playerSpeed ||
+            (bad && ask.waited < 2)) {
             ask.active = false;  // it's a different situation by now
-            if (fullLog.open && ask.from == 0) {
+            if (fullLog.open && ask.from == 0 && ask.look) {
                 say("LATE CLICK: not looked at ({})", bad ? "it went wrong twice here" : realInputs != ask.inputs ? "you clicked again"
                     : p->m_isDashing ? "dashing" : count == 0 ? "just respawned" : "something else changed since");
             }
@@ -577,18 +661,22 @@
             while (first < count && steps[first].tick > ask.tick) {
                 ++first;
             }
-            for (auto const& [o, tick] : buf.realUsedAt[0]) {
-                auto* ring = tick >= ask.tick && buf.realOrbs[0].contains(o) ? typeinfo_cast<RingObject*>(o) : nullptr;
-                if (ring) {
-                    own.push_back(ring);
+            for (int who = 0; who < 2; ++who) {
+                for (auto const& [o, tick] : buf.realUsedAt[who]) {
+                    auto* ring = tick >= ask.tick && buf.realOrbs[who].contains(o) ? typeinfo_cast<RingObject*>(o) : nullptr;
+                    if (ring) {
+                        own.push_back(ring);
+                    }
                 }
             }
-            bool fits = first < count && static_cast<int>(buf.realOrbs[0].size() - own.size()) == steps[first].orbs &&
-                std::all_of(own.begin(), own.end(), [](RingObject* r) { return latePlainOrb(r); });
-            if (!fits) {
+            char const* why = first >= count ? "it came right after a respawn, or after another one that was counted"
+                : lateOrbs() - static_cast<int>(own.size()) != steps[first].orbs ? "an orb from before the click"
+                : !std::all_of(own.begin(), own.end(), [](RingObject* r) { return latePlainOrb(r); }) ? "an orb that does more than move you"
+                : nullptr;
+            if (why) {
                 ask.active = false;
-                if (fullLog.open) {
-                    say("LATE CLICK: not looked at (an orb that does more than move you, or one from before the click)");
+                if (fullLog.open && ask.look) {
+                    say("LATE CLICK: not looked at ({})", why);
                 }
                 return;
             }
@@ -599,34 +687,29 @@
         buf.simDeadline = std::chrono::steady_clock::now() + std::chrono::microseconds(2500);
         buf.simDeadlineOn = true;
         buf.simAborted = false;
-        bool steer = p->m_isDart || p->m_isShip;
+        bool steer = lateSteer(p, p2);
+        bool dual = p2 != nullptr;
         int horizon = std::min(ask.horizon, st(120));
         auto* to = lateSnaps.back();
+        auto* to2 = dual ? lateSnaps2.back() : nullptr;
+        auto from2 = [&](int i) { return dual ? lateSnaps2[at(i)] : nullptr; };
         int found = -1, tried = 0, resume = -1;
+        bool look = ask.look && !bad;
         // a crash further on that your next click takes care of isn't this click's
-        if (!steer && ask.down && ask.from == 0 && !lateGrace.active && ask.base - since >= st(NEXT_CLICK_MIN + 8)) {
+        if (look && !steer && ask.down && ask.from == 0 && !lateGrace.active && ask.base - since >= st(NEXT_CLICK_MIN + 8)) {
             buf.planNow = buf.skipPress = true;
-            bool fine = nextClickAt(layer, p, nullptr, false, 0, true, horizon, holdEstimate(), ask.base - since) >= 0;
+            bool fine = nextClickAt(layer, p, p2, dual, 0, true, horizon, holdEstimate(), ask.base - since) >= 0;
             buf.planNow = buf.skipPress = false;
-            if (fine) {
-                ask.active = false;
-            }
+            look = !fine;
         }
+        ask.look = look;
         int until = lateGrace.active ? std::min(ask.tick, lateGrace.tick) : ask.tick;  // from before you hit something
         int back = st(steer ? basu::LATE_MAX_TICKS : basu::LATE_MAX_CLICK);
-        for (int i = ask.active ? basu::lateNext(steps, count, until, ask.down, ask.from, back) : -1; i >= 0;
+        for (int i = look ? basu::lateNext(steps, count, until, ask.down, ask.from, back) : -1; i >= 0;
              i = basu::lateNext(steps, count, until, ask.down, i + 1, back)) {
             int ago = tickCount - steps[i].tick;
-            bool ok = latePlay(layer, lateSnaps[at(i)], steps[i].held, ask.down, ago, own) &&
-                std::all_of(own.begin(), own.end(), [](RingObject* r) {
-                    return std::find(lateTry.orbs.begin(), lateTry.orbs.end(), r) != lateTry.orbs.end();
-                });
-            if (ok) {
-                ok = lateKind(to) / 2 == lateKind(p) / 2 && to->m_playerSpeed == p->m_playerSpeed && !to->m_isDashing &&
-                    std::abs(to->getPositionX() - p->getPositionX()) < 3.f &&
-                    std::abs(to->getPositionY() - p->getPositionY()) <= basu::LATE_MAX_SHIFT && latePlainOrbs() &&
-                    lateScore(layer, to, ask.down, horizon, ago) >= horizon;
-            }
+            bool ok = latePlay(layer, lateSnaps[at(i)], from2(i), steps[i].held, ask.down, ago, own) && lateFits(p, p2, own) &&
+                lateScore(layer, to, to2, ask.down, horizon, ago) >= horizon;
             if (buf.simAborted) {
                 resume = i;
                 break;
@@ -637,25 +720,48 @@
                 break;
             }
         }
+        // v4.26: your click waited for a search that found nothing. It goes back to when you made it: in the
+        // Dec 26 logs 355 presses went in up to 4 ticks late like that (Climax 41%, BEING HOME 36%: on nearly
+        // every try), so a click you had timed right could still miss.
+        bool givenBack = false;
+        if (found < 0 && ask.waited >= 2 && (resume < 0 || since >= need + more)) {
+            buf.simDeadline = std::chrono::steady_clock::now() + std::chrono::microseconds(800);
+            buf.simAborted = false;
+            for (int i = 0; i < count; ++i) {
+                if (steps[i].tick != ask.tick - ask.waited + 1) {
+                    continue;
+                }
+                if (basu::lateNext(steps, count, ask.tick, ask.down, i, st(basu::LATE_MAX_CLICK)) == i &&
+                    latePlay(layer, lateSnaps[at(i)], from2(i), steps[i].held, ask.down, tickCount - steps[i].tick, own) &&
+                    lateFits(p, p2, own)) {
+                    found = i;
+                    givenBack = true;
+                }
+                break;
+            }
+            resume = -1;
+        }
         buf.simDeadline = deadline;
         buf.simDeadlineOn = deadlineOn;
         buf.simAborted = false;
         buf.clickExpired = false;
         sweepGhostLayer();
-        if (resume >= 0 && since < need + more) {
+        if (resume >= 0 && found < 0 && since < need + more) {
             ask.from = resume + 1;  // out of time: on from there next tick (one tick was noted since)
             return;
         }
-        bool was = ask.active;
         ask.active = false;
         if (found < 0) {
-            if (was && tried > 0) {
+            if (look && tried > 0) {
                 say("LATE CLICK: not fixable, {} earlier moment{} tried", tried, tried == 1 ? "" : "s");
             }
             return;
         }
-        float dy = to->getPositionY() - p->getPositionY();
-        lateApply(layer, p, to);
+        float dy = std::abs(to->getPositionY() - p->getPositionY());
+        if (dual) {
+            dy = std::max(dy, std::abs(to2->getPositionY() - p2->getPositionY()));
+        }
+        lateApply(layer, p, p2, lateSnaps[at(found)], from2(found));
         lateCount = 0;  // the ticks before it aren't yours any more
         bool dying = lateGrace.active;
         lateGrace.active = false;
@@ -664,15 +770,21 @@
         logCheck = {};
         saveWatch.active = false;
         clearSaveMarks();
+        if (givenBack) {
+            ++troubleAt(layer->getCurrentPercent()).back;
+            say("your press counts from when you made it again ({}t earlier, moved you {:.0f} units): no timing made it", ask.waited - 1, dy);
+            return;
+        }
         lateWatch.active = true;
         lateWatch.slice = slice;
         lateWatch.tick = logClock;
         lateWatch.inputs = realInputs;
         int earlier = ask.tick - steps[found].tick + 1;
-        say("LATE CLICK: counted your {} {}t earlier at {:.2f}% (x {:.0f}, {}): as you made it {} (moved you {:.0f} units{})",
+        say("LATE CLICK: counted your {} {}t earlier at {:.2f}% (x {:.0f}, {}): as you made it {} (moved you {:.0f} units{}{})",
             ask.down ? "press" : "release", earlier, layer->getCurrentPercent(), p->getPositionX(), modeName(p),
-            dying ? std::string("you had just crashed") : fmt::format("it crashed in {}t", ask.base), std::abs(dy),
-            lateTry.orbs.empty() ? "" : ", with the orb");
+            dying ? std::string("you had just crashed") : fmt::format("it crashed in {}t", ask.base), dy,
+            dual ? ", both of you" : "", lateTry.orbs.empty() ? "" : ", with the orb");
+        noteMoved(layer->getCurrentPercent(), dy);
         if (fullLog.open) {
             fullLog.checkNo = 0;
             fullLog.lastKind = 4;  // judged as a saved click from here
@@ -692,25 +804,37 @@
         if (lateGrace.active) {
             return !lateGrace.over;
         }
-        if (!buf.lateClicks || !buf.enabled || buf.killed || buf.owner != layer || p != layer->m_player1 || p->m_isDead ||
-            object == layer->m_anticheatSpike || layer->m_isPlatformer || layer->m_gameState.m_isDualMode ||
-            layer->m_levelEndAnimationStarted || autoplay.active || (layer->m_level && layer->m_level->m_twoPlayerMode) ||
-            (p->m_isShip && !buf.shipBuffer) || p->m_isDashing || lateCount < 2 || lateSteps[lateHead].tick != tickCount ||
+        bool dual = layer->m_gameState.m_isDualMode && layer->m_player2;
+        auto* p2 = dual ? layer->m_player2 : nullptr;
+        if (!buf.lateClicks || !buf.enabled || buf.killed || buf.owner != layer || (p != layer->m_player1 && (!p2 || p != p2)) ||
+            p->m_isDead || object == layer->m_anticheatSpike || layer->m_isPlatformer || layer->m_levelEndAnimationStarted ||
+            autoplay.active || (layer->m_level && layer->m_level->m_twoPlayerMode) ||
+            ((layer->m_player1->m_isShip || (p2 && p2->m_isShip)) && !buf.shipBuffer) || layer->m_player1->m_isDashing ||
+            (p2 && p2->m_isDashing) || lateCount < 2 || lateSteps[lateHead].tick != tickCount ||
             (!lateAsk.active && !buf.queue.empty())) {
             return false;
         }
-        for (int s = sliceOf(p) - 1; s <= sliceOf(p) + 1; ++s) {
+        int slice = sliceOf(layer->m_player1);
+        for (int s = slice - 1; s <= slice + 1; ++s) {
             if (auto it = lateBad.find(s); it != lateBad.end() && it->second >= 2) {
                 return false;
             }
         }
-        lateGrace = { true, false, tickCount, object };
+        lateGrace = { true, false, tickCount, object, p };
         return true;
+    }
+
+    void lateGraceEnd(PlayLayer* layer) {
+        auto* p = lateGrace.player ? lateGrace.player : layer->m_player1;
+        layer->destroyPlayer(p, lateGrace.object);
+        if (!p->m_isDead) {
+            lateGrace.active = false;  // (noclip)
+        }
     }
 
     // no click came in time: the game kills you by itself while you're still touching it; if you aren't
     // any more, it's done here
-    void lateGraceTick(PlayLayer* layer, PlayerObject* p, bool asked) {
+    void lateGraceTick(PlayLayer* layer, bool asked) {
         if (!lateGrace.active || lateAsk.active) {
             return;
         }
@@ -718,10 +842,7 @@
         bool wasOver = lateGrace.over;
         lateGrace.over = asked || since > st(LATE_GRACE);
         if (wasOver) {
-            layer->destroyPlayer(p, lateGrace.object);
-            if (!p->m_isDead) {
-                lateGrace.active = false;  // (noclip)
-            }
+            lateGraceEnd(layer);
         }
     }
 
@@ -731,22 +852,24 @@
             return;
         }
         bool twoPlayer = layer->m_level && layer->m_level->m_twoPlayerMode;
-        if (twoPlayer || layer->m_isPlatformer || layer->m_gameState.m_isDualMode || layer->m_levelEndAnimationStarted || !buf.ghost1 ||
+        bool dual = layer->m_gameState.m_isDualMode && layer->m_player2;
+        if (twoPlayer || layer->m_isPlatformer || layer->m_levelEndAnimationStarted || !buf.ghost1 || (dual && !buf.ghost2) ||
             autoplay.active) {
             if (lateGrace.active) {
                 lateGrace.over = true;
-                layer->destroyPlayer(p, lateGrace.object);
+                lateGraceEnd(layer);
             }
             lateForget();
             return;
         }
+        auto* p2 = dual ? layer->m_player2 : nullptr;  // v4.26: both of you
         bool asked = lateAsk.active;
         if (asked) {
-            lateFix(layer, p);
+            lateFix(layer, p, p2);
         }
-        lateGraceTick(layer, p, asked);
-        if (!p->m_isDead) {
-            lateNote(layer, p);
+        lateGraceTick(layer, asked);
+        if (!p->m_isDead && !(p2 && p2->m_isDead)) {
+            lateNote(layer, p, p2);
         }
     }
 
@@ -758,6 +881,176 @@
             }
         }
         lateWatch.active = false;
+    }
+
+
+    // v4.26 does this timing lead into a dead end? A flip that lands safely can still leave you where every
+    // next click hits something and not clicking does too. Wavterminal 52.5% (ball and spider at once): the
+    // first press was held to x 23942, the first tick that lands safely, and from there every second press died
+    // at once; from x 23948 on there was a way through. 126 deaths there on Dec 26. It plays on from the landing
+    // without a click, and if that crashes, tries a click on every second tick before the crash.
+    // 1 yes, 0 no, -1 not known (moving objects around, a portal, out of time).
+    int routeDead(PlayLayer* layer, PlayerObject* p1, PlayerObject* p2, bool dual, int k, int release, int landAt) {
+        auto* snap = lateSnaps.back();
+        auto* snap2 = dual ? lateSnaps2.back() : nullptr;
+        if (!snap || (dual && !snap2) || landAt < 0) {
+            return -1;
+        }
+        int want = std::max(landAt + 1, k + std::max(release, 1) + st(2));
+        int len = want - k + st(72);
+        long moving = buf.movingMax;
+        bool full = buf.fullHorizon;
+        // the click's own notes on its timings (every forecast writes over them)
+        struct Notes {
+            decltype(buf.safeAtByDelay) at = buf.safeAtByDelay;
+            decltype(buf.safeWhyByDelay) why = buf.safeWhyByDelay;
+            int runAt = buf.runSafeAt, runWhy = buf.runSafeWhy;
+            ~Notes() {
+                buf.safeAtByDelay = at;
+                buf.safeWhyByDelay = why;
+                buf.runSafeAt = runAt;
+                buf.runSafeWhy = runWhy;
+            }
+        } notes;
+        lateTryClear(want);
+        buf.movingMax = 0;
+        buf.fullHorizon = true;
+        buf.recordUsed = &lateTry.running;
+        buf.cpSink = lateSink;
+        buf.cpEvery = want;
+        SimEnd e;
+        int ret = simulateOnce(layer, p1, p2, dual, k, true, len, release, len, &e);
+        buf.cpSink = nullptr;
+        buf.cpEvery = 0;
+        buf.recordUsed = nullptr;
+        buf.fullHorizon = full;
+        bool still = buf.movingMax == 0;
+        buf.movingMax = std::max(moving, buf.movingMax);
+        if (buf.simAborted || !lateTry.got || lateTry.held || !still || buf.ghostHitPortal || buf.ghostSwitched || buf.ghostSolo ||
+            (dual && !buf.simSecond)) {
+            return -1;
+        }
+        if (!buf.ghostDied) {
+            return 0;
+        }
+        int crash = k + ret - want;  // from the landing on, without a click
+        if (crash < st(3)) {
+            return -1;
+        }
+        bool applied = buf.appliedInput, dead = true;
+        float step = buf.firstStep;
+        buf.appliedInput = false;
+        buf.firstStep = 1.f;
+        buf.replayUsed = &lateTry.all;
+        int need = st(14);
+        for (int j = crash - 1; j >= 0; j -= st(2)) {
+            int r = simulateOrbs(layer, snap, snap2, dual, j, true, need, release, need, &e);
+            if (buf.simAborted) {
+                break;
+            }
+            if (r >= need) {
+                dead = false;
+                break;
+            }
+        }
+        buf.replayUsed = nullptr;
+        buf.firstStep = step;
+        buf.appliedInput = applied;
+        return buf.simAborted ? -1 : dead ? 1 : 0;
+    }
+
+    // v4.26: a held spider or ball press, on every tick it waits: the timings from the one it was given on are
+    // tried, then whether your next click has a way through from each. The press goes to the middle of the first
+    // run of timings that make it and lead on (at most 4 ticks into it). Without one: the middle of those that
+    // make it, as for the cube.
+    void aimRoute(PlayLayer* layer) {
+        auto& q = buf.queue.front();
+        auto* p1 = layer->m_player1;
+        bool dual = layer->m_gameState.m_isDualMode && layer->m_player2;
+        auto* p2 = layer->m_player2;
+        if (q.resume || !q.down || q.ticksLeft < 1 || !p1 || p1->m_isDead || (dual && p2->m_isDead) || buf.killed) {
+            q.routeHorizon = 0;
+            return;
+        }
+        int horizon = q.routeHorizon;
+        int r0 = q.ticksLeft;
+        int most = std::clamp(q.aimMax - q.aimFrom, 0, static_cast<int>(q.route.size()) - 1);
+        bool spider = p1->m_isSpider || (dual && p2->m_isSpider);
+        auto deadline = buf.simDeadline;
+        bool deadlineOn = buf.simDeadlineOn;
+        buf.simDeadline = std::chrono::steady_clock::now() + std::chrono::microseconds(3000);
+        buf.simDeadlineOn = true;
+        buf.simAborted = false;
+        int good = 0;
+        for (int d = 0; d <= most; ++d) {
+            auto& state = q.route[d];
+            if (state == 0) {
+                SimEnd e;
+                int r = simulateOrbs(layer, p1, p2, dual, r0 + d, true, horizon, q.aimRelease, horizon, &e);
+                int land = r >= horizon && buf.runSafeWhy == 1 ? tickCount + buf.runSafeAt : -1;
+                if (r < horizon && spider && !buf.simAborted && e != SimEnd::StopSearch) {
+                    r = spiderScore(layer, p1, p2, dual, r0 + d, horizon, q.aimRelease, horizon, &e);
+                }
+                if (buf.simAborted) {
+                    break;
+                }
+                state = r >= horizon ? 1 : 2;
+                q.routeLand[d] = land;
+            }
+            if (state == 1) {
+                int dead = q.routeLand[d] < 0 ? -1 : routeDead(layer, p1, p2, dual, r0 + d, q.aimRelease, q.routeLand[d] - tickCount);
+                if (buf.simAborted) {
+                    break;
+                }
+                state = dead == 1 ? 3 : 4;
+            }
+            if (state == 4) {
+                if (++good >= st(8)) {
+                    break;
+                }
+            }
+            else if (good > 0) {
+                break;
+            }
+        }
+        bool cut = buf.simAborted;
+        buf.simDeadline = deadline;
+        buf.simDeadlineOn = deadlineOn;
+        buf.simAborted = false;
+        buf.clickExpired = false;
+        sweepGhostLayer();
+        if (cut && q.ticksLeft > 1) {
+            return;  // on from there next tick
+        }
+        q.routeHorizon = 0;
+        auto run = [&](auto const& in) {
+            std::pair<int, int> r { -1, -1 };
+            for (int d = 0; d <= most; ++d) {
+                if (in(q.route[d])) {
+                    r = { r.first < 0 ? d : r.first, d };
+                }
+                else if (r.first >= 0) {
+                    break;
+                }
+            }
+            return r;
+        };
+        auto [a, b] = run([](int v) { return v == 4; });
+        bool leads = a >= 0;
+        if (!leads) {
+            std::tie(a, b) = run([](int v) { return v == 1 || v == 3; });
+        }
+        if (a < 0) {
+            return;
+        }
+        int pick = a + std::min((b - a) / 2, st(4));
+        int ends = static_cast<int>(std::count(q.route.begin(), q.route.end(), 3));
+        if (pick <= 0) {
+            return;
+        }
+        moveHeld(pick, q.aimX);
+        say("aim: press moved {}t later ({} timings {}{})", pick, b - a + 1, leads ? "make it" : "make it, none known to lead on",
+            ends > 0 ? fmt::format(", {} lead into a dead end", ends) : std::string());
     }
 
 
@@ -878,8 +1171,10 @@
             wall.dead = false;
             if (fullLog.open) {
                 fullWrite(fmt::format("[{:>6}] respawn: {:.0f} ms after you died | restart took {:.1f} ms (the game {:.1f}, this mod {:.1f}) | "
-                                      "longest frame since then {:.0f} ms (this mod {:.1f})", logClock, wall.wait, wall.restart, wall.restartGame,
-                    std::max(0.0, wall.restart - wall.restartGame), wall.worst, wall.worstMod));
+                                      "longest frame since then {:.0f} ms (this mod {:.1f}) | first frames: {:.1f} ms, played as {:.1f} ms ({} ticks)",
+                    logClock, wall.wait, wall.restart, wall.restartGame,
+                    std::max(0.0, wall.restart - wall.restartGame), wall.worst, wall.worstMod, spawnClock.wanted * 1000.f,
+                    spawnClock.given * 1000.f, std::max(spawnClock.ticks, 0)));
             }
         }
         // v2.85: nothing is sent to the game while you're dead (a press then carried over into
@@ -968,6 +1263,9 @@
         // v4.21: once, at the first tick start after the click
         if (buf.queue.front().subHorizon > 0) {
             refineSubTick(layer);
+        }
+        if (buf.queue.front().routeHorizon > 0) {
+            aimRoute(layer);  // v4.26
         }
         // v4.18: once, a tick after the click
         if (buf.queue.front().aimHorizon > 0 && buf.queue.front().ticksLeft < buf.queue.front().aimFrom) {

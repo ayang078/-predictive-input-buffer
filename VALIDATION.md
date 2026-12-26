@@ -1,3 +1,15 @@
+# What to check in play for v4.26.0
+
+| Try | Expected | Log line |
+|---|---|---|
+| Turn late in wave | Icon and trail ease over, no vertical piece in the trail | `LATE CLICK: counted` |
+| Late click in every other mode, upside down and mini too | Icon ends exactly on the hitbox after 0.1 s | same |
+| Late click in a dual | Both go on | `both of you` |
+| A robot or UFO click nothing can save | Not later than you clicked | `counts from when you made it again` |
+| Wavterminal 52.5%, ball + spider | First press leaves room for the second | `aim: ... lead into a dead end`, `no next click gets through` |
+| Die in practice | Starts right at the checkpoint, song still lines up | `first frames: X ms, played as Y ms (N ticks)` |
+| Press 0 in a level, then leave | Listed first | `MARK #`, `trouble spots` |
+
 # What to check in play for v4.25.0
 
 | Try | Expected | Log line |

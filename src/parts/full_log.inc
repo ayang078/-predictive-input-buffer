@@ -122,6 +122,36 @@
 
     std::string routePreviewSummary();  // v4.15 (route_preview.inc)
 
+    // v4.26: the spots that gave you trouble, so nobody has to remember a percentage: the ones you marked
+    // first, then where you died most
+    void troubleSummary() {
+        std::vector<std::pair<int, Trouble const*>> spots;
+        for (auto const& [at, t] : trouble) {
+            if (t.marks > 0 || t.deaths >= 3 || t.most >= 15.f) {
+                spots.emplace_back(at, &t);
+            }
+        }
+        std::stable_sort(spots.begin(), spots.end(), [](auto const& a, auto const& b) {
+            return std::pair(a.second->marks, a.second->deaths) > std::pair(b.second->marks, b.second->deaths);
+        });
+        fullWrite(fmt::format("trouble spots ({}):", spots.size()));
+        for (size_t i = 0; i < spots.size() && i < 20; ++i) {
+            auto const& t = *spots[i].second;
+            std::string cause;
+            int most = 0;
+            for (auto const& [name, n] : t.causes) {
+                if (n > most) {
+                    most = n;
+                    cause = name;
+                }
+            }
+            fullWrite(fmt::format("  {:.1f}%: {}{} deaths{}, {} clicks held, {} put back, {} late clicks moved you{}", spots[i].first / 2.f,
+                t.marks > 0 ? fmt::format("MARKED x{}, ", t.marks) : std::string(), t.deaths,
+                most > 0 ? fmt::format(" (mostly {} x{})", cause, most) : std::string(), t.held, t.back, t.moved,
+                t.moved > 0 ? fmt::format(" (up to {:.0f} units)", t.most) : std::string()));
+        }
+    }
+
     void fullClose(char const* why) {
         if (!fullLog.open) {
             return;
@@ -149,6 +179,7 @@
                 list += fmt::format("{}{}% x{}", list.empty() ? "" : ", ", spots[i].first, spots[i].second);
             }
             fullWrite("deaths by %: " + (list.empty() ? std::string("none") : list));
+            troubleSummary();  // v4.26
             // v4.9: what caused them, and where
             for (auto const& [cause, count] : fullLog.causes) {
                 std::vector<std::pair<int, int>> where(fullLog.causePct[cause].begin(), fullLog.causePct[cause].end());
@@ -213,6 +244,8 @@
         fullLog.deaths = fullLog.attempts = fullLog.completes = 0;
         fullLog.msSum = fullLog.msMax = 0.0;
         fullLog.deathPct.clear();
+        trouble.clear();  // v4.26
+        marks = 0;
         fullLog.causes.clear();
         fullLog.causePct.clear();
         fullLog.checks = fullLog.checksOff = 0;
@@ -531,6 +564,9 @@
         }
         ++fullLog.causes[key];
         ++fullLog.causePct[key][static_cast<int>(pct)];
+        auto& spot = troubleAt(pct);  // v4.26
+        ++spot.deaths;
+        ++spot.causes[key];
         fullWrite(fmt::format("[{:>6}] DEATH #{} at {:.2f}% (x {:.0f}, y {:.0f}, {}{}, speed {}) by {} | cause: {} | {}{} | this attempt: {} inputs, {} held back",
             logClock, fullLog.deaths, pct, player->getPositionX(), player->getPositionY(), modeName(player),
             player == layer->m_player2 ? ", P2" : "", speedName(player), by, cause, last,

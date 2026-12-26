@@ -19,6 +19,7 @@ struct LateStep {
 constexpr int LATE_MAX_TICKS = 8;       // wave and ship: 2 frames at 60 fps
 constexpr int LATE_MAX_CLICK = 12;      // v4.25, every other mode: 3 frames
 constexpr float LATE_MAX_SHIFT = 45.f;  // 1.5 blocks
+constexpr float LATE_MAX_SHIFT_WAVE = 30.f;  // v4.26: a wave that moves further is too plain to see
 
 // steps[0] is the newest. The next earlier moment from index `from` on, or -1. It stops at anything that
 // makes the past a different situation: an input of yours, a portal, an orb, a dash, a respawn.

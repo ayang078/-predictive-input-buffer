@@ -263,6 +263,18 @@
     size_t saveMarkNext = 0;
     int realPresses = 0, realInputs = 0;
     std::unordered_map<int, int> forecastStrikes;  // v4.25: slice -> forecasts that went wrong there
+    // the second one near here?
+    bool strikeTwo(float x) {
+        int s = static_cast<int>(std::floor(x / 15.f));
+        int sum = 0;
+        for (int k = s - 3; k <= s + 3; ++k) {
+            auto it = forecastStrikes.find(k);
+            sum += it == forecastStrikes.end() ? 0 : it->second;
+        }
+        ++forecastStrikes[s];
+        return sum >= 1;
+    }
+
     std::unordered_map<int, int> followedStrikes;  // slice -> deaths after a save you followed up on
 
     void markSave(PlayerObject* p1, PlayerObject* p2, int delay) {
@@ -303,6 +315,9 @@
                 continue;  // v4.17: wave / ship: your own inputs after it decide the path, not this save
             }
             if (!followed) {
+                if (!strikeTwo(m.x)) {
+                    continue;  // v4.26: twice here too (67 spots switched off on one death each on Dec 26, 136 deaths there)
+                }
                 distrustAround(m.x, m.safeWhy == -2 ? fmt::format("you died {}t after a held-back click (its search ran out of time)", at)
                                                    : fmt::format("you died {}t after a held-back click whose forecast said fine until t{}", at,
                                                          m.safeAt));
@@ -338,17 +353,8 @@
         logCheck.distrusted = true;
         // v4.25: from the second time on. One miss (a trigger, a moving block) switched the buffer off around
         // there for the whole session: 36 spots in two Kyouki sessions, and 34 deaths with nothing tried.
-        {
-            int s = static_cast<int>(std::floor(logCheck.clickX / 15.f));
-            int sum = 0;
-            for (int k = s - 3; k <= s + 3; ++k) {
-                auto it = forecastStrikes.find(k);
-                sum += it == forecastStrikes.end() ? 0 : it->second;
-            }
-            ++forecastStrikes[s];
-            if (sum < 1) {
-                return;
-            }
+        if (!strikeTwo(logCheck.clickX)) {
+            return;
         }
         distrustAround(logCheck.clickX, fmt::format("the forecast was {:.0f} units off {}t after a click", logCheck.wrongErr,
                                                     logCheck.wrongAt),

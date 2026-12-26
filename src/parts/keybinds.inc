@@ -102,6 +102,18 @@ namespace {
             return;
         }
         auto* layer = GameManager::get()->m_playLayer;
+        if (action == 8) {  // v4.26: "something felt off just now"
+            if (!layer || !fullLog.open) {
+                return;
+            }
+            float pct = layer->getCurrentPercent();
+            ++troubleAt(pct).marks;
+            auto* p = layer->m_player1;
+            fullWrite(fmt::format("[{:>6}] ======== MARK #{} at {:.2f}% (x {:.0f}, {}): you pressed the mark key, look at the inputs above", logClock,
+                ++marks, pct, p ? p->getPositionX() : 0.f, p ? modeName(p) : "no player"));
+            Notification::create(fmt::format("Marked {:.1f}%", pct), NotificationIcon::None, 0.6f)->show();
+            return;
+        }
         if (action == 1) {
             // v4.8: the menu key works anywhere in the game (it was only in a level or on the main menu)
             auto* scene = CCDirector::get()->getRunningScene();
@@ -147,7 +159,7 @@ namespace {
 
     void setupKeybinds() {
         // v4.15: only the keys that are still settings (the four compatibility keys are gone)
-        std::pair<char const*, int> binds[] = { { "bind-menu", 1 }, { "bind-export", 2 }, { "bind-toggle", 6 }, { "bind-rescue", 7 } };
+        std::pair<char const*, int> binds[] = { { "bind-menu", 1 }, { "bind-export", 2 }, { "bind-toggle", 6 }, { "bind-rescue", 7 }, { "bind-mark", 8 } };
         for (auto [key, action] : binds) {
             listenForKeybindSettingPresses(key, [action](Keybind const&, bool down, bool repeat, double) {
                 if (down && !repeat) {

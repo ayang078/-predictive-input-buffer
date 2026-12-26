@@ -1,3 +1,15 @@
+# v4.26.0
+
+From your Dec 26 logs on v4.25:
+
+- **Late clicks don't snap you any more.** Your icon glides to where the click puts you, and the corner in the wave trail goes where the turn counts from. A late wave click can move you at most 1 block (it was 1.5).
+- **Clicks aren't left late for nothing.** v4.25 held a click up to 4 ticks while it looked for a timing, and when it found none the click went in late. That click now counts from when you made it, and most clicks wait 1 tick at most.
+- **Dual:** Late clicks works with two of you. For ball and spider, a timing that lands safely but leaves no next click is skipped when a slightly later one does lead on.
+- **Spider:** a click is only held for a timing that makes it all the way, or one that lives clearly longer.
+- **Respawn:** in practice, the time the game spends loading your checkpoint isn't played all at once on the first frame.
+- **Trouble spots in the log.** The full log ends with a list of where things went wrong, with percentages. Press **0** when something feels off and that spot goes to the top.
+- A spot is left alone after two deaths there, not one.
+
 # v4.25.0
 
 From your two Dec 25 Kyouki logs on v4.24. Nothing here is specific to Kyouki:

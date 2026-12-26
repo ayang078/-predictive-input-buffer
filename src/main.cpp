@@ -183,6 +183,7 @@ namespace {
 #include "parts/pathfinder.inc"
 #include "parts/autoplay.inc"
 #include "parts/route_preview.inc"
+#include "parts/glide.inc"
 #include "parts/rescue_tick.inc"
 }
 #include "parts/menu.inc"

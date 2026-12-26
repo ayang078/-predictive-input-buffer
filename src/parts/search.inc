@@ -905,6 +905,9 @@
     // search goes on past it instead of calling the click too late. Shadow KOCMOC 1.2%: pressed 17t
     // before the jump (upside down, a spike between), "NO TIMING WORKED", died; the next attempts
     // pressed 17t later and lived.
+    // (rescue_tick.inc)
+    int routeDead(PlayLayer* layer, PlayerObject* p1, PlayerObject* p2, bool dual, int k, int release, int landAt);
+
     bool pressSearch = false;  // v4.25: this search is for a press of yours that isn't wave or ship
     bool pressOwn = false;     // not pressing lives clearly longer than pressing now: you're early
     bool needOrb = false;      // pressing now uses an orb, so a later press has to use one too

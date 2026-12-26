@@ -229,6 +229,7 @@ class $modify(BufPlayLayer, PlayLayer) {
         // v4.17: forgotten only after trustDeath judged them. They were cleared a few lines before it,
         // so "you died after a held-back click" (v4.13 / v4.14) never fired once in any log.
         lateClickDeath();  // v4.23
+        glideReset(this);  // v4.26
         lateForget();
         saveWatch.active = false;  // v4.13
         autoWatch.active = false;
@@ -462,6 +463,8 @@ class $modify(BufPlayLayer, PlayLayer) {
         buf.ghost2 = nullptr;
         buf.ghostLayer = nullptr;
         lateSnaps.fill(nullptr);  // v4.23
+        lateSnaps2.fill(nullptr);
+        glideReset(nullptr);  // v4.26
         dropGhosts();  // with the ghosts gone this only clears pointers and state
         routePreviewEnd();  // v4.15
         forgetAutoplay();
@@ -523,6 +526,7 @@ class $modify(BufPlayLayer, PlayLayer) {
 
     void resetLevel() {
         auto resetStart = WallClock::now();  // v4.22
+        glideReset(buf.owner == this ? this : nullptr);  // v4.26
         lateForget();
         lateWatch.active = false;
         forgetRunning();  // v4.22: what was moving in the last attempt (a checkpoint puts back its own)
@@ -593,6 +597,9 @@ class $modify(BufPlayLayer, PlayLayer) {
             wall.restart = msSince(resetStart);
             wall.restartGame = gameMs;
             wall.reportTick = tickCount + 30;
+            spawnClock.frames = 3;  // v4.26
+            spawnClock.wanted = spawnClock.given = 0.f;
+            spawnClock.ticks = 0;
         }
     }
 
@@ -670,6 +677,19 @@ class $modify(BufHardStreak, HardStreak) {
             return;
         }
         HardStreak::addPoint(point);
+    }
+
+    // v4.26: while you glide to where a late click put you, the trail ends at the icon you see
+    void updateStroke(float dt) {
+        CCPoint off = glideOffset(this);
+        if (off.x == 0.f && off.y == 0.f) {
+            HardStreak::updateStroke(dt);
+            return;
+        }
+        CCPoint real = m_currentPoint;
+        m_currentPoint = real + off;
+        HardStreak::updateStroke(dt);
+        m_currentPoint = real;
     }
 };
 

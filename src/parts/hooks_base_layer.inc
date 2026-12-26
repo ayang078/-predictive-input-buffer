@@ -30,6 +30,28 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
         if (static_cast<GJBaseGameLayer*>(GameManager::get()->m_playLayer) == this && !tpsDriving) {
             wallFrame(true);  // v4.22: real frame times for the log
         }
+        // v4.26: the first frames after a restart, and what's drawn while a late click's move glides
+        auto* playing = static_cast<GJBaseGameLayer*>(GameManager::get()->m_playLayer) == this && !tpsDriving && !autoplay.active
+            ? GameManager::get()->m_playLayer : nullptr;
+        if (playing) {
+            dt = spawnFrame(dt, m_isPracticeMode);
+        }
+        struct AfterFrame {
+            PlayLayer* layer;
+            float dt;
+            int before;
+            ~AfterFrame() {
+                if (!layer) {
+                    return;
+                }
+                if (spawnClock.ticks < 0) {
+                    spawnClock.ticks = tickCount - before;
+                }
+                if (static_cast<PlayLayer*>(GameManager::get()->m_playLayer) == layer) {
+                    glideFrame(layer, dt);
+                }
+            }
+        } afterFrame { playing, dt, tickCount };
         // v3.0 test 14: while autoplay plays, physics steps are exactly 1/240 s even at the normal
         // 240 TPS. The game's own steps are frame time / step count, so the same inputs moved
         // you a little differently each attempt (replays went differently, the ghost guessed wrong)

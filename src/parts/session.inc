@@ -52,6 +52,7 @@
     void noteSave(PlayLayer* layer, int ticks) {
         int t = static_cast<int>(std::lround(ticks / stepScale()));
         int pct = std::clamp(static_cast<int>(layer->getCurrentPercent()), 0, 100);
+        ++troubleAt(layer->getCurrentPercent()).held;  // v4.26
         for (auto* s : { &attemptStats, &sessionStats }) {
             ++s->saves;
             s->earlySum += t;
