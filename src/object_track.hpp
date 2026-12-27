@@ -1,6 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <cmath>
+#include <utility>
 #include <vector>
 // v4.27: where an object really was, by how far along the level you were (your x). A level moves its
 // objects the same way on every attempt, so what was seen once is better than any guess at the triggers
@@ -70,6 +71,18 @@ struct ObjectTrack {
 
     bool at(double px, TrackPose& out) const {
         return lookup(now, px, out) || lookup(known, px, out);
+    }
+
+    // the stretch it was ever seen from
+    std::pair<double, double> seenFrom() const {
+        double lo = 1e18, hi = -1e18;
+        for (auto const* v : { &now, &known }) {
+            if (!v->empty()) {
+                lo = std::min(lo, v->front().px);
+                hi = std::max(hi, v->back().px);
+            }
+        }
+        return { lo, hi };
     }
 
     // is it known to be anywhere else than (x, y) while you go from px0 to px1?

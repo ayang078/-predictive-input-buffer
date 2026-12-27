@@ -672,7 +672,11 @@
                 advanceGhost(buf.ghost2, stepDt);
             }
             if (!tracked.empty()) {
-                placeTracked(buf.ghost1->getPositionX());  // v4.27
+                auto t3 = timeIt ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point {};
+                placeTracked(buf.ghost1->getPositionX(), buf.ghost1->getPositionY());  // v4.27
+                if (timeIt) {
+                    buf.tObjects += 8.0 * std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t3).count();
+                }
             }
             if (subCut <= 0.f && (tick > 0 || buf.firstStep >= 1.f)) {
                 lastDx = buf.ghost1->getPositionX() - stepX;

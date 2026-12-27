@@ -12,12 +12,20 @@
     struct Tracked {
         GameObject* object;
         basu::ObjectTrack const* track;
-        double x, y;  // where it really is now
+        double lo, hi;  // the stretch it's known on
+        double x, y;    // where it really is now
         CCPoint node;
         float rotX, rotY;
         bool placed = false, rotated = false;
     };
     std::vector<Tracked> tracked;  // the ones this tick's forecasts place
+    // where they are at each of your positions, worked out once: every timing of a click goes past the same ones
+    struct TrackedPlace {
+        int index;
+        float x, y, rot;
+        bool off;
+    };
+    std::unordered_map<int, std::vector<TrackedPlace>> trackedPlaces;
     int trackedTick = -1;
     double trackedFrom = 0.0, trackedTo = 0.0;
 
@@ -25,6 +33,7 @@
         tracks.clear();
         trackBuckets.clear();
         tracked.clear();
+        trackedPlaces.clear();
         trackedTick = -1;
         trackCount = trackedMost = 0;
     }
@@ -36,6 +45,7 @@
             }
         }
         tracked.clear();
+        trackedPlaces.clear();
         trackedTick = -1;
     }
 
@@ -74,6 +84,7 @@
             !layer->m_player1->m_isGoingLeft && !layer->m_isPlatformer;
         if (!use) {
             tracked.clear();
+            trackedPlaces.clear();
             trackedTick = -1;
             return;
         }
@@ -88,9 +99,10 @@
             }
         }
         tracked.clear();
+        trackedPlaces.clear();
         trackedTick = tickCount;
         trackedFrom = px - 30.0;  // (a replay starts a few ticks back)
-        trackedTo = to;
+        trackedTo = to += 160.0;  // (later timings look further: one list for the whole click)
         static std::unordered_set<GameObject*> seen;
         seen.clear();
         double real = layer->m_player1->getPositionX();
@@ -116,20 +128,34 @@
                         continue;
                     }
                 }
-                tracked.push_back({ o, track, o->m_positionX, o->m_positionY, o->getPosition(), o->getRotationX(), o->getRotationY() });
+                auto [lo, hi] = track->seenFrom();
+                tracked.push_back({ o, track, lo, hi, o->m_positionX, o->m_positionY, o->getPosition(), o->getRotationX(), o->getRotationY() });
             }
         }
         trackedMost = std::max(trackedMost, static_cast<int>(tracked.size()));
     }
 
-    // where they were when you were at `gx`
-    void placeTracked(double gx) {
-        for (auto& t : tracked) {
-            basu::TrackPose p;
-            if (!t.track->at(gx, p) || std::abs(p.x - gx) > MOVE_NEAR) {
+    // where they were when you were at `gx`, for the ones that can touch the hidden player there
+    void placeTracked(double gx, double gy) {
+        auto [cell, added] = trackedPlaces.try_emplace(static_cast<int>(std::lround((gx - trackedFrom) * 8.0)));
+        auto& places = cell->second;
+        if (added) {
+            for (int i = 0; i < static_cast<int>(tracked.size()); ++i) {
+                auto const& t = tracked[i];
+                basu::TrackPose p;
+                if (gx >= t.lo && gx <= t.hi && t.track->at(gx, p)) {
+                    places.push_back({ i, p.x, p.y, p.rot, p.off });
+                }
+            }
+        }
+        for (auto const& p : places) {
+            auto& t = tracked[p.index];
+            auto* o = t.object;
+            constexpr double REACH = 200.0;
+            bool then = std::abs(p.x - gx) < REACH && std::abs(p.y - gy) < REACH;
+            if (!then && (std::abs(o->m_positionX - gx) > REACH || std::abs(o->m_positionY - gy) > REACH)) {
                 continue;
             }
-            auto* o = t.object;
             if (p.off) {
                 buf.simDisabled.insert(o);
                 continue;
