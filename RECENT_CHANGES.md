@@ -118,10 +118,10 @@ TOO LATE 53 (43 wave), UNASSISTED 34 (16 ship), OUT OF TIME 10.
 ## v4.27.0 (Dec 27: 12 logs on v4.26.2, 1,458 deaths)
 
 ### Findings
-- Kyouki 66.9% (x 27493): 60 deaths, 10+ presses at a moment that worked on another attempt were "no timing". The ball rides under a
+- Kyouki 66.9% (x 27493): 40 deaths, 10+ presses at a moment that worked on another attempt were "no timing". The ball rides under a
   slope from x 27345 to 27374. `getModifiedSlopeYVel` scales the push by the time on it (`m_totalTime - m_slopeStartTime`); the
   ghost's `m_totalTime` never moved. `isSafeFlip`, `isSafeMode` and `isSafeHeadTest` use it too.
-- 97 forecast checks off without a death: in about half, the ghost took a size or mode portal early. The game tests turned
+- 97 forecast checks off without a death: in 37 of them the ghost took a size or mode portal early. The game tests turned
   objects with `m_shouldUseOuterOb` box against box, the hook only used the upright box.
 - 27 of 178 "FORECAST WRONG" deaths by obj 187 (a saw), at two fixed spots. `injectMoved` ran in `postCollision`, after the game
   had gone through its solid and hazard lists.

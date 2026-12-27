@@ -58,7 +58,7 @@
     // v4.27: the game's own test for touching a portal. A turned object's box is the upright one around it, much
     // bigger than the object, so the game then compares the turned boxes. The forecast only used the upright one,
     // and went through every slanted portal early: your wave was mini 10 units too soon, again and again (Kyouki
-    // 38.6%, 62%, 63%, Sonic Wave Infinity, Wavterminal: about half of all forecasts found wrong on Dec 27).
+    // 38.6%, 62%, 63%, Sonic Wave Infinity, Wavterminal: 37 of 97 forecasts found wrong on Dec 27).
     bool touchesExactly(PlayerObject* player, GameObject* object) {
         auto* layer = GameManager::get()->m_playLayer;
         if (object->m_objectRadius > 0.f && layer) {

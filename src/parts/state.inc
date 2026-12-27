@@ -924,7 +924,7 @@
     // your head is fine. The hidden player's stood still through every forecast: slopes let go of it with 40% at
     // most, and after a flip it could hit its head for ever. Kyouki 66.9%: the ball slides along under a slope
     // for 12 ticks, leaves it with 50% (-8.5, the forecast: nothing, -7.9), lands hard and bounces, and a ball in
-    // a bounce can't flip. The forecast had it lying flat: 60 deaths there on Dec 27.
+    // a bounce can't flip. The forecast had it lying flat: 40 deaths there on Dec 27.
     // What one tick adds is measured, so it's right at any speed and frame rate.
     struct {
         double last = -1.0, sum = 0.0, step = -1.0;
