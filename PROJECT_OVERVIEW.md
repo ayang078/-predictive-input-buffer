@@ -1,7 +1,7 @@
 # Click Before Frames (BASU input buffer): project overview
 
 This document explains the whole project for someone (a person or another AI) who has the
-source and needs to work on it. It describes v4.26.0. Read it before changing anything.
+source and needs to work on it. It describes v4.26.1. Read it before changing anything.
 
 ## 1. What the mod is
 
@@ -278,6 +278,7 @@ menu key 7, then **Tools**, then **Logs folder**.
 - **4.10.0**: wave next-turn windows, strict Wave wall rescue (off by default), truer death causes in the full log, code split into parts.
 - **4.11.0**: a landing only counts as safe if the next 6 ticks are survived (or a jump right at landing makes it); saves made without time for a trust check are still watched by their forecast's safe end.
 - **4.12.0**: Rescue works with the alternate jump key; wave saves leave the next turn more time (the v4.10 scoring now actually runs); spam saves need slack; Ship assistance (setting, on); runs through mode portals can count; searches that run out of time go on next tick.
+- **4.26.1**: Late clicks, glide, `routeDead` and `lateSnaps2` are off in duals (crash while drawing, cause not proven); `ghostEffect` covers every hidden player.
 - **4.26.0**: `glide.inc` (what's drawn eases to a late click's new place, `glideCorner` moves the wave trail's corner); Late clicks for both players in a dual (`lateSnaps2`) and "give back" (`lateAsk.waited`: a click that waited for nothing counts from when it was made); `pressResume` 4 ticks only for the press's own crash and while the search moves on; full spider saves only; `routeDead` / `aimRoute` (spider and ball, also dual: timings that land into a dead end); `spawnFrame`; `troubleSummary` and the mark key; `strikeTwo`.
 - **4.25.0**: `ghostSpent` / `realUsedAt`: the ghost can't take a gravity portal, pad or size portal you already used; Late clicks replays clicks that used an orb (`own`, `replayFrom`, `replayUsed`), 12 ticks back outside wave / ship; `idleLives` (how long you live without pressing) bounds and extends every press search, `pressResume` up to 4 ticks; `needOrb` / `lostOrb`; a forecast check has to fail twice at a spot; `simulateOrbs` skips its three extra runs when no orb was auto clicked.
 - **4.24.0**: the late crash rule skips crashes right at the landing (`baseBadLanding`); a search cut off inside a timing goes on (`searchAborted`), without a new base run (`QueuedInput::base`), up to 3 ticks when the crash is 60+ ticks off; aim after resumed searches; Late clicks for a press's own jump up to 120 ticks and up to 4 ticks of looking; letter blocks (D, J, S, H, F) in the forecast; `NearCache`; the plain run isn't repeated after a failed re-jump.

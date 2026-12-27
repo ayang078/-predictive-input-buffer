@@ -384,14 +384,13 @@
     // that waiting can't save, is played again from 1, 2, ... 8 ticks before it, and the first one that
     // makes it is where you go on from: as if you had clicked that much earlier.
     bool lateMakeSnap(PlayLayer* layer) {
-        for (auto* set : { &lateSnaps, &lateSnaps2 }) {  // v4.26: the second set is player 2 in a dual
-            for (auto*& s : *set) {
-                if (!s) {
-                    sweepGhostLayer();
-                    s = makeGhost(layer);
-                    buf.ghostLayerBase = buf.ghostLayer->getChildrenCount();
-                    return true;
-                }
+        // (v4.26.1: lateSnaps2, the copies of player 2, aren't made any more: see lateClickTick)
+        for (auto*& s : lateSnaps) {
+            if (!s) {
+                sweepGhostLayer();
+                s = makeGhost(layer);
+                buf.ghostLayerBase = buf.ghostLayer->getChildrenCount();
+                return true;
             }
         }
         return false;
@@ -806,6 +805,9 @@
         }
         bool dual = layer->m_gameState.m_isDualMode && layer->m_player2;
         auto* p2 = dual ? layer->m_player2 : nullptr;
+        if (dual) {
+            return false;  // v4.26.1
+        }
         if (!buf.lateClicks || !buf.enabled || buf.killed || buf.owner != layer || (p != layer->m_player1 && (!p2 || p != p2)) ||
             p->m_isDead || object == layer->m_anticheatSpike || layer->m_isPlatformer || layer->m_levelEndAnimationStarted ||
             autoplay.active || (layer->m_level && layer->m_level->m_twoPlayerMode) ||
@@ -853,7 +855,10 @@
         }
         bool twoPlayer = layer->m_level && layer->m_level->m_twoPlayerMode;
         bool dual = layer->m_gameState.m_isDualMode && layer->m_player2;
-        if (twoPlayer || layer->m_isPlatformer || layer->m_levelEndAnimationStarted || !buf.ghost1 || (dual && !buf.ghost2) ||
+        // v4.26.1: not in a dual. v4.26.0 did it there (copies of player 2 every tick, both of you moved), and the
+        // game crashed in duals only: CCSpriteBatchNode::swap, a sprite with index -1, while drawing. Which of
+        // the two did it isn't known, so neither happens in a dual until it is.
+        if (twoPlayer || dual || layer->m_isPlatformer || layer->m_levelEndAnimationStarted || !buf.ghost1 ||
             autoplay.active) {
             if (lateGrace.active) {
                 lateGrace.over = true;
@@ -893,7 +898,7 @@
     int routeDead(PlayLayer* layer, PlayerObject* p1, PlayerObject* p2, bool dual, int k, int release, int landAt) {
         auto* snap = lateSnaps.back();
         auto* snap2 = dual ? lateSnaps2.back() : nullptr;
-        if (!snap || (dual && !snap2) || landAt < 0) {
+        if (!snap || dual || landAt < 0) {  // v4.26.1: not in a dual (it needs a copy of player 2)
             return -1;
         }
         int want = std::max(landAt + 1, k + std::max(release, 1) + st(2));

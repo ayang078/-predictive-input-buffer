@@ -1,11 +1,19 @@
-# Handoff brief: Click Before Frames (BASU), v4.26.0
+# Handoff brief: Click Before Frames (BASU), v4.26.1
 
 This is for another model (or person) picking up the mod. Read it first, then
 `PROJECT_OVERVIEW.md` (how the mod works), then `RECENT_CHANGES.md` (every change since
 4.9.1 and the evidence behind it). Sections 0-6 were written on Dec 17-18 2026 for v4.15 and are kept
 for their findings; section "NOW" is the current state and wins where they differ.
 
-## NOW (Dec 26 2026, v4.26.0)
+## NOW (Dec 26 2026, v4.26.1)
+
+**State:** v4.26.1, not played yet. v4.26.0 crashed the player's game "sometimes", only in dual:
+`CCSpriteBatchNode::visit > sortAllChildren > swap`, new index -1 (a child of a batch that isn't in its atlas), while
+drawing. New in dual in v4.26.0: 17 copies of player 2 (`copyState` every tick), `lateMove` on both players (also
+`GJBaseGameLayer::flipGravity`, which may flip the other player along), a held death, the glide. All off in duals now.
+**The cause isn't proven.** Don't turn Late clicks on in duals again without finding it.
+
+## Before that (Dec 26 2026, v4.26.0)
 
 **State:** v4.26.0, not played yet. The player on v4.25: "feels really good overall", but late clicks visibly move the
 icon (wave trail snaps), some clicks are "genuinely impossible" with the buffer, dual needs work, and respawns are

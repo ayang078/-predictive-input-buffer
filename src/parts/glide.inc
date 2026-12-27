@@ -54,6 +54,10 @@
 
     // once a frame, after the game's own step
     void glideFrame(PlayLayer* layer, float dt) {
+        if (layer->m_gameState.m_isDualMode) {
+            glideReset(layer);  // v4.26.1
+            return;
+        }
         for (int who = 0; who < 2; ++who) {
             auto& g = glides[who];
             if (!g.on) {

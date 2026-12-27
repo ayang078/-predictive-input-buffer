@@ -1,3 +1,8 @@
+# v4.26.1
+
+- **For the crash in dual.** v4.26.0 kept hidden copies of player 2 and could move both icons. Dual doesn't do either any more, so Late clicks is off there again, as in v4.25. Ball and spider clicks in dual are still aimed at the middle of the timings that work.
+- In dual, a click waits 1 tick at most when the search needs more time (4 in v4.25).
+
 # v4.26.0
 
 From your Dec 26 logs on v4.25:

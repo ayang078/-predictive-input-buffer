@@ -1,3 +1,7 @@
+# What to check in play for v4.26.1
+
+Long duals in every mode, with deaths and late clicks: no crash. No `LATE CLICK` line in a dual.
+
 # What to check in play for v4.26.0
 
 | Try | Expected | Log line |

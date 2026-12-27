@@ -181,7 +181,7 @@
 
         // v4.23: you've just hit something: this is the click a death is waiting for (lateHoldDeath). It goes
         // to the game, and the next tick looks whether it would have made it a little earlier.
-        if (lateGrace.active && p1 && steersP1 && !resuming && !lateGrace.over) {
+        if (lateGrace.active && p1 && steersP1 && !resuming && !dual && !lateGrace.over) {
             resetPending();
             pushGap(buf.sinceInput);
             buf.sinceInput = 0;
@@ -1188,7 +1188,7 @@
         bool stuck = resumes >= 1 && budgetCutK < 2;
         bool pressResume = freePress && !baseCut && !stuck && budgetCutK + st(2) < (idleFor >= 0 ? idleFor : base);
         if (saved <= 0 && (budgetCutK > 0 || searchAborted) && budgetCutK < maxDelay &&
-            (pressResume ? resumes < (ownCrash ? 4 : 1)
+            (pressResume ? resumes < (ownCrash && !dual ? 4 : 1)  // (v4.26.1: in a dual nothing puts it back)
                          : !freePress && buf.noHitch && budgetCutK > 0 && resumes < MAX_RESUMES && budgetCutK + st(2) < base &&
                      base >= st(6) && !(anyWave && buf.waveV46))) {
             QueuedInput next { std::max(0, 1 - early), down, true, budgetCutK, (resuming ? resumeEntry.elapsed : 0) + 1, resumes + 1 };
@@ -1224,8 +1224,7 @@
             // v4.26: also in a dual, and a click that waited for nothing is always put back to when you made it
             bool look = !baseCut && (ownJump || base <= st(crashFixed ? 30 : 55));
             int waited = resuming ? resumeEntry.elapsed : 0;
-            if (buf.lateClicks && !twoPlayer && (!resuming || freePress) && !buf.train && !p1->m_isDashing &&
-                !(dual && p2->m_isDashing) && (look || waited >= 2)) {
+            if (buf.lateClicks && !dual && !twoPlayer && (!resuming || freePress) && !buf.train && !p1->m_isDashing && (look || waited >= 2)) {
                 lateAsk = { true, down, buf.inRealUpdate || resuming, tickCount, realInputs, base, horizon, 0, waited, look };
             }
             buf.appliedInput = down;
