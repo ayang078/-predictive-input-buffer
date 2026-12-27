@@ -1,3 +1,13 @@
+# What to check in play for v4.27.0
+
+| Try | Expected | Log line |
+|---|---|---|
+| Kyouki 66.4-66.9%, ball | The first flip is held to one that doesn't bounce, or your click still counts | fewer `NO TIMING WORKED` at x 27493 |
+| Kyouki 19%, ship | Second attempt on, the saws are where the forecast has them | `(remembered)`, fewer `it said you'd be fine` |
+| Slanted size portals, wave | Forecast matches | no `forecast y ... wave mini` against `you ... wave` |
+| Any level | A sane clock (about 4.17 ms at 1x) | `player clock:` in the summary |
+| Heavy levels | No slower clicks | `slow click`, `setup` |
+
 # What to check in play for v4.26.2
 
 Late clicks right before, in and after dual and solo portals: no crash.

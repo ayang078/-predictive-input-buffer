@@ -1,0 +1,206 @@
+// part: tracks.inc - Remembers where the level's objects really were on earlier attempts, and puts them there in a forecast.
+// Included by main.cpp at this exact spot; the parts are one file split for reading, so the
+// order they're included in matters (a function has to be declared before it's used).
+    // v4.27: the forecast follows plain move / rotate / toggle triggers, 48 of them and 160 objects at most, and
+    // carries on the motion of everything else in a line. Kyouki 19%: a saw still on its way when you clicked
+    // ended up somewhere else than forecast, 27 deaths "it said you'd be fine" on Dec 27. This doesn't model
+    // anything: it's where the object was the last time you were at that x (src/object_track.hpp).
+    std::unordered_map<GameObject*, basu::ObjectTrack> tracks;
+    std::unordered_map<int, std::vector<std::pair<GameObject*, basu::ObjectTrack*>>> trackBuckets;  // your x / 64 -> objects seen from there
+    constexpr size_t TRACK_LIMIT = 40000;
+
+    struct Tracked {
+        GameObject* object;
+        basu::ObjectTrack const* track;
+        double x, y;  // where it really is now
+        CCPoint node;
+        float rotX, rotY;
+        bool placed = false, rotated = false;
+    };
+    std::vector<Tracked> tracked;  // the ones this tick's forecasts place
+    int trackedTick = -1;
+    double trackedFrom = 0.0, trackedTo = 0.0;
+
+    void forgetTracks() {
+        tracks.clear();
+        trackBuckets.clear();
+        tracked.clear();
+        trackedTick = -1;
+        trackCount = trackedMost = 0;
+    }
+
+    void tracksNewAttempt() {
+        for (auto& [object, track] : tracks) {
+            if (!track.now.empty()) {
+                track.commit();
+            }
+        }
+        tracked.clear();
+        trackedTick = -1;
+    }
+
+    // from the real player's collision check: `objects` are the ones around you
+    void recordTracks(PlayerObject* player, std::vector<GameObject*> const& objects, int count) {
+        double px = player->getPositionX();
+        int bucket = static_cast<int>(std::floor(px / 64.0));
+        auto& list = trackBuckets[bucket];
+        count = std::min(count, static_cast<int>(objects.size()));
+        for (int i = 0; i < count; ++i) {
+            auto* o = objects[i];
+            if (!o || o->m_groupCount <= 0 || o->m_objectType == GameObjectType::Decoration) {
+                continue;  // (without a group nothing moves it)
+            }
+            auto it = tracks.find(o);
+            if (it == tracks.end()) {
+                if (tracks.size() >= TRACK_LIMIT) {
+                    continue;
+                }
+                it = tracks.try_emplace(o).first;
+            }
+            auto& t = it->second;
+            if (t.now.empty() || static_cast<int>(std::floor(t.now.back().px / 64.0)) != bucket) {
+                if (std::none_of(list.begin(), list.end(), [o](auto const& e) { return e.first == o; })) {
+                    list.push_back({ o, &t });
+                }
+            }
+            t.record({ px, static_cast<float>(o->m_positionX), static_cast<float>(o->m_positionY), o->getRotationX(), o->m_isGroupDisabled });
+        }
+        trackCount = static_cast<int>(tracks.size());
+    }
+
+    // the remembered objects that will be somewhere else while the hidden player goes from `px` on
+    void collectTracked(PlayLayer* layer, double px, int ticks) {
+        bool use = buf.predictTriggers && !buf.simFrom && !buf.offscreenFill && !tracks.empty() && layer->m_player1 &&
+            !layer->m_player1->m_isGoingLeft && !layer->m_isPlatformer;
+        if (!use) {
+            tracked.clear();
+            trackedTick = -1;
+            return;
+        }
+        double to = px + (ticks + 2) * std::max(static_cast<double>(std::abs(buf.tickDx)), 2.0) + 30.0;
+        if (trackedTick == tickCount && px >= trackedFrom && to <= trackedTo) {
+            bool same = true;
+            for (auto const& t : tracked) {
+                same = same && t.object->m_positionX == t.x && t.object->m_positionY == t.y;
+            }
+            if (same) {
+                return;
+            }
+        }
+        tracked.clear();
+        trackedTick = tickCount;
+        trackedFrom = px - 30.0;  // (a replay starts a few ticks back)
+        trackedTo = to;
+        static std::unordered_set<GameObject*> seen;
+        seen.clear();
+        double real = layer->m_player1->getPositionX();
+        for (int b = static_cast<int>(std::floor(trackedFrom / 64.0)); b <= static_cast<int>(std::floor(to / 64.0)); ++b) {
+            auto found = trackBuckets.find(b);
+            if (found == trackBuckets.end()) {
+                continue;
+            }
+            for (auto const& [o, track] : found->second) {
+                if (!track->usable() ||
+                    !track->changes(trackedFrom, to, static_cast<float>(o->m_positionX), static_cast<float>(o->m_positionY), o->m_isGroupDisabled) ||
+                    !seen.insert(o).second) {
+                    continue;
+                }
+                // where you are now it has to be where it was the last time
+                basu::TrackPose here, soon;
+                if (track->at(real, here)) {
+                    float slack = 4.f;
+                    if (track->at(real + 5.0, soon) || track->at(real - 5.0, soon)) {
+                        slack += 2.f * (std::abs(soon.x - here.x) + std::abs(soon.y - here.y));
+                    }
+                    if (std::abs(here.x - o->m_positionX) > slack || std::abs(here.y - o->m_positionY) > slack) {
+                        continue;
+                    }
+                }
+                tracked.push_back({ o, track, o->m_positionX, o->m_positionY, o->getPosition(), o->getRotationX(), o->getRotationY() });
+            }
+        }
+        trackedMost = std::max(trackedMost, static_cast<int>(tracked.size()));
+    }
+
+    // where they were when you were at `gx`
+    void placeTracked(double gx) {
+        for (auto& t : tracked) {
+            basu::TrackPose p;
+            if (!t.track->at(gx, p) || std::abs(p.x - gx) > MOVE_NEAR) {
+                continue;
+            }
+            auto* o = t.object;
+            if (p.off) {
+                buf.simDisabled.insert(o);
+                continue;
+            }
+            if (!buf.simDisabled.empty()) {
+                buf.simDisabled.erase(o);
+            }
+            if (o->m_isGroupDisabled && buf.simEnabled.size() < 256 &&
+                std::find(buf.simEnabled.begin(), buf.simEnabled.end(), o) == buf.simEnabled.end()) {
+                buf.simEnabled.push_back(o);
+            }
+            if (std::abs(o->m_positionX - p.x) > 0.01 || std::abs(o->m_positionY - p.y) > 0.01) {
+                quickPlace(o, p.x, p.y);
+                t.placed = true;
+            }
+            if (std::abs(p.rot - o->getRotationX()) > 0.5f) {
+                o->setRotationX(p.rot);
+                o->setRotationY(t.rotY + (p.rot - t.rotX));
+                o->setObjectRectDirty(true);
+                o->m_isOrientedBoxDirty = true;
+                t.placed = t.rotated = true;
+            }
+        }
+    }
+
+    // after restoreScripted and placeMovers(0): back to where they really are
+    void restoreTracked() {
+        for (auto& t : tracked) {
+            if (!t.placed) {
+                continue;
+            }
+            auto* o = t.object;
+            o->setPosition(t.node);
+            o->m_positionX = t.x;
+            o->m_positionY = t.y;
+            if (t.rotated) {
+                o->setRotationX(t.rotX);
+                o->setRotationY(t.rotY);
+            }
+            o->setObjectRectDirty(true);
+            o->m_isOrientedBoxDirty = true;
+            t.placed = t.rotated = false;
+        }
+    }
+
+    // full log: what moves the object you died on, and whether the forecast knew
+    std::string killerStory(PlayerObject* player, GameObject* o) {
+        if (!o || !player || o->m_groupCount <= 0) {
+            return {};
+        }
+        std::string out;
+        auto it = tracks.find(o);
+        double px = player->getPositionX();
+        basu::TrackPose a, b;
+        if (it != tracks.end() && it->second.at(px, a) && it->second.at(px - 60.0, b)) {
+            float moved = std::hypot(a.x - b.x, a.y - b.y);
+            if (moved < 0.5f) {
+                return {};  // it stood still
+            }
+            out = fmt::format(" | it moved {:.0f} units while you came the last 60 ({})", moved,
+                !it->second.usable() ? "somewhere else every attempt" : it->second.known.empty() ? "first time here" : "remembered");
+        }
+        std::string by;
+        std::set<int> ids;
+        for (auto const& f : triggerFires) {
+            if (tickCount - f.tick < st(480) && inGroups(o, f.trigger->m_targetGroupID) && ids.insert(f.trigger->m_objectID).second && ids.size() <= 6) {
+                by += fmt::format("{}{}{}", by.empty() ? "" : ", ", f.trigger->m_objectID, unmodeledMover(f.trigger->m_objectID) ? " (not followed)" : "");
+            }
+        }
+        if (!by.empty()) {
+            out += " | triggers on it: " + by;
+        }
+        return out;
+    }

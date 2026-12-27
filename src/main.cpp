@@ -64,6 +64,7 @@
 #include <vector>
 #include "edge_order.hpp"
 #include "late_click.hpp"  // v4.23
+#include "object_track.hpp"  // v4.27
 #include <condition_variable>
 #include <memory>
 #include <mutex>
@@ -168,6 +169,7 @@ namespace {
 #include "parts/ghost_player.inc"
 #include "parts/movers.inc"
 #include "parts/move_triggers.inc"
+#include "parts/tracks.inc"
 #include "parts/trust_memory.inc"
 #include "parts/ghost_sim.inc"
 #include "parts/search.inc"

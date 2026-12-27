@@ -40,6 +40,7 @@ class $modify(BufPlayerObject, PlayerObject) {
         if (layer && this == layer->m_player1) {
             ModWork work;  // v4.22
             ++tickCount;
+            clockTick(m_totalTime);  // v4.27
             if (!triggerChecks.empty()) {
                 runTriggerChecks(layer);  // v2.84
             }

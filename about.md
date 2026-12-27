@@ -1,3 +1,14 @@
+# v4.27.0
+
+From your Dec 27 logs (12 logs, 1,458 deaths). All of this is in the forecast itself, so it counts for every level:
+
+- **Slopes, bounces and gravity flips are timed right.** The forecast's clock stood still, so it got the push off a slope wrong, and it could hit its head for free after a flip. This is Kyouki 66.9%: the ball bounced there, the forecast said it didn't.
+- **Slanted portals aren't taken too early**, and switched off portals aren't taken at all. Wave clicks before a size portal were judged about 10 units off.
+- **Moving saws and blocks count.** Ones that were still far away when you clicked could never hit the forecast.
+- **It remembers where moving things were.** After you've passed a spot once, the forecast uses the real places.
+- **Force blocks** push the forecast too.
+- The gravity effect no longer shows up early, from a forecast.
+
 # v4.26.2
 
 - **Fixes the v4.26.1 crash at dual portals.** Replaying a late click across a dual portal used a copy of player 2 that v4.26.1 no longer makes. Clicks aren't replayed across a dual portal any more.

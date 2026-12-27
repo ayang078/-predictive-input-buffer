@@ -1,4 +1,4 @@
-# Recent changes (v4.9.1 → v4.26.2) and a brief for diagnosing them
+# Recent changes (v4.9.1 → v4.27.0) and a brief for diagnosing them
 
 Read `PROJECT_OVERVIEW.md` first for how the mod works. This file covers what changed since
 v4.9.1, what each change was based on, and what to suspect. v4.13 answers the player's "v4.12 sucks"
@@ -114,6 +114,23 @@ TOO LATE 53 (43 wave), UNASSISTED 34 (16 ship), OUT OF TIME 10.
    the budget queues the click for 1 tick and `resumeClick` continues from the cut delay. The
    resumed search now gets its own 4 ms `simDeadline` (it had none).
 7. Full log: spam-judged wave inputs set `lastBase` (they showed "not judged" → UNASSISTED).
+
+## v4.27.0 (Dec 27: 12 logs on v4.26.2, 1,458 deaths)
+
+### Findings
+- Kyouki 66.9% (x 27493): 60 deaths, 10+ presses at a moment that worked on another attempt were "no timing". The ball rides under a
+  slope from x 27345 to 27374. `getModifiedSlopeYVel` scales the push by the time on it (`m_totalTime - m_slopeStartTime`); the
+  ghost's `m_totalTime` never moved. `isSafeFlip`, `isSafeMode` and `isSafeHeadTest` use it too.
+- 97 forecast checks off without a death: in about half, the ghost took a size or mode portal early. The game tests turned
+  objects with `m_shouldUseOuterOb` box against box, the hook only used the upright box.
+- 27 of 178 "FORECAST WRONG" deaths by obj 187 (a saw), at two fixed spots. `injectMoved` ran in `postCollision`, after the game
+  had gone through its solid and hazard lists.
+- "Too late" clicks were 6 ticks late in the middle (cube-like modes) and 2 (wave / ship): reach isn't the problem.
+
+### What to suspect
+- Forecasts that now crash on moving blocks they used to pass (`+N added`): position of a mover carried on wrongly.
+- `tracks.inc`: an object placed from an old attempt after the level did something else (`slack`, `strikes`).
+- `ghostSpent` for portals: relies on `canBeActivatedByPlayer` being called for them.
 
 ## v4.26.2 (Dec 26: crash log from v4.26.1)
 

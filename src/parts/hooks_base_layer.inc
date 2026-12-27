@@ -197,6 +197,11 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
 
     void collisionCheckObjects(PlayerObject* player, std::vector<GameObject*>* objects, int objectCount, float dt) {
         if (!buf.simulating) {
+            // v4.27: where everything around you is, for the next attempts' forecasts
+            if (objects && buf.enabled && player && (player == m_player1 || player == m_player2) && !player->m_isDead &&
+                !player->m_isGoingLeft && !m_isPlatformer && buf.owner && static_cast<GJBaseGameLayer*>(buf.owner) == this) {
+                recordTracks(player, *objects, objectCount);
+            }
             GJBaseGameLayer::collisionCheckObjects(player, objects, objectCount, dt);
             return;
         }
@@ -208,6 +213,24 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
                 objects = kept;
                 objectCount = static_cast<int>(kept->size());
             }
+        }
+        // v4.27: with the first list, all the moved objects near the hidden player (see collectMovedNear)
+        static std::vector<GameObject*> merged;
+        if (movedN > 0 && buf.inCheck && !buf.addingObjects && isGhost(player)) {
+            merged.clear();
+            if (!movedGiven) {
+                movedGiven = true;
+                std::fill(movedSeen, movedSeen + movedN, true);
+                merged.assign(movedCand, movedCand + movedN);
+                buf.movedAdded += movedN;
+            }
+            for (int i = 0; i < objectCount; ++i) {
+                if (!movedMarks.has((*objects)[i])) {
+                    merged.push_back((*objects)[i]);
+                }
+            }
+            objects = &merged;
+            objectCount = static_cast<int>(merged.size());
         }
         if (static_cast<int>(relevant.capacity()) < objectCount) {
             relevant.reserve(objectCount);
@@ -231,15 +254,6 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
             auto type = static_cast<unsigned>(object->m_objectType);
             uint64_t bit = type < 64 ? (1ull << type) : 0;
             if (keep & bit) {
-                // v4.8: these two only for objects that can matter (decoration skips them)
-                if (movedN > 0) {
-                    for (int j = 0; j < movedN; ++j) {
-                        if (movedCand[j] == object) {
-                            movedSeen[j] = true;
-                            break;
-                        }
-                    }
-                }
                 if (object == buf.graceObj && buf.simTick < buf.graceUntil) {
                     continue;  // v4.6: a first-tick forecast error (see intercept)
                 }
@@ -296,24 +310,33 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
             if (!stop && !size && speed <= 0.f) {
                 continue;
             }
+            // v4.27: only portals that are switched on (the game's lists hold the others too), each once
+            if (object->m_isDisabled || (!buf.simDisabled.empty() && buf.simDisabled.contains(object)) ||
+                (object->m_isGroupDisabled && std::find(buf.simEnabled.begin(), buf.simEnabled.end(), object) == buf.simEnabled.end())) {
+                continue;
+            }
+            auto& done = buf.portalsDone[player == buf.ghost2 ? 1 : 0];
+            if (!done.empty() && done.contains(object)) {
+                continue;
+            }
             if (!haveRect) {
                 ghostRect = player->getObjectRect();
                 haveRect = true;
             }
-            if (ghostRect.intersectsRect(object->getObjectRect())) {
+            if (ghostRect.intersectsRect(object->getObjectRect()) && touchesExactly(player, object)) {
+                // v4.27: one you've already been through. (Before: any whose upright box you were in at your
+                // click, so a slanted portal you were just about to reach was left out altogether.)
+                auto* effect = object->m_objectType == GameObjectType::TeleportOrb ? nullptr : typeinfo_cast<EffectGameObject*>(object);
+                if (effect && isGhost(player) && ghostSpent(player, effect)) {
+                    done.insert(object);
+                    continue;
+                }
                 if (stop) {
-                    // v2.78.1: a mode portal you're still inside when you click was already taken
-                    // (you're in its mode now). It stopped every prediction at t0, so nothing right
-                    // after a portal was predicted (Amethyst's first pink orb: the click was never
-                    // moved onto the orb). Only portals ahead stop a prediction; teleport orbs
-                    // still do, since they need a click.
-                    auto const& r = object->getObjectRect();
-                    if (buf.harmless.contains(object)) {
-                        continue;
-                    }
+                    // v2.78.1: a teleport, dual or solo portal you're still inside when you click was taken
+                    // already. Only portals ahead stop a prediction; teleport orbs still do, since they need a click.
                     if (buf.haveStartRects && buf.simTick <= 1 && object->m_objectType != GameObjectType::TeleportOrb &&
-                        (r.intersectsRect(buf.realRect1) || r.intersectsRect(buf.realRect2))) {
-                        buf.harmless.insert(object);
+                        ((buf.startP1 && touchesExactly(buf.startP1, object)) || (buf.startP2 && touchesExactly(buf.startP2, object)))) {
+                        done.insert(object);
                         continue;
                     }
                     // v2.79: mode portals ahead are taken by the ghost (once per run)
@@ -321,15 +344,18 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
                     if (buf.portalPredict && isGhost(player) &&
                         (ghostTakePortal(player, object) || ghostTeleport(player, object) || ghostSoloPortal(object) ||
                             ghostDualPortal(player, object))) {
-                        buf.harmless.insert(object);
+                        done.insert(object);
+                        haveRect = false;  // (it may be somewhere else, or another size)
                         continue;
                     }
                     buf.ghostHitPortal = true;
                 }
                 else if (size) {
                     bool mini = object->m_objectType == GameObjectType::MiniSizePortal;
+                    done.insert(object);
                     if ((player->m_vehicleSize < 1.f) != mini) {
                         player->togglePlayerScale(mini, true);
+                        haveRect = false;
                     }
                 }
                 else if (player->m_playerSpeed != speed) {

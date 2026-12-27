@@ -313,7 +313,7 @@
         BASU_COPY(m_stateNoWallPush); BASU_COPY(m_wasCollidingTopOrBottom); BASU_COPY(m_slopeJumpCount); BASU_COPY(m_slopeJumpResetTime);
         BASU_COPY(m_hasEverJumped); BASU_COPY(m_hasEverHitRing); BASU_COPY(m_wasTeleported); BASU_COPY(m_diagonalYStep);
         BASU_COPY(m_forcedSlopeSlide); BASU_COPY(m_slopeSpeedBonus); BASU_COPY(m_platformRideTime); BASU_COPY(m_maybeIsColliding);
-        BASU_COPY(m_maybeCanRunIntoBlocks);
+        BASU_COPY(m_maybeCanRunIntoBlocks); BASU_COPY(m_isOutOfBounds);  // v4.27: the second tick out of bounds kills
 #undef BASU_COPY
     }
 

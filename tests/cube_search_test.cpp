@@ -126,7 +126,7 @@ int main() {
     objects[50].m_objectType = GameObjectType::Special;
     objects[50].m_objectID = 1755;
     objects[51].m_objectType = GameObjectType::Special;
-    objects[51].m_objectID = 2069;
+    objects[51].m_objectID = 9999;
     objects[99].m_objectID = 200;
     objects[200].m_objectType = GameObjectType::WavePortal;
     objects[399].m_objectType = GameObjectType::Solid;

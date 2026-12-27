@@ -77,6 +77,8 @@
     } scriptedCache;
 
     void clearRunningSaves();
+    void forgetTracks();
+    void tracksNewAttempt();
     void forgetMoveTriggers() {
         scriptedCache = {};
         pendingSpawns.clear();
@@ -84,6 +86,7 @@
         firedMoves.clear();
         levelTriggers.clear();
         clearRunningSaves();  // v4.22
+        forgetTracks();  // v4.27
         levelTriggersLayer = nullptr;
         levelTriggersCount = 0;
     }
@@ -445,6 +448,7 @@
 
     // v4.22: what's running in the level, by attempt and by checkpoint (see PlayLayer::createCheckpoint)
     void forgetRunning() {
+        tracksNewAttempt();  // v4.27
         firedMoves.clear();
         triggerFires.clear();
         pendingSpawns.clear();

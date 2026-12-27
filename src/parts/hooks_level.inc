@@ -104,6 +104,14 @@ class $modify(BufPlayLayer, PlayLayer) {
         (void)self.setHookPriority("PlayLayer::playEndAnimationToPos", HOOK_PRIORITY);
     }
 
+    // v4.27: a forecast going through a gravity portal, pad or orb showed its lines on your screen, and left their
+    // sprites behind in the level
+    void playGravityEffect(bool flip) {
+        if (!buf.simulating) {
+            PlayLayer::playGravityEffect(flip);
+        }
+    }
+
     void destroyPlayer(PlayerObject* player, GameObject* object) {
         // (v3.0 test 9: the game "kills" you with its hidden anticheat spike in the first ticks of
         // every attempt; that isn't a death, and it made autoplay learn nothing)

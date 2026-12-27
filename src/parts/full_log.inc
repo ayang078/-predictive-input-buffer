@@ -121,6 +121,7 @@
     }
 
     std::string routePreviewSummary();  // v4.15 (route_preview.inc)
+    std::string killerStory(PlayerObject* player, GameObject* o);  // v4.27 (tracks.inc)
 
     // v4.26: the spots that gave you trouble, so nobody has to remember a percentage: the ones you marked
     // first, then where you died most
@@ -180,6 +181,8 @@
             }
             fullWrite("deaths by %: " + (list.empty() ? std::string("none") : list));
             troubleSummary();  // v4.26
+            fullWrite(fmt::format("player clock: {:.3f} ms a tick | {} objects remembered, up to {} of them placed in one click's forecasts",
+                playClock.step * 1000.0, trackCount, trackedMost));  // v4.27
             // v4.9: what caused them, and where
             for (auto const& [cause, count] : fullLog.causes) {
                 std::vector<std::pair<int, int>> where(fullLog.causePct[cause].begin(), fullLog.causePct[cause].end());
@@ -538,6 +541,7 @@
         std::string by = object ? fmt::format("obj {} (type {}) at dx {:.1f} dy {:.1f}", object->m_objectID, static_cast<int>(object->m_objectType),
                                       object->getPositionX() - player->getPositionX(), object->getPositionY() - player->getPositionY())
                                 : std::string("no object (crushed / out of bounds)");
+        std::string story = killerStory(player, object);  // v4.27
         int gap = fullLog.lastInputClock >= 0 ? std::max(0, logClock - lateLag - fullLog.lastInputClock) : -1;
         std::string last = gap >= 0 ? fmt::format("last input {}t before: {}", gap, fullLog.lastInput) : std::string("no input yet");
         // v4.10: the cause is judged from the last input that changed anything (input #N); an
@@ -567,9 +571,9 @@
         auto& spot = troubleAt(pct);  // v4.26
         ++spot.deaths;
         ++spot.causes[key];
-        fullWrite(fmt::format("[{:>6}] DEATH #{} at {:.2f}% (x {:.0f}, y {:.0f}, {}{}, speed {}) by {} | cause: {} | {}{} | this attempt: {} inputs, {} held back",
+        fullWrite(fmt::format("[{:>6}] DEATH #{} at {:.2f}% (x {:.0f}, y {:.0f}, {}{}, speed {}) by {}{} | cause: {} | {}{} | this attempt: {} inputs, {} held back",
             logClock, fullLog.deaths, pct, player->getPositionX(), player->getPositionY(), modeName(player),
-            player == layer->m_player2 ? ", P2" : "", speedName(player), by, cause, last,
+            player == layer->m_player2 ? ", P2" : "", speedName(player), by, story, cause, last,
             check.empty() || kind == 6 ? std::string() : " | " + check, fullLog.attemptInputs, fullLog.attemptHeld));
         fullLog.lastKind = 0;
         fullFlush();  // v4.14: you just died, nothing is being clicked

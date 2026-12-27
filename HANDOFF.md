@@ -1,11 +1,18 @@
-# Handoff brief: Click Before Frames (BASU), v4.26.2
+# Handoff brief: Click Before Frames (BASU), v4.27.0
 
 This is for another model (or person) picking up the mod. Read it first, then
 `PROJECT_OVERVIEW.md` (how the mod works), then `RECENT_CHANGES.md` (every change since
 4.9.1 and the evidence behind it). Sections 0-6 were written on Dec 17-18 2026 for v4.15 and are kept
 for their findings; section "NOW" is the current state and wins where they differ.
 
-## NOW (Dec 26 2026, v4.26.2)
+## NOW (Dec 27 2026, v4.27.0)
+
+**State:** v4.27.0, not played yet. The player on v4.26.2: no more crashes, but "some of the clicks in Kyouki still do not
+feel good whatsoever", read every log fully, keep fixes holistic. The logs showed clicks that were right and a forecast
+that was wrong. See RECENT_CHANGES.md, v4.27.0. Reconstructed game code that explains most of the physics:
+github.com/StarryDawn72/open-source-gd-project (checked by hand, 2.2091) and iArtie/GD-2.2081-Decompiled (rougher).
+
+## Before that (Dec 26 2026, v4.26.2)
 
 **State:** v4.26.2, not played yet. v4.26.1 crashed in `latePlay > simulateOnce > lateSink > copyState(nullptr)` (traced in
 the shipped DLL): the layer was single, the replay went through a dual portal (`ghostDualPortal` sets `simSecond`), and

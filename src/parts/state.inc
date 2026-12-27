@@ -64,7 +64,8 @@
             return false;
         }
         switch (object->m_objectID) {
-            case 1755: case 1813: case 1829: case 1859: case 2866: return true;
+            // v4.27: and force blocks (2069) and circles (3645), which push you every tick you're in them
+            case 1755: case 1813: case 1829: case 1859: case 2866: case 2069: case 3645: return true;
             default: return false;
         }
     }
@@ -304,6 +305,9 @@
         bool haveStartRects = false;  // v2.78.1: realRect1/2 hold where you are as this prediction starts (portal check)
         CCRect realRect1, realRect2;  // your hitboxes when the prediction starts
         std::unordered_set<GameObject*> harmless;  // hazards on you at the start of this prediction
+        std::unordered_set<GameObject*> portalsDone[2];  // v4.27: portals each hidden player has been through in this one
+        PlayerObject* startP1 = nullptr;  // v4.27: who this prediction started from
+        PlayerObject* startP2 = nullptr;
         int baseEscape = -1;         // v2.36: press-now run only survives if you react by this tick
         int baseCrash = -1;          // v2.36: ...otherwise it crashes here
         bool lowLatency = false;     // v2.35: never chain delays, small budget and max delay
@@ -911,6 +915,42 @@
         // v2.71: redrawn once per physics step instead of on every line (a click that logs
         // 4 lines rebuilt all 8 labels 4 times)
         buf.panelDirty = buf.panelOpen;
+    }
+
+    int trackCount = 0, trackedMost = 0;  // v4.27, for the log: objects remembered, and the most one click used
+
+    // v4.27: the player's own clock (m_totalTime). The game measures with it how long you've been on a slope (what
+    // it throws you off with), and the tenth of a second after a gravity flip or mode change in which hitting
+    // your head is fine. The hidden player's stood still through every forecast: slopes let go of it with 40% at
+    // most, and after a flip it could hit its head for ever. Kyouki 66.9%: the ball slides along under a slope
+    // for 12 ticks, leaves it with 50% (-8.5, the forecast: nothing, -7.9), lands hard and bounces, and a ball in
+    // a bounce can't flip. The forecast had it lying flat: 60 deaths there on Dec 27.
+    // What one tick adds is measured, so it's right at any speed and frame rate.
+    struct {
+        double last = -1.0, sum = 0.0, step = -1.0;
+        int n = 0;
+    } playClock;
+
+    void clockTick(double now) {
+        auto& c = playClock;
+        double d = now - c.last;
+        bool jump = c.last < 0.0 || d < 0.0 || d > 0.5;  // (a checkpoint, a new level)
+        c.last = now;
+        if (jump) {
+            c.sum = 0.0;
+            c.n = 0;
+            return;
+        }
+        c.sum += d;
+        if (++c.n >= 60) {
+            c.step = c.sum / c.n;
+            c.sum = 0.0;
+            c.n = 0;
+        }
+    }
+
+    double clockStep(float dt) {
+        return playClock.step >= 0.0 ? playClock.step : dt / 60.0;
     }
 
     // v4.26 trouble spots: what happened in each half percent, for the list at the end of the log

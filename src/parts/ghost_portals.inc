@@ -55,6 +55,27 @@
         return real && object->hasBeenActivatedByPlayer(real);  // before a checkpoint, say
     }
 
+    // v4.27: the game's own test for touching a portal. A turned object's box is the upright one around it, much
+    // bigger than the object, so the game then compares the turned boxes. The forecast only used the upright one,
+    // and went through every slanted portal early: your wave was mini 10 units too soon, again and again (Kyouki
+    // 38.6%, 62%, 63%, Sonic Wave Infinity, Wavterminal: about half of all forecasts found wrong on Dec 27).
+    bool touchesExactly(PlayerObject* player, GameObject* object) {
+        auto* layer = GameManager::get()->m_playLayer;
+        if (object->m_objectRadius > 0.f && layer) {
+            return layer->playerCircleCollision(player, object);
+        }
+        if (!player->getObjectRect().intersectsRect(object->getObjectRect())) {
+            return false;
+        }
+        if (!object->m_shouldUseOuterOb) {
+            return true;
+        }
+        auto* a = object->getOrientedBox();
+        player->updateOrientedBox();
+        auto* b = player->getOrientedBox();
+        return !a || !b || (a->overlaps1Way(b) && b->overlaps1Way(a));
+    }
+
     // Called from the real player's orb hooks: remembers an orb you really used.
     void noteRealOrb(PlayerObject* player, RingObject* ring) {
         auto* pl = GameManager::get()->m_playLayer;

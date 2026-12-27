@@ -1,7 +1,7 @@
 # Click Before Frames (BASU input buffer): project overview
 
 This document explains the whole project for someone (a person or another AI) who has the
-source and needs to work on it. It describes v4.26.2. Read it before changing anything.
+source and needs to work on it. It describes v4.27.0. Read it before changing anything.
 
 ## 1. What the mod is
 
@@ -278,6 +278,7 @@ menu key 7, then **Tools**, then **Logs folder**.
 - **4.10.0**: wave next-turn windows, strict Wave wall rescue (off by default), truer death causes in the full log, code split into parts.
 - **4.11.0**: a landing only counts as safe if the next 6 ticks are survived (or a jump right at landing makes it); saves made without time for a trust check are still watched by their forecast's safe end.
 - **4.12.0**: Rescue works with the alternate jump key; wave saves leave the next turn more time (the v4.10 scoring now actually runs); spam saves need slack; Ship assistance (setting, on); runs through mode portals can count; searches that run out of time go on next tick.
+- **4.27.0**: `clockTick` / `clockStep` (the ghost's `m_totalTime` runs, measured from yours); `touchesExactly` (turned portals, as in the game's `collisionCheckObjects`), `portalsDone`, disabled portals skipped; moved objects handed over with the first list of a check (`movedGiven`, `movedMarks`); `tracks.inc` + `src/object_track.hpp` (remembered positions by your x); force blocks in `letterBlock`; `playGravityEffect` hook; `killerStory` in death lines.
 - **4.26.2**: `latePlay` / `routeDead` reject a run that turned dual on the way (`simSecond`); `copyState` ignores a missing player.
 - **4.26.1**: Late clicks, glide, `routeDead` and `lateSnaps2` are off in duals (crash while drawing, cause not proven); `ghostEffect` covers every hidden player.
 - **4.26.0**: `glide.inc` (what's drawn eases to a late click's new place, `glideCorner` moves the wave trail's corner); Late clicks for both players in a dual (`lateSnaps2`) and "give back" (`lateAsk.waited`: a click that waited for nothing counts from when it was made); `pressResume` 4 ticks only for the press's own crash and while the search moves on; full spider saves only; `routeDead` / `aimRoute` (spider and ball, also dual: timings that land into a dead end); `spawnFrame`; `troubleSummary` and the mark key; `strikeTwo`.

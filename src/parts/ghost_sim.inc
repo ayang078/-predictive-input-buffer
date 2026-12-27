@@ -128,26 +128,53 @@
     // moves objects without refiling them, so a spike that moves a long way (a big moving block)
     // was never checked where the forecast put it, and the ghost went through it. Moved objects
     // near the ghost that GD didn't hand over are checked too.
-    GameObject* movedCand[32];
-    bool movedSeen[32];
+    // v4.27: handed over with the first list of the check. They used to go in from postCollision, but the game
+    // only puts solids and hazards on a list there, and has gone through that list by then: so no moving block or
+    // saw that wasn't filed near you at your click could ever touch the hidden player.
+    constexpr int MOVED_MOST = 128;
+    GameObject* movedCand[MOVED_MOST];
+    bool movedSeen[MOVED_MOST];
     int movedN = 0;
+    bool movedGiven = false;
+    struct {
+        std::array<GameObject*, 1024> key {};
+        std::array<int, 1024> when {};
+        int now = 0;
+
+        size_t slot(GameObject* o) const {
+            size_t i = (reinterpret_cast<uintptr_t>(o) >> 5) * 2654435761u % key.size();
+            while (when[i] == now && key[i] != o) {
+                i = (i + 1) % key.size();
+            }
+            return i;
+        }
+        bool has(GameObject* o) const {
+            return when[slot(o)] == now;
+        }
+        void put(GameObject* o) {
+            size_t i = slot(o);
+            key[i] = o;
+            when[i] = now;
+        }
+    } movedMarks;
 
     void collectMovedNear(PlayerObject* ghost) {
         movedN = 0;
-        if (!buf.simulating || (movers.empty() && scriptedObjects.empty())) {
+        movedGiven = false;
+        ++movedMarks.now;
+        if (!buf.simulating || (movers.empty() && scriptedObjects.empty() && tracked.empty())) {
             return;
         }
         double gx = ghost->getPositionX(), gy = ghost->getPositionY();
         auto add = [&](GameObject* o) {
-            if (movedN >= 32 || std::abs(o->m_positionX - gx) > 120.0 || std::abs(o->m_positionY - gy) > 120.0 ||
+            if (movedN >= MOVED_MOST || std::abs(o->m_positionX - gx) > 150.0 || std::abs(o->m_positionY - gy) > 150.0 ||
                 (o->m_isGroupDisabled && std::find(buf.simEnabled.begin(), buf.simEnabled.end(), o) == buf.simEnabled.end())) {
                 return;
             }
-            for (int j = 0; j < movedN; ++j) {
-                if (movedCand[j] == o) {
-                    return;
-                }
+            if (movedMarks.has(o)) {
+                return;
             }
+            movedMarks.put(o);
             movedCand[movedN] = o;
             movedSeen[movedN] = false;
             ++movedN;
@@ -160,6 +187,11 @@
         for (auto const& o : scriptedObjects) {
             if (o.placed) {
                 add(o.object);
+            }
+        }
+        for (auto const& t : tracked) {
+            if (t.placed) {
+                add(t.object);
             }
         }
     }
@@ -351,6 +383,7 @@
                 if (!movers.empty()) {
                     placeMovers(0);
                 }
+                restoreTracked();
                 restoreObjects();
                 buf.simulating = false;
             }
@@ -381,12 +414,16 @@
         buf.simSecond = second;
         buf.haveRealRect = buf.ignoreTouching;
         buf.harmless.clear();
+        buf.portalsDone[0].clear();
+        buf.portalsDone[1].clear();
         // v2.78.1: always known, so mode portals you're still inside are skipped (see
         // collisionCheckObjects)
         buf.haveStartRects = true;
         PlayerObject* from1 = buf.simFrom ? buf.simFrom : p1;
         buf.realRect1 = from1->getObjectRect();
         buf.realRect2 = second ? p2->getObjectRect() : buf.realRect1;
+        buf.startP1 = from1;
+        buf.startP2 = second ? p2 : nullptr;
         copyState(buf.ghost1, from1);
         if (second) {
             copyState(buf.ghost2, p2);
@@ -473,6 +510,7 @@
             scriptedObjects.clear();
             moversBuilt = -1;
         }
+        collectTracked(layer, buf.ghost1->getPositionX(), total);  // v4.27
         buf.tSetup += std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - setupStart).count();
         buf.movingMax = std::max(buf.movingMax, static_cast<long>(movers.size() + scriptedObjects.size()));
         if (off > 0 && buf.crossPos) {
@@ -626,9 +664,15 @@
                 buf.ghostDashStart = tick;
             }
             auto t1 = timeIt ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point {};
+            double clock = clockStep(dt) * (stepDt / dt);  // v4.27
+            buf.ghost1->m_totalTime += clock;
             advanceGhost(buf.ghost1, stepDt);
             if (second) {
+                buf.ghost2->m_totalTime += clock;
                 advanceGhost(buf.ghost2, stepDt);
+            }
+            if (!tracked.empty()) {
+                placeTracked(buf.ghost1->getPositionX());  // v4.27
             }
             if (subCut <= 0.f && (tick > 0 || buf.firstStep >= 1.f)) {
                 lastDx = buf.ghost1->getPositionX() - stepX;
@@ -821,6 +865,7 @@
         if (!movers.empty()) {
             placeMovers(0);  // back exactly where they were (v4.8: kept for this tick's other forecasts)
         }
+        restoreTracked();
         ++buf.simRuns;
         buf.simTicks += tick + 1;
 
