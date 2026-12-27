@@ -318,6 +318,9 @@
     }
 
     void copyState(PlayerObject* ghost, PlayerObject* real) {
+        if (!ghost || !real) {
+            return;  // v4.26.2: a missing copy must never end the game
+        }
         ghost->setVisible(false);
         ghost->resetTouchedRings(true);
         ghost->copyAttributes(real);

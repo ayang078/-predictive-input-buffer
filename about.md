@@ -1,3 +1,7 @@
+# v4.26.2
+
+- **Fixes the v4.26.1 crash at dual portals.** Replaying a late click across a dual portal used a copy of player 2 that v4.26.1 no longer makes. Clicks aren't replayed across a dual portal any more.
+
 # v4.26.1
 
 - **For the crash in dual.** v4.26.0 kept hidden copies of player 2 and could move both icons. Dual doesn't do either any more, so Late clicks is off there again, as in v4.25. Ball and spider clicks in dual are still aimed at the middle of the timings that work.

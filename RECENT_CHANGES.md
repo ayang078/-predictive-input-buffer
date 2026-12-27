@@ -1,4 +1,4 @@
-# Recent changes (v4.9.1 → v4.26.1) and a brief for diagnosing them
+# Recent changes (v4.9.1 → v4.26.2) and a brief for diagnosing them
 
 Read `PROJECT_OVERVIEW.md` first for how the mod works. This file covers what changed since
 v4.9.1, what each change was based on, and what to suspect. v4.13 answers the player's "v4.12 sucks"
@@ -114,6 +114,10 @@ TOO LATE 53 (43 wave), UNASSISTED 34 (16 ship), OUT OF TIME 10.
    the budget queues the click for 1 tick and `resumeClick` continues from the cut delay. The
    resumed search now gets its own 4 ms `simDeadline` (it had none).
 7. Full log: spam-judged wave inputs set `lastBase` (they showed "not judged" → UNASSISTED).
+
+## v4.26.2 (Dec 26: crash log from v4.26.1)
+
+Null `lateSnaps2` when a single-player replay turned dual. See HANDOFF.md, "NOW".
 
 ## v4.26.1 (Dec 26: crash log from v4.26.0, only in dual)
 

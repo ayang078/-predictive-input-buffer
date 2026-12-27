@@ -103,6 +103,9 @@
 
     // the wave's trail ends where the icon is drawn
     CCPoint glideOffset(HardStreak* streak) {
+        if (!glides[0].on && !glides[1].on) {
+            return {};  // (nearly always: nothing of the level is read then)
+        }
         auto* layer = GameManager::get()->m_playLayer;
         if (!layer || !streak) {
             return {};

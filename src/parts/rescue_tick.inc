@@ -443,7 +443,7 @@
     void lateSink(int tick, PlayerObject* ghost, bool held) {
         if (tick == lateTry.want) {
             copyState(lateSnaps.back(), ghost);
-            if (buf.simSecond) {
+            if (buf.simSecond && lateSnaps2.back()) {  // (a replay from single can go through a dual portal)
                 copyState(lateSnaps2.back(), buf.ghost2);
             }
             lateTry.orbs.assign(buf.orbsUsed.begin(), buf.orbsUsed.end());
@@ -504,7 +504,7 @@
         buf.fullHorizon = full;
         buf.appliedInput = applied;
         return lateTry.got && !buf.ghostDied && !buf.ghostHitPortal && !buf.ghostSwitched && !buf.ghostSolo && !buf.simAborted &&
-            !buf.manualWaveExitedBounds && (!from2 || buf.simSecond);
+            !buf.manualWaveExitedBounds && buf.simSecond == (from2 != nullptr);  // v4.26.2: not across a dual portal
     }
 
     // from that state on, with the button as you have it: judged like a click of yours in this mode
@@ -932,7 +932,7 @@
         bool still = buf.movingMax == 0;
         buf.movingMax = std::max(moving, buf.movingMax);
         if (buf.simAborted || !lateTry.got || lateTry.held || !still || buf.ghostHitPortal || buf.ghostSwitched || buf.ghostSolo ||
-            (dual && !buf.simSecond)) {
+            buf.simSecond != dual) {
             return -1;
         }
         if (!buf.ghostDied) {

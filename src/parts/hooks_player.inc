@@ -140,8 +140,11 @@ class $modify(BufPlayerObject, PlayerObject) {
     bool ghostEffect() {
         // v4.26.1: any hidden player, the copies Late clicks keeps too (they aren't "ghosts" to isGhost, so a copy
         // that changed mode could still play its effects)
+        if (!buf.simulating) {
+            return false;
+        }
         auto* layer = GameManager::get()->m_playLayer;
-        return buf.simulating && (isGhost(this) || !layer || (this != layer->m_player1 && this != layer->m_player2));
+        return (isGhost(this) || !layer || (this != layer->m_player1 && this != layer->m_player2));
     }
 
     void spawnCircle() {

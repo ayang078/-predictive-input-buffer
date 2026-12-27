@@ -1,11 +1,17 @@
-# Handoff brief: Click Before Frames (BASU), v4.26.1
+# Handoff brief: Click Before Frames (BASU), v4.26.2
 
 This is for another model (or person) picking up the mod. Read it first, then
 `PROJECT_OVERVIEW.md` (how the mod works), then `RECENT_CHANGES.md` (every change since
 4.9.1 and the evidence behind it). Sections 0-6 were written on Dec 17-18 2026 for v4.15 and are kept
 for their findings; section "NOW" is the current state and wins where they differ.
 
-## NOW (Dec 26 2026, v4.26.1)
+## NOW (Dec 26 2026, v4.26.2)
+
+**State:** v4.26.2, not played yet. v4.26.1 crashed in `latePlay > simulateOnce > lateSink > copyState(nullptr)` (traced in
+the shipped DLL): the layer was single, the replay went through a dual portal (`ghostDualPortal` sets `simSecond`), and
+`lateSnaps2` is empty since v4.26.1. The drawing crash of v4.26.0 (below) is a different one and still not explained.
+
+## Before that (Dec 26 2026, v4.26.1)
 
 **State:** v4.26.1, not played yet. v4.26.0 crashed the player's game "sometimes", only in dual:
 `CCSpriteBatchNode::visit > sortAllChildren > swap`, new index -1 (a child of a batch that isn't in its atlas), while
