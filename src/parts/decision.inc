@@ -777,33 +777,34 @@
                     say("pass {}{}: safe now (survives the {}t look-ahead)", down ? "press" : "release", tickTag, horizon);
                 }
             }
-            // v4.28 wave: this turn is only safe if you turn again within baseCrash ticks, and your last times
-            // here you held longer than that. Shadow 53.9% on Dec 28: 17 deaths, every one "safe if your next
-            // input comes within 12-16t", while a press 2-4 ticks later or 1-6 ticks earlier lived 42t. So it
-            // waits for the first timing that lasts as long as you hold; if none does, Late clicks looks earlier.
-            // (v4.8 did this to every turn and broke tapping: v4.14. Here only where you've shown you hold.)
-            if (cubeStyleWave && buf.baseEscape >= 0 && buf.baseCrash > 0 && !twoPlayer && !dual && !distrusted &&
+            // v4.28 wave: this turn is only safe if you turn again within baseCrash ticks. That's no use when you
+            // clip a corner with it, or when you've always held longer here (turnWant). Shadow 53.9% on Dec 28: 17
+            // deaths, every one "safe if your next input comes within 12-16t", while a press 2-4 ticks later or 1-6
+            // ticks earlier lived 42t. So it waits for a timing that lasts; if none does, Late clicks looks earlier.
+            // (v4.8 did this to every turn and broke tapping: v4.14. Not while you tap faster than it needs.)
+            if (cubeStyleWave && buf.baseEscape >= 0 && buf.baseCrash > 0 && !twoPlayer && !distrusted &&
                 !buf.train && !resuming && guideK <= 0 && !buf.simAborted) {
                 int need = buf.baseCrash;
-                int want = std::min(horizon, turnMemory.wanted(down, p1->getPositionX(), p1->getPositionY(), need));
+                auto w = turnWant(p1, down, need, horizon);
                 int escape = buf.baseEscape;
-                if (want >= need + st(4)) {
-                    int pick = waveLonger(layer, p1, p2, down, 1, std::min(maxDelay, st(8)), horizon, want);
+                if (w.least > 0) {
+                    int lasted = 0;
+                    int pick = waveLonger(layer, p1, p2, dual, down, 1, std::min(maxDelay, st(6)), horizon, w, &lasted);
                     buf.baseEscape = escape;
                     buf.baseCrash = need;
                     if (pick > 0) {
                         buf.coreDone = true;
                         noteSave(layer, pick);
-                        say("SAVED {}{} +{}t ({:g}f)  wave: your next turn was needed by t{}, you hold longer here: now lasts {}t",
-                            down ? "press" : "release", tickTag, pick, pick * TICK, need, want);
+                        say("SAVED {}{} +{}t ({:g}f)  wave: it lasted {}t without your next turn, now {}t", down ? "press" : "release", tickTag,
+                            pick, pick * TICK, need, lasted);
                         decided(layer, p1, p2, dual, pick, down, horizon, releaseAfter);
                         buf.shift = pick;
-                        buf.lastNeedBy = -1;
+                        buf.lastNeedBy = lasted >= horizon ? -1 : lasted;
                         queueInput(pick - early, down);
                         return true;
                     }
-                    if (buf.lateClicks && !p1->m_isDashing) {
-                        lateAsk = { true, down, buf.inRealUpdate, tickCount, realInputs, need, horizon, 0, 0, true, want };
+                    if (buf.lateClicks && !dual && !p1->m_isDashing) {
+                        lateAsk = { true, down, buf.inRealUpdate, tickCount, realInputs, need, horizon, 0, 0, true, w.least, w.want };
                     }
                 }
             }
@@ -1216,16 +1217,16 @@
         // out of time without throwing the save away
         buf.coreDone = !buf.simAborted;
         bool planNote = false;
-        // v4.28 wave: the same for a save: the first timing that works may last less than you hold here
-        if (cubeStyleWave && !twoPlayer && !dual && !fromMemory && buf.coreDone && !buf.train && guideK <= 0 && !resuming && !distrusted &&
+        // v4.28 wave: the same for a save: the first timing that works may still clip the corner
+        if (cubeStyleWave && !twoPlayer && !fromMemory && buf.coreDone && !buf.train && guideK <= 0 && !resuming && !distrusted &&
             clickMs() < HARD_MS * 0.6) {
-            int lasts = waveLasts(layer, p1, p2, saved, down, horizon);
-            if (lasts > 0 && lasts < horizon) {
-                int want = std::min(horizon, turnMemory.wanted(down, p1->getPositionX(), p1->getPositionY(), lasts));
-                int pick = want >= lasts + st(4)
-                    ? waveLonger(layer, p1, p2, down, saved + 1, std::min(maxDelay, saved + st(8)), horizon, want) : 0;
+            int lasts = waveLasts(layer, p1, p2, dual, saved, down, horizon);
+            auto w = lasts > 0 && lasts < horizon ? turnWant(p1, down, lasts, horizon) : TurnWant {};
+            if (w.least > 0) {
+                int lasted = 0;
+                int pick = waveLonger(layer, p1, p2, dual, down, saved + 1, std::min(maxDelay, saved + st(6)), horizon, w, &lasted);
                 if (pick > 0) {
-                    say("wave: +{}t lasts {}t and you hold longer here, +{}t lasts {}t", saved, lasts, pick, want);
+                    say("wave: +{}t lasts {}t without your next turn, +{}t lasts {}t", saved, lasts, pick, lasted);
                     saved = pick;
                     planNote = true;
                 }

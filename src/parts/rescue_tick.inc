@@ -596,6 +596,7 @@
 
     void lateMove(PlayLayer* layer, PlayerObject* p, PlayerObject* to) {
         float x = p->getPositionX(), px = p->m_position.x, lx = p->m_lastPosition.x;  // x stays: song and triggers go by it
+        float y = p->getPositionY();
         if (p->m_isUpsideDown != to->m_isUpsideDown) {
             layer->flipGravity(p, to->m_isUpsideDown, true);
         }
@@ -604,7 +605,18 @@
         p->m_position.x = px;
         p->m_position.y = to->m_position.y;
         p->m_lastPosition.x = lx;
-        p->setRotation(to->getRotation());
+        // v4.28: a ship, wave, UFO or swing keeps the angle you see. The game turns it bit by bit toward the way
+        // it moved since the last step (updateShipRotation), so it eases into the new line by itself. The hidden
+        // player's angle was worked out from a last position it never got, and your own last position stayed
+        // behind when you were moved: the nose jumped, then tipped once more.
+        if (!(p->m_isShip || p->m_isDart || p->m_isBird || p->m_isSwing)) {
+            p->setRotation(to->getRotation());
+        }
+        [](auto* q, float dy) {
+            if constexpr (requires { q->m_lastPlayerPos.y; }) {
+                q->m_lastPlayerPos.y += dy;
+            }
+        }(p, p->getPositionY() - y);
     }
 
     // `turned`: where the click counts from now (its corner in a wave trail)
@@ -712,6 +724,7 @@
         auto* to2 = dual ? lateSnaps2.back() : nullptr;
         auto from2 = [&](int i) { return dual ? lateSnaps2[at(i)] : nullptr; };
         int found = -1, resume = -1;
+        bool wave = p->m_isDart && !dual;
         bool partly = false;
         int enough = std::max(st(45), (lateGrace.active ? 0 : ask.base - since) + st(30));
         bool look = ask.look && !bad;
@@ -730,8 +743,22 @@
             int ago = tickCount - steps[i].tick;
             int lives = latePlay(layer, lateSnaps[at(i)], from2(i), steps[i].held, ask.down, ago, own) && lateFits(p, p2, own)
                 ? lateScore(layer, to, to2, ask.down, horizon, ago) : 0;
-            // v4.28: a wave turn asked for because it doesn't last: only a moment that does
-            bool ok = lives >= horizon && (ask.goal <= 0 || buf.baseEscape < 0 || buf.baseCrash >= ask.goal - since);
+            // v4.28 wave: how long it lasts without your next turn counts too. The first moment that made it could
+            // still clip the corner: 15 deaths within 60 ticks of a counted click in Sonic Wave Infinity.
+            bool ok = lives >= horizon;
+            if (ok && wave) {
+                int lasts = buf.baseEscape < 0 ? horizon : buf.baseCrash;
+                // (tapping: only as long as you tap)
+                int full = std::min(horizon, ask.goal > 0 ? ask.full - since
+                    : std::min(st(basu::SHORT_TURN), std::max(st(8), recentGaps[0] + st(4))));
+                if (lasts < full) {
+                    ok = false;
+                    if (lasts >= ask.goal - since && lasts >= ask.best + (ask.best > 0 ? st(6) : 1)) {
+                        ask.best = lasts;
+                        ask.bestTick = steps[i].tick;
+                    }
+                }
+            }
             if (buf.simAborted) {
                 resume = i;
                 break;
@@ -759,7 +786,11 @@
                     latePlay(layer, lateSnaps[at(i)], from2(i), steps[i].held, ask.down, tickCount - steps[i].tick, own) &&
                     lateFits(p, p2, own) && !buf.simAborted) {
                     found = i;
-                    partly = true;
+                    partly = !wave;
+                    if (wave) {
+                        buf.baseEscape = 0;
+                        buf.baseCrash = ask.best;
+                    }
                 }
                 break;
             }
@@ -799,7 +830,7 @@
         if (found < 0) {
             if (look && ask.tried > 0) {
                 say("LATE CLICK: not fixable, {} earlier moment{} tried{}", ask.tried, ask.tried == 1 ? "" : "s",
-                    ask.goal > 0 ? fmt::format(" (it lasts {}t, you hold longer here)", ask.base) : std::string());
+                    ask.goal > 0 ? fmt::format(" (it lasts {}t without your next turn)", ask.base) : std::string());
             }
             return;
         }
@@ -829,7 +860,7 @@
         say("LATE CLICK: counted your {} {}t earlier at {:.2f}% (x {:.0f}, {}): as you made it {} (moved you {:.0f} units{}{})",
             ask.down ? "press" : "release", earlier, layer->getCurrentPercent(), p->getPositionX(), modeName(p),
             dying ? std::string("you had just crashed") : ask.goal > 0
-                ? fmt::format("it only lasted {}t and you hold longer here", ask.base) : fmt::format("it crashed in {}t", ask.base), dy,
+                ? fmt::format("it lasted only {}t without your next turn", ask.base) : fmt::format("it crashed in {}t", ask.base), dy,
             dual ? ", both of you" : "", lateTry.orbs.empty() ? "" : ", with the orb");
         if (partly) {
             say("LATE CLICK: no moment made it all the way; from there you live {}t, not {}t", ask.best, dying ? 0 : ask.base);

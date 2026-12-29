@@ -774,7 +774,8 @@
         int from = 0;        // the next earlier moment to try
         int waited = 0;      // v4.26: ticks it was held for a search that found nothing
         bool look = true;    // false: only put it back to when you made it
-        int goal = 0;        // v4.28 wave: safe only with a next turn you don't make in time here: how long it should last
+        int goal = 0;        // v4.28 wave: safe, but it doesn't last (turnWant): the least that's clearly better
+        int full = 0;        // and how long it should last
         int best = 0;        // v4.28: the longest any earlier moment lived so far, if none makes it all the way
         int bestTick = 0;
         int tried = 0;

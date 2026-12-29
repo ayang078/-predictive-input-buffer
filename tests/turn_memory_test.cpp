@@ -53,5 +53,10 @@ int main() {
         turn(true, 700, 50, 20, false);
     }
     want(m.wanted(true, 700, 50, 12), 22, "many");
+    want(basu::clipsCorner(13, 70), 25, "a short turn");
+    want(basu::clipsCorner(20, 70), 36, "a fairly short one");
+    want(basu::clipsCorner(25, 70), 0, "long enough");
+    want(basu::clipsCorner(13, 12), 0, "tapping faster than that");
+    want(basu::clipsCorner(26, 70, 2), 50, "480 steps a second");
     std::puts("turn memory: ok");
 }

@@ -2,11 +2,11 @@
 
 From your Dec 28 logs. The forecast was right nearly every time; what it did with it wasn't good enough:
 
-- **Wave: it learns how long you hold each turn.** A turn used to count as safe if you *could* turn again in time, even at spots where you always hold longer. Now, at those spots, it waits for a timing that lasts as long as you hold, or counts your click a little earlier. Everywhere else the wave plays as before.
+- **Wave: turns that clip a corner get corrected.** A turn used to count as safe if you *could* turn again in time, even with 13 ticks to do it. Now a turn that lasts that short waits a few ticks for a timing that lasts much longer, or counts a little earlier. Not while you tap faster than that. The waiting part works in dual too.
+- **Wave: it learns how long you hold each turn**, and doesn't trust one that lasts less than you hold there.
+- **Ship: corrections are much harder to see.** The nose no longer jumps, it eases into the new line. The ship's corrections themselves are the same.
 - **Robot: late clicks try more jump lengths**, not only your usual one.
-- **Late clicks no longer give up** when no earlier moment is perfect but one lives much longer. Not in wave or ship.
-
-The ship is unchanged.
+- **Late clicks no longer give up** when no earlier moment is perfect but one lives much longer. Not in the ship.
 
 # v4.27.0
 

@@ -2,8 +2,9 @@
 
 | Try | Expected | Log line |
 |---|---|---|
-| Defeated Circles 53.9%, mini wave | From the second try on, presses near the right time make it | `you hold longer here` |
-| Fast wave tapping | Feels as before | no `you hold longer here` where you tap |
+| Defeated Circles 53.9%, Sonic Wave Infinity 38.25%, 24.5% | Presses near the right time make it, also the first time | `wave: it lasted` |
+| Fast wave tapping | Feels as before | no `wave: it lasted` where you tap |
+| Ship, a late click counted | The nose doesn't jump | `LATE CLICK: counted ... ship` |
 | Robot, clicks a little late | More of them counted | `LATE CLICK: counted your press ... robot` |
 | Cube, ball, UFO, spider | A late click that can't be perfect still keeps you alive | `no moment made it all the way` |
 

@@ -6,10 +6,12 @@
     // near-vertical piece). Your hitbox still goes there at once. What's drawn starts where you saw yourself
     // and closes the gap over GLIDE_SECONDS.
     constexpr float GLIDE_SECONDS = 0.11f;
+    constexpr float GLIDE_SECONDS_SHIP = 0.2f;  // v4.28: a ship flies smoothly, so a quick shift stands out more
 
     struct Glide {
         CCPoint from {};      // drawn this far from the real position when it started
         float age = 0.f;
+        float seconds = GLIDE_SECONDS;
         bool on = false;
         CCPoint now {};       // this frame's offset
         CCPoint put {};       // what's been added to the icon's node
@@ -44,11 +46,12 @@
         }
         auto& g = glides[who];
         CCPoint off = seen - p->getPosition() + g.now;  // (with what's left of the last one)
-        if (std::abs(off.x) + std::abs(off.y) < 0.75f) {
+        if (std::abs(off.x) + std::abs(off.y) < (p->m_isShip ? 0.2f : 0.75f)) {
             return;
         }
         g.from = g.now = off;
         g.age = 0.f;
+        g.seconds = p->m_isShip ? GLIDE_SECONDS_SHIP : GLIDE_SECONDS;
         g.on = true;
     }
 
@@ -69,7 +72,7 @@
                 continue;
             }
             g.age += std::clamp(dt, 0.f, 0.05f);
-            float left = 1.f - std::min(g.age / GLIDE_SECONDS, 1.f);
+            float left = 1.f - std::min(g.age / g.seconds, 1.f);
             if (left <= 0.f) {
                 glideClear(g, p);
                 continue;

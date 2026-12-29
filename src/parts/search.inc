@@ -737,37 +737,64 @@
 
     // v4.28 wave: with this input k ticks from now and no other, how many ticks from now you live (up to
     // `horizon`), or -1 when it can't be said
-    int waveLasts(PlayLayer* layer, PlayerObject* p1, PlayerObject* p2, int k, bool down, int horizon) {
+    int waveLasts(PlayLayer* layer, PlayerObject* p1, PlayerObject* p2, bool dual, int k, bool down, int horizon) {
         struct RestoreWaveBounds {
             bool previous = buf.checkManualWaveBounds;
             ~RestoreWaveBounds() { buf.checkManualWaveBounds = previous; }
         } restore;
-        buf.checkManualWaveBounds = k > 0 && !buf.offscreenFill;
+        buf.checkManualWaveBounds = k > 0 && !dual && !buf.offscreenFill;
         SimEnd e;
-        int r = simulateOrbs(layer, p1, p2, false, k, down, horizon, -1, horizon, &e);
+        int r = simulateOrbs(layer, p1, p2, dual, k, down, horizon, -1, horizon, &e);
         if (e == SimEnd::StopSearch || buf.simAborted || buf.manualWaveExitedBounds) {
             return -1;
         }
         return r >= horizon ? horizon : std::min(horizon, k + r);
     }
 
-    // the first timing from `from` to `to` that lasts `want` ticks from now and still has a next turn that
-    // makes it, or 0
-    int waveLonger(PlayLayer* layer, PlayerObject* p1, PlayerObject* p2, bool down, int from, int to, int horizon, int want) {
+    // how long the turn should last: `want` going by your holds here, `least` still counts as clearly better.
+    // 0, 0: it's fine as it is
+    struct TurnWant {
+        int want = 0, least = 0;
+    };
+    TurnWant turnWant(PlayerObject* p, bool down, int lasts, int horizon) {
+        int known = turnMemory.wanted(down, p->getPositionX(), p->getPositionY(), lasts);
+        int corner = basu::clipsCorner(lasts, recentGaps[0], st(1));
+        if (known <= 0 && corner <= 0) {
+            return {};
+        }
+        int least = corner > 0 ? corner : known;
+        TurnWant w { std::min(horizon, std::max({ known, corner, 2 * lasts })), std::min(horizon, least) };
+        return w.least >= lasts + st(4) ? w : TurnWant {};
+    }
+
+    // the first timing from `from` to `to` that lasts `want` ticks from now and still has a next turn that makes
+    // it; else the one that lasts longest, at least `least`; else 0. `lasted`: how long
+    int waveLonger(PlayLayer* layer, PlayerObject* p1, PlayerObject* p2, bool dual, bool down, int from, int to, int horizon,
+        TurnWant w, int* lasted) {
+        int best = 0;
+        *lasted = 0;
         for (int k = std::max(1, from); k <= to && clickMs() < HARD_MS * 0.75; ++k) {
-            int lasts = waveLasts(layer, p1, p2, k, down, horizon);
+            int lasts = waveLasts(layer, p1, p2, dual, k, down, horizon);
             if (lasts < 0 && buf.simAborted) {
                 break;
             }
-            if (lasts >= want) {
-                SimEnd e;
-                bool fine = lasts >= horizon || waveScore(layer, p1, p2, false, k, down, horizon, horizon, &e) >= horizon;
-                if (fine && !buf.simAborted) {
-                    return k;
+            if (lasts < w.least || lasts < *lasted + (best ? st(6) : 0)) {
+                continue;
+            }
+            SimEnd e;
+            bool fine = lasts >= horizon || waveScore(layer, p1, p2, dual, k, down, horizon, horizon, &e) >= horizon;
+            if (buf.simAborted) {
+                break;
+            }
+            if (fine) {
+                best = k;
+                *lasted = lasts;
+                if (lasts >= w.want) {
+                    break;
                 }
             }
         }
-        return 0;
+        return best;
     }
 
     // v2.7 wave search, same rules as the cube: the smallest delay that is safe (or

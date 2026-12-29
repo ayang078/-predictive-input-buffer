@@ -12,6 +12,19 @@
 
 namespace basu {
 
+// v4.28 a turn that lasts only a moment, made by someone who isn't tapping. `gap`: ticks between your last two
+// inputs. In the Dec 28 logs (1,508 wave turns): 16 ticks or less and not tapping, 214 of 253 ended in a crash;
+// up to 24, where a turn within 8 ticks of it lasted much longer, 59 of 60. It clips a corner: Sonic Wave
+// Infinity 38.25%, presses at x 21688-21691 last 13-15 ticks, one at 21696 lasts 53.
+// Returns how long another timing has to last to be the one you meant, 0: leave this one.
+constexpr int SHORT_TURN = 24;
+constexpr int clipsCorner(int lasts, int gap, int tick = 1) {
+    if (lasts > SHORT_TURN * tick || gap < lasts) {
+        return 0;
+    }
+    return lasts + (lasts <= 16 * tick ? 12 : 16) * tick;
+}
+
 class TurnMemory {
 public:
     static constexpr float NEAR_X = 24.f;

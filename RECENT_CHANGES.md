@@ -115,25 +115,30 @@ TOO LATE 53 (43 wave), UNASSISTED 34 (16 ship), OUT OF TIME 10.
    resumed search now gets its own 4 ms `simDeadline` (it had none).
 7. Full log: spam-judged wave inputs set `lastBase` (they showed "not judged" → UNASSISTED).
 
-## v4.28.0 (Dec 28: 8 logs on v4.27.0, 903 deaths)
+## v4.28.0 (Dec 28: 10 logs on v4.27.0, 1,170 deaths)
 
 ### Findings
 - Forecast checks: 1-2% more than 8 units off. The forecast isn't the main problem any more.
-- Wave deaths: 123 of 205 "NEXT INPUT LATE". A turn counted as safe if any next turn could save it. Shadow 53.9%: 17 deaths,
-  every press "safe if your next input comes within 12-16t"; presses at x 12246 / 12250 lived 42t, his were at 12239-12259.
-- Replayed over the logs, one session at a time: where all his last (up to 3) holds within 24 x 40 units were longer than the
-  limit, 84 of 119 went wrong; where one was shorter, 20 of 148; nothing known yet, 149 of 526.
-- Ship, same rule: 117 of 137 against 39 of 148. Not used there (he wants the ship as it is).
+- 1,508 wave turns: lasting 16 ticks or less without another turn, and not tapping (last gap longer than that): 214 of 253 ended
+  in a crash. Up to 24 ticks with a turn within 8 ticks of it that lasted much longer: 59 of 60. Same spot, other lives: Sonic
+  Wave Infinity 38.25% x 21688-21691 13-15t, x 21696 53t; 54.73% x 30903 14t, x 30890 47t; Shadow 53.9% x 12239-12259 12-16t,
+  x 12246 / 12250 42t.
+- Holds, one session at a time: where all his last (up to 3) holds within 24 x 40 units were longer than the limit, 84 of 119
+  went wrong; where one was shorter, 20 of 148.
+- Ship nose: `lateMove` copied the hidden player's angle, worked out from an `m_lastPlayerPos` it never got; the real one stayed
+  behind. Read from the code, not seen in a log.
 - Robot late clicks were judged with one hold length only.
 
 ### What to suspect
-- A wave turn held back or moved where he meant to turn quickly: `turnMemory.wanted` (needs every one of the last 3 longer).
+- A wave turn held back or moved where he meant to turn quickly: `clipsCorner` (gap), `turnMemory.wanted`.
 - Late clicks that keep you alive but on the wrong way: `lateAsk.best`, log line `no moment made it all the way`.
 
 ### Not fixed
 - Shadow 45.1% (x 9733): right after a respawn the forecast's x falls behind (10 units by t10), cause unknown.
 - Shadow 57.2% cube: blocks moved by several triggers.
-- The first time at a new spot nothing is known yet.
+- Wave in dual: only waiting, no Late clicks there (v4.26.1's crash).
+- Late clicks right after a respawn: there are no earlier moments to go back to.
+- Ship "next input late": the ship's decisions weren't touched.
 
 ## v4.27.0 (Dec 27: 12 logs on v4.26.2, 1,458 deaths)
 
