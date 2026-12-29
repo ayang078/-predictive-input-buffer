@@ -1,7 +1,7 @@
 # Click Before Frames (BASU input buffer): project overview
 
 This document explains the whole project for someone (a person or another AI) who has the
-source and needs to work on it. It describes v4.28.0. Read it before changing anything.
+source and needs to work on it. It describes v4.29.0. Read it before changing anything.
 
 ## 1. What the mod is
 
@@ -278,6 +278,7 @@ menu key 7, then **Tools**, then **Logs folder**.
 - **4.10.0**: wave next-turn windows, strict Wave wall rescue (off by default), truer death causes in the full log, code split into parts.
 - **4.11.0**: a landing only counts as safe if the next 6 ticks are survived (or a jump right at landing makes it); saves made without time for a trust check are still watched by their forecast's safe end.
 - **4.12.0**: Rescue works with the alternate jump key; wave saves leave the next turn more time (the v4.10 scoring now actually runs); spam saves need slack; Ship assistance (setting, on); runs through mode portals can count; searches that run out of time go on next tick.
+- **4.29.0**: `src/orb_memory.hpp` (`OrbMemory`: which orbs are decoys; `KillSpot`: what killed you, where); `wakeNear` / `sleepAgain` (ghost_sim.inc: objects a predicted toggle switches on stay on for the whole collision check); `simToggle` works on what you can touch and asks `seenState` (tracks.inc) first; tracked places go before scripted moves; `resetTouchedRings` for the hidden players; linked gravity in dual (`flipGravity` hook, `ghostTakePortal`); `ghostTeleport` for portal pairs; `lostOrb` / `idleActAt` (search.inc); `shipAt` and the wait past a fatal orb (decision.inc); one big jump isn't a speed (`collectMovers`).
 - **4.28.0**: `src/turn_memory.hpp` (`clipsCorner`: a short turn while you aren't tapping; `turnMemory`: how long you hold each wave turn, by place); `turnWant` / `waveLasts` / `waveLonger` (search.inc) hold a turn or a wave save back to one that lasts, in dual too; `lateMove` keeps the angle of flying modes and moves `m_lastPlayerPos` along; `lateAsk.goal` / `full` (Late clicks for a turn that doesn't last), `lateAsk.best` (the longest-living earlier moment, not wave / ship), robot holds in `lateScore`. Removed: `WAVE_SAFE_TURN_DELAYS`, `waveTurnWindow` (off since v4.14).
 - **4.27.0**: `clockTick` / `clockStep` (the ghost's `m_totalTime` runs, measured from yours); `touchesExactly` (turned portals, as in the game's `collisionCheckObjects`), `portalsDone`, disabled portals skipped; moved objects handed over with the first list of a check (`movedGiven`, `movedMarks`); `tracks.inc` + `src/object_track.hpp` (remembered positions by your x); force blocks in `letterBlock`; `playGravityEffect` hook; `killerStory` in death lines.
 - **4.26.2**: `latePlay` / `routeDead` reject a run that turned dual on the way (`simSecond`); `copyState` ignores a missing player.

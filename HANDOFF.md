@@ -1,11 +1,22 @@
-# Handoff brief: Click Before Frames (BASU), v4.28.0
+# Handoff brief: Click Before Frames (BASU), v4.29.0
 
 This is for another model (or person) picking up the mod. Read it first, then
 `PROJECT_OVERVIEW.md` (how the mod works), then `RECENT_CHANGES.md` (every change since
 4.9.1 and the evidence behind it). Sections 0-6 were written on Dec 17-18 2026 for v4.15 and are kept
 for their findings; section "NOW" is the current state and wins where they differ.
 
-## NOW (Dec 28 2026, v4.28.0)
+## NOW (Dec 29 2026, v4.29.0)
+
+**State:** v4.29.0, not played yet. The player on v4.28.0: "the mod feels really good where it is but i think it can be
+better"; many clicks at the end of Kyouki aren't buffered, late clicks take orbs in the ship that are meant to be skipped.
+Most causes were in what the forecast sees. See RECENT_CHANGES.md, v4.29.0.
+**Check first in the next logs:** the death line now says what killed you looks like (`it: WxH, radius, groups, moved Nt
+ago, last time x,y from here`) and the summary has an `obstacles:` line. If `FORECAST WRONG` on a hazard is still common,
+those say why.
+**Still open, needs his yes:** the wave's corner rule for the ship ("next input late / too late", 212 ship deaths in these
+logs). He was asked on Dec 28 and hasn't answered. Late clicks in dual stay off (v4.26.0 crash, cause not proven).
+
+## Before that (Dec 28 2026, v4.28.0)
 
 **State:** v4.28.0, not played yet. The player on v4.27.0: many Defeated Circles deaths, "the buffer clearly isn't doing
 enough". The forecast now matches; the decisions were too easily satisfied. See RECENT_CHANGES.md, v4.28.0. The same rule

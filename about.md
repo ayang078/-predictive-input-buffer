@@ -1,3 +1,19 @@
+# v4.29.0
+
+From your Dec 28 and 29 logs (15 logs, 1,711 deaths). Most of this was the forecast not seeing what's there:
+
+- **Spikes, saws and blocks that switch on just before you reach them count now.** The forecast knew they'd switch on, but nothing it switched on could ever hit it, since v2.85.
+- **What kills you is remembered.** If the forecast flies through something that really killed you there, it crashes there too from then on.
+- **You can click past an orb now.** The forecast never let go of an orb it had touched, so every later click still "used" it. Those clicks couldn't be buffered (Kyouki 72.5%).
+- **It learns which orbs are decoys.** An orb that only ever killed you, and that you lived past by skipping, isn't clicked for you any more.
+- **Ship and wave: a late click or a held click doesn't pick up an orb you didn't click**, unless that orb has worked for you before. If you press inside an orb that kills you, the press waits until you're past it.
+- **Dual: when one of you flips gravity, so does the other one.** The forecast flipped only one.
+- **Teleports come out in the right place.**
+- **An object that jumps once isn't sent flying** by the forecast.
+- **Early clicks that do nothing yet** wait for the orb that's coming, further ahead than before (Kyouki 76%).
+
+The feel of the ship and the wave rules from v4.28 are unchanged.
+
 # v4.28.0
 
 From your Dec 28 logs. The forecast was right nearly every time; what it did with it wasn't good enough:

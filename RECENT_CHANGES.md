@@ -1,4 +1,4 @@
-# Recent changes (v4.9.1 → v4.28.0) and a brief for diagnosing them
+# Recent changes (v4.9.1 → v4.29.0) and a brief for diagnosing them
 
 Read `PROJECT_OVERVIEW.md` first for how the mod works. This file covers what changed since
 v4.9.1, what each change was based on, and what to suspect. v4.13 answers the player's "v4.12 sucks"
@@ -114,6 +114,49 @@ TOO LATE 53 (43 wave), UNASSISTED 34 (16 ship), OUT OF TIME 10.
    the budget queues the click for 1 tick and `resumeClick` continues from the cut delay. The
    resumed search now gets its own 4 ms `simDeadline` (it had none).
 7. Full log: spam-judged wave inputs set `lastBase` (they showed "not judged" → UNASSISTED).
+
+## v4.29.0 (Dec 28 / 29: 15 logs, 1,711 deaths, 12,990 inputs; 9 logs on v4.28.0, 6 on v4.27.0)
+
+### Findings
+- **Hazards that switch on ahead of you never hit the forecast.** `GJBaseGameLayer::collisionCheckObjects` only files solids
+  and hazards; `checkCollisions` tests them after all lists and skips any with `m_isGroupDisabled` (reference code, lines
+  1493 / 1520). The mod switched a predicted object on around `collisionCheckObjects` only, so it was off again by then.
+  Orbs and pads are handled inside that call and did work. In the logs: 48 Kyouki deaths on six hazards (x 7667, 7813, 8133, 9355,
+  36837, 37359), every one with the path right and the hazard never in the forecast. That these six are switched on by a
+  trigger is likely, not proven: the logs didn't say (they do now).
+- **Orbs were never let go of.** The game calls `resetTouchedRings(false)` every tick before the collision check; the hidden
+  players didn't. So a press after an orb still used it: Kyouki 72.5%, all of +1..+16 "crash in 3t", 33 deaths there.
+- **Decoy orbs.** Kyouki 86.3-87.4%, ship, pink orbs: 8 uses, 8 deaths, 3 of them from a press the mod held 2-4t into one.
+  Over all logs a ship press held into an orb lived 12 times and died 10 times, so no flat ban.
+- **Dual gravity.** `flipGravity` in the game turns the other player as well; the forecast's didn't. Every check at Kyouki 56.1%
+  and 72.7% was off because of it, and 72.7% was then left alone.
+- **Teleport pairs (747)**: 21 checks in 6 levels 10 units behind (7 small) and at the wrong height.
+- **Spider "first tick" excuse**: 8 of 8 excused flips died within 14 ticks.
+- **"Same crash" stop**: Kyouki 76.0-76.2%, an early press does nothing until you reach an orb at +9t; the search stopped at +3.
+- v4.28's wave hold rule: 218 of 247 held turns lived.
+
+### Changes
+- `wakeNear` / `sleepAgain`: on for the whole check, handed over once with the moved objects.
+- `simToggle`: only what you can touch (the limits of 2000 / 256 filled up with decoration), and an earlier attempt's state
+  (`seenState`) goes before the trigger's. Not for toggle orbs. The same for moves: tracked places go before scripted ones.
+- `KillSpot`: a hazard that really killed you stops a forecast that goes through the same place. Forgotten once you live 3
+  ticks inside it. A death on something that wasn't known yet no longer switches the spot off.
+- `OrbMemory`, `lostOrb`, `shipAt`, `lateFits`, `resetTouchedRings`, linked gravity, `ghostTeleport`, `idleActAt`.
+- `collectMovers`: over 8 units in one tick counts as a speed only if the tick before went the same way.
+- Log: what the killer looks like and how it moved; `obstacles:` in the summary; deaths past the look-ahead are no longer
+  called `FORECAST WRONG` (30 of 110 were).
+
+### What to suspect
+- Clicks held for something that isn't there: a toggle predicted wrongly now really blocks. `simToggle`, `seenState`.
+- An orb you do want isn't clicked: `orbMemory.decoy` (needs: died every time used, and lived past it once).
+- A press held past an orb you wanted at a new spot: `lostOrb` (only where that press outlives not pressing).
+
+### Not fixed
+- Kyouki 73.3-73.5% (34 deaths) and Shadow defeated circ 77% (18), dual wave: the turns come too late, and Late clicks are off in
+  dual since the v4.26.0 crash.
+- Ship "next input late / too late": 212 deaths. Not touched without his yes.
+- Spider mismatches at Kyouki 4.5% and 67.7%, the pink pad at 29.5%.
+- The first time at a new spot, nothing is remembered yet.
 
 ## v4.28.0 (Dec 28: 10 logs on v4.27.0, 1,170 deaths)
 

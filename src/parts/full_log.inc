@@ -505,7 +505,7 @@
         // v4.10: the forecast only vouches for its look-ahead; a death well after it, with no input
         // since, is a later obstacle you didn't click for (these were "FORECAST WRONG ... 119t after")
         int lookAhead = checkedRun && (logCheck.safeWhy == 0 || logCheck.safeWhy == -3) ? logCheck.safeAt : fullLog.lastHorizonT;
-        if (lookAhead > 0 && gap > lookAhead + st(4)) {
+        if (lookAhead > 0 && gap > lookAhead) {  // (v4.29: from the first tick past it)
             *kindOut = 5;
             return fmt::format("NEXT INPUT LATE{}: the forecast looks {}t ahead and you died {}t after the click with no input since",
                 after, lookAhead, gap);

@@ -1,3 +1,14 @@
+# What to check in play for v4.29.0
+
+| Try | Expected | Log line |
+|---|---|---|
+| Kyouki 18.6-19.8%, 89.6%, 90.9% (saws) | The forecast sees them, clicks get moved | summary: `obstacles: N forecasts stopped by ...` |
+| Kyouki 72.5% (dash orb to skip) | A press a bit early waits until past the orb | `SAVED press` with +1..+16t |
+| Kyouki 86-87% (ship, pink orbs) | No press held into an orb | `orb: it crashes you here` or nothing |
+| Kyouki 72.7%, 74-76% (dual) | Fewer forecasts off there | no `check: ... forecast was off` |
+| An orb you're meant to click | Still clicked, early and late | `ORB timing`, `LATE CLICK: ... with the orb` |
+| Parts with blocks or spikes that switch on | No clicks held for something that isn't there | `ghost killed` while you live on |
+
 # What to check in play for v4.28.0
 
 | Try | Expected | Log line |
