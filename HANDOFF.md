@@ -1,11 +1,17 @@
-# Handoff brief: Click Before Frames (BASU), v4.27.0
+# Handoff brief: Click Before Frames (BASU), v4.28.0
 
 This is for another model (or person) picking up the mod. Read it first, then
 `PROJECT_OVERVIEW.md` (how the mod works), then `RECENT_CHANGES.md` (every change since
 4.9.1 and the evidence behind it). Sections 0-6 were written on Dec 17-18 2026 for v4.15 and are kept
 for their findings; section "NOW" is the current state and wins where they differ.
 
-## NOW (Dec 27 2026, v4.27.0)
+## NOW (Dec 28 2026, v4.28.0)
+
+**State:** v4.28.0, not played yet. The player on v4.27.0: many Defeated Circles deaths, "the buffer clearly isn't doing
+enough". The forecast now matches; the decisions were too easily satisfied. See RECENT_CHANGES.md, v4.28.0. The same rule
+fits the ship's logs too, but the ship was left alone on purpose (he likes how it plays): ask first.
+
+## Before that (Dec 27 2026, v4.27.0)
 
 **State:** v4.27.0, not played yet. The player on v4.26.2: no more crashes, but "some of the clicks in Kyouki still do not
 feel good whatsoever", read every log fully, keep fixes holistic. The logs showed clicks that were right and a forecast

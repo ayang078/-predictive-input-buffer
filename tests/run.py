@@ -55,7 +55,7 @@ with tempfile.TemporaryDirectory(prefix="basu-legacy-") as tmp:
         extract(r"^    int searchSmallest\(.*?^    }") +
         extract(r"^    int searchTwoPass\(.*?^    }") +
         extract(r"^    int searchDelay\(.*?^    }"), encoding="utf-8")
-    for case in ("settings_test", "landing_test", "wide_harness", "wave_policy_test", "guide_test", "late_click_test", "cube_search_test", "object_track_test"):
+    for case in ("settings_test", "landing_test", "wide_harness", "wave_policy_test", "guide_test", "late_click_test", "cube_search_test", "object_track_test", "turn_memory_test"):
         program = temp / case
         print(f"-- {case} --", flush=True)
         subprocess.run([compiler, "-std=c++20", "-O2", "-Wall", "-Wextra",

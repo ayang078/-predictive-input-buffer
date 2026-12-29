@@ -1,4 +1,4 @@
-# Recent changes (v4.9.1 → v4.27.0) and a brief for diagnosing them
+# Recent changes (v4.9.1 → v4.28.0) and a brief for diagnosing them
 
 Read `PROJECT_OVERVIEW.md` first for how the mod works. This file covers what changed since
 v4.9.1, what each change was based on, and what to suspect. v4.13 answers the player's "v4.12 sucks"
@@ -114,6 +114,26 @@ TOO LATE 53 (43 wave), UNASSISTED 34 (16 ship), OUT OF TIME 10.
    the budget queues the click for 1 tick and `resumeClick` continues from the cut delay. The
    resumed search now gets its own 4 ms `simDeadline` (it had none).
 7. Full log: spam-judged wave inputs set `lastBase` (they showed "not judged" → UNASSISTED).
+
+## v4.28.0 (Dec 28: 8 logs on v4.27.0, 903 deaths)
+
+### Findings
+- Forecast checks: 1-2% more than 8 units off. The forecast isn't the main problem any more.
+- Wave deaths: 123 of 205 "NEXT INPUT LATE". A turn counted as safe if any next turn could save it. Shadow 53.9%: 17 deaths,
+  every press "safe if your next input comes within 12-16t"; presses at x 12246 / 12250 lived 42t, his were at 12239-12259.
+- Replayed over the logs, one session at a time: where all his last (up to 3) holds within 24 x 40 units were longer than the
+  limit, 84 of 119 went wrong; where one was shorter, 20 of 148; nothing known yet, 149 of 526.
+- Ship, same rule: 117 of 137 against 39 of 148. Not used there (he wants the ship as it is).
+- Robot late clicks were judged with one hold length only.
+
+### What to suspect
+- A wave turn held back or moved where he meant to turn quickly: `turnMemory.wanted` (needs every one of the last 3 longer).
+- Late clicks that keep you alive but on the wrong way: `lateAsk.best`, log line `no moment made it all the way`.
+
+### Not fixed
+- Shadow 45.1% (x 9733): right after a respawn the forecast's x falls behind (10 units by t10), cause unknown.
+- Shadow 57.2% cube: blocks moved by several triggers.
+- The first time at a new spot nothing is known yet.
 
 ## v4.27.0 (Dec 27: 12 logs on v4.26.2, 1,458 deaths)
 

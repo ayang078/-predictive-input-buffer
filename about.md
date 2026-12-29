@@ -1,3 +1,13 @@
+# v4.28.0
+
+From your Dec 28 logs. The forecast was right nearly every time; what it did with it wasn't good enough:
+
+- **Wave: it learns how long you hold each turn.** A turn used to count as safe if you *could* turn again in time, even at spots where you always hold longer. Now, at those spots, it waits for a timing that lasts as long as you hold, or counts your click a little earlier. Everywhere else the wave plays as before.
+- **Robot: late clicks try more jump lengths**, not only your usual one.
+- **Late clicks no longer give up** when no earlier moment is perfect but one lives much longer. Not in wave or ship.
+
+The ship is unchanged.
+
 # v4.27.0
 
 From your Dec 27 logs (12 logs, 1,458 deaths). All of this is in the forecast itself, so it counts for every level:

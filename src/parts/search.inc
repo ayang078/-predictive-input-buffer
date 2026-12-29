@@ -735,61 +735,39 @@
         return ret;
     }
 
-    // v4.10 wave (Plan ahead): after this input (held back k ticks), how much room your NEXT turn
-    // has. The run with no next turn crashes at r; turns are tried 4, 7, 10 ... ticks before
-    // that, and the window is the stretch of turn times that each survive WAVE_ESCAPE ticks.
-    // Returns its width in ticks (the widest value when no next turn is needed at all), 0 when
-    // no turn escapes, -1 when it couldn't be judged (out of time, crash before the input).
-    // `deadline`: the crash with no next turn, counted from your click (-1 = none).
-    constexpr int WAVE_WINDOW_STEP = 3;
-    constexpr int WAVE_WINDOW_PROBES = 6;
-    int waveTurnWindow(PlayLayer* layer, PlayerObject* p1, PlayerObject* p2, bool dual, int k, bool down, int horizon,
-        int target, int* deadline, float* clear) {
+    // v4.28 wave: with this input k ticks from now and no other, how many ticks from now you live (up to
+    // `horizon`), or -1 when it can't be said
+    int waveLasts(PlayLayer* layer, PlayerObject* p1, PlayerObject* p2, int k, bool down, int horizon) {
         struct RestoreWaveBounds {
             bool previous = buf.checkManualWaveBounds;
             ~RestoreWaveBounds() { buf.checkManualWaveBounds = previous; }
         } restore;
-        *deadline = -1;
-        *clear = 0.f;
-        buf.checkManualWaveBounds = k > 0 && !dual && !buf.offscreenFill;
+        buf.checkManualWaveBounds = k > 0 && !buf.offscreenFill;
         SimEnd e;
-        int r = simulateOrbs(layer, p1, p2, dual, k, down, horizon, -1, horizon, &e);
-        *clear = std::min(buf.minClear, 60.f);
+        int r = simulateOrbs(layer, p1, p2, false, k, down, horizon, -1, horizon, &e);
         if (e == SimEnd::StopSearch || buf.simAborted || buf.manualWaveExitedBounds) {
             return -1;
         }
-        int widest = st(WAVE_WINDOW_STEP * WAVE_WINDOW_PROBES);
-        if (r >= horizon) {
-            return widest;
-        }
-        *deadline = k + r;
-        int latest = -1, earliest = -1;
-        for (int i = 0; i < WAVE_WINDOW_PROBES; ++i) {
-            int turnAt = r - st(4 + WAVE_WINDOW_STEP * i);
-            if (turnAt < st(WAVE_MIN_TURN)) {
+        return r >= horizon ? horizon : std::min(horizon, k + r);
+    }
+
+    // the first timing from `from` to `to` that lasts `want` ticks from now and still has a next turn that
+    // makes it, or 0
+    int waveLonger(PlayLayer* layer, PlayerObject* p1, PlayerObject* p2, bool down, int from, int to, int horizon, int want) {
+        for (int k = std::max(1, from); k <= to && clickMs() < HARD_MS * 0.75; ++k) {
+            int lasts = waveLasts(layer, p1, p2, k, down, horizon);
+            if (lasts < 0 && buf.simAborted) {
                 break;
             }
-            if (clickMs() > HARD_MS * 0.8) {
-                return -1;  // not judged fully: never picked over the search's own choice
-            }
-            int length = std::min(horizon, turnAt + st(WAVE_ESCAPE));
-            SimEnd te;
-            int turned = simulateOrbs(layer, p1, p2, dual, k, down, length, turnAt, length, &te);
-            bool ok = te == SimEnd::Ok && !buf.manualWaveExitedBounds && !buf.simAborted && turned >= length;
-            if (ok) {
-                if (latest < 0) {
-                    latest = turnAt;
+            if (lasts >= want) {
+                SimEnd e;
+                bool fine = lasts >= horizon || waveScore(layer, p1, p2, false, k, down, horizon, horizon, &e) >= horizon;
+                if (fine && !buf.simAborted) {
+                    return k;
                 }
-                earliest = turnAt;
-            }
-            else if (latest >= 0 || i >= 3) {
-                break;  // the window ended (or no turn within 13 ticks of the crash escapes)
             }
         }
-        if (latest < 0) {
-            return r >= target ? 0 : -1;  // no escape turn: only valid if it lives long enough anyway
-        }
-        return std::min(widest, latest - earliest + st(WAVE_WINDOW_STEP));
+        return 0;
     }
 
     // v2.7 wave search, same rules as the cube: the smallest delay that is safe (or

@@ -14,7 +14,7 @@
     // 3-8 ticks "to give your next turn more time" (v4.8) and the v4.12 "wave plan" moved 275 safe
     // turns in your last seven logs, most by 6 ticks, and broke your spam rhythm (worst on the
     // first taps after a respawn, before your rhythm is known again).
-    constexpr bool WAVE_SAFE_TURN_DELAYS = false;
+    // v4.28: except where you're known to hold longer than the turn lasts (turnMemory).
     // v4.13 Rescue: it only clicks for you when doing nothing crashes within this many ticks (it
     // used to from 24, ahead of your own click: in your v4.12 logs your press came 2-14 ticks after
     // it and the auto click's jump died), and only your press within RESCUE_COPY ticks after it
@@ -774,7 +774,12 @@
         int from = 0;        // the next earlier moment to try
         int waited = 0;      // v4.26: ticks it was held for a search that found nothing
         bool look = true;    // false: only put it back to when you made it
+        int goal = 0;        // v4.28 wave: safe only with a next turn you don't make in time here: how long it should last
+        int best = 0;        // v4.28: the longest any earlier moment lived so far, if none makes it all the way
+        int bestTick = 0;
+        int tried = 0;
     } lateAsk;
+    basu::TurnMemory turnMemory;  // v4.28: how long you hold each wave turn, by place
     struct {             // you've hit something, and your click may be just coming (see lateHoldDeath)
         bool active = false;
         bool over = false;   // no more waiting

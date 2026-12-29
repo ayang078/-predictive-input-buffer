@@ -1,3 +1,12 @@
+# What to check in play for v4.28.0
+
+| Try | Expected | Log line |
+|---|---|---|
+| Defeated Circles 53.9%, mini wave | From the second try on, presses near the right time make it | `you hold longer here` |
+| Fast wave tapping | Feels as before | no `you hold longer here` where you tap |
+| Robot, clicks a little late | More of them counted | `LATE CLICK: counted your press ... robot` |
+| Cube, ball, UFO, spider | A late click that can't be perfect still keeps you alive | `no moment made it all the way` |
+
 # What to check in play for v4.27.0
 
 | Try | Expected | Log line |

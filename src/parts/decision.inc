@@ -184,6 +184,7 @@
         if (lateGrace.active && p1 && steersP1 && !resuming && !dual && !lateGrace.over) {
             resetPending();
             pushGap(buf.sinceInput);
+            turnMemory.died(buf.sinceInput);  // v4.28
             buf.sinceInput = 0;
             bool wave = p1->m_isDart || (dual && p2 && p2->m_isDart);
             int look = wave ? fullWaveHorizon((p1->m_isDart ? p1 : p2)->m_vehicleSize < 1.f)
@@ -228,6 +229,7 @@
                 buf.rapid = 0;
             }
             pushGap(buf.sinceInput);  // v4.3
+            turnMemory.input(p1->m_isDart, down, p1->getPositionX(), p1->getPositionY(), buf.sinceInput);  // v4.28
             buf.sinceInput = 0;
         }
         bool anyUfo = p1->m_isBird || (p2 && p2->m_isBird);
@@ -775,54 +777,33 @@
                     say("pass {}{}: safe now (survives the {}t look-ahead)", down ? "press" : "release", tickTag, horizon);
                 }
             }
-            // v4.8 wave (Plan ahead): your turn is only safe if you turn again in time (the wave
-            // crashes at tick D if you don't). Most wave deaths in your logs were that next turn
-            // coming a little too late, and the buffer can't move a click earlier. So if waiting
-            // 1-6 ticks with this turn pushes that deadline at least 4 ticks later (or needs no next
-            // turn at all), the turn waits: you get that much more time for the next one.
-            if (WAVE_SAFE_TURN_DELAYS && buf.planAhead && cubeStyleWave && buf.baseEscape >= 0 && buf.baseCrash > 0 && !twoPlayer && !dual && !distrusted &&
-                !buf.train && !resuming && guideK <= 0 && !buf.simAborted && clickMs() < HARD_MS * 0.4) {
-                struct RestoreBounds {
-                    bool previous = buf.checkManualWaveBounds;
-                    ~RestoreBounds() { buf.checkManualWaveBounds = previous; }
-                } restoreBounds;
-                int deadline0 = buf.baseCrash;
-                int pick = 0, pickDeadline = deadline0;
-                bool pickFree = false;
-                for (int k = 1; k <= std::min(maxDelay, st(6)) && clickMs() < HARD_MS * 0.65; ++k) {
-                    SimEnd e;
-                    buf.checkManualWaveBounds = !buf.offscreenFill;
-                    buf.orbClick = buf.assumeOrbs;
-                    int r = simulateOrbs(layer, p1, p2, dual, k, down, horizon, -1, horizon, &e);
-                    if (e == SimEnd::StopSearch || buf.simAborted) {
-                        break;
-                    }
-                    if (buf.manualWaveExitedBounds) {
-                        continue;
-                    }
-                    if (r >= horizon) {
-                        pick = k;  // no next turn needed for the whole forecast
-                        pickFree = true;
-                        break;
-                    }
-                    if (k + r > pickDeadline) {
-                        pick = k;
-                        pickDeadline = k + r;
-                    }
-                }
-                if (pick > 0 && (pickFree || pickDeadline >= deadline0 + st(4)) && !buf.simAborted) {
-                    SimEnd e;
-                    bool ok = pickFree || waveScore(layer, p1, p2, dual, pick, down, horizon, horizon, &e) >= horizon;
-                    if (ok && !buf.simAborted) {
+            // v4.28 wave: this turn is only safe if you turn again within baseCrash ticks, and your last times
+            // here you held longer than that. Shadow 53.9% on Dec 28: 17 deaths, every one "safe if your next
+            // input comes within 12-16t", while a press 2-4 ticks later or 1-6 ticks earlier lived 42t. So it
+            // waits for the first timing that lasts as long as you hold; if none does, Late clicks looks earlier.
+            // (v4.8 did this to every turn and broke tapping: v4.14. Here only where you've shown you hold.)
+            if (cubeStyleWave && buf.baseEscape >= 0 && buf.baseCrash > 0 && !twoPlayer && !dual && !distrusted &&
+                !buf.train && !resuming && guideK <= 0 && !buf.simAborted) {
+                int need = buf.baseCrash;
+                int want = std::min(horizon, turnMemory.wanted(down, p1->getPositionX(), p1->getPositionY(), need));
+                int escape = buf.baseEscape;
+                if (want >= need + st(4)) {
+                    int pick = waveLonger(layer, p1, p2, down, 1, std::min(maxDelay, st(8)), horizon, want);
+                    buf.baseEscape = escape;
+                    buf.baseCrash = need;
+                    if (pick > 0) {
                         buf.coreDone = true;
                         noteSave(layer, pick);
-                        say("SAVED {}{} +{}t ({:g}f)  wave: your next turn was needed by t{}, now {}", down ? "press" : "release", tickTag,
-                            pick, pick * TICK, deadline0, pickFree ? std::string("not needed") : fmt::format("by t{}", pickDeadline));
+                        say("SAVED {}{} +{}t ({:g}f)  wave: your next turn was needed by t{}, you hold longer here: now lasts {}t",
+                            down ? "press" : "release", tickTag, pick, pick * TICK, need, want);
                         decided(layer, p1, p2, dual, pick, down, horizon, releaseAfter);
                         buf.shift = pick;
-                        buf.lastNeedBy = pickFree ? -1 : pickDeadline;
+                        buf.lastNeedBy = -1;
                         queueInput(pick - early, down);
                         return true;
+                    }
+                    if (buf.lateClicks && !p1->m_isDashing) {
+                        lateAsk = { true, down, buf.inRealUpdate, tickCount, realInputs, need, horizon, 0, 0, true, want };
                     }
                 }
             }
@@ -1235,57 +1216,20 @@
         // out of time without throwing the save away
         buf.coreDone = !buf.simAborted;
         bool planNote = false;
-        // v4.12 wave (Plan ahead): the first timing that works often needs your NEXT turn within
-        // 9-14 ticks of it (in your last four logs 21 of 38 such saves died before your next input,
-        // against 4 of 39 when it had 15-24 ticks). Of the timings up to 8
-        // ticks later that work too (a next turn that escapes, its window not much narrower), the
-        // one that needs your next turn latest is used, if that's at least 4 ticks later; one that
-        // needs no next turn at all wins outright. (v4.10 meant to do this, but its switch was one
-        // that's never on for the wave, so it never ran.)
-        if (WAVE_SAFE_TURN_DELAYS && buf.planAhead && cubeStyleWave && !twoPlayer && !dual && !fromMemory && buf.coreDone && !buf.train &&
-            guideK <= 0 && !resuming && !distrusted && clickMs() < HARD_MS * 0.4) {
-            struct ClearReset {
-                ~ClearReset() { buf.trackClear = false; }
-            } clearReset;
-            buf.trackClear = true;
-            int target = std::min(horizon, base + st(12));
-            int d0 = -1;
-            float c0 = 0.f;
-            int w0 = waveTurnWindow(layer, p1, p2, dual, saved, down, horizon, target, &d0, &c0);
-            if (w0 >= 0 && d0 >= 0) {
-                int pick = saved, pickD = d0, pickW = w0;
-                bool free = false;
-                int minW = std::min(w0, st(6));
-                for (int k = saved + 1; k <= std::min(maxDelay, saved + st(8)) && clickMs() < HARD_MS * 0.75; ++k) {
-                    int d = -1;
-                    float c = 0.f;
-                    int w = waveTurnWindow(layer, p1, p2, dual, k, down, horizon, target, &d, &c);
-                    if (w < 0 || buf.simAborted) {
-                        break;  // crashes before the input, or out of time
-                    }
-                    if (d < 0 && w > 0) {
-                        pick = k;  // no next turn needed for the whole forecast
-                        pickW = w;
-                        free = true;
-                        break;
-                    }
-                    if (w == 0 || w < minW) {
-                        continue;  // no next turn escapes, or a much narrower window
-                    }
-                    if (d > pickD) {
-                        pick = k;
-                        pickD = d;
-                        pickW = w;
-                    }
-                }
-                if (pick != saved && (free || pickD >= d0 + st(4)) && !buf.simAborted) {
-                    say("wave plan: +{}t needs your next turn by t{} ({}t window), +{}t {} -> +{}t", saved, d0, w0, pick,
-                        free ? std::string("needs none") : fmt::format("by t{} ({}t window)", pickD, pickW), pick);
+        // v4.28 wave: the same for a save: the first timing that works may last less than you hold here
+        if (cubeStyleWave && !twoPlayer && !dual && !fromMemory && buf.coreDone && !buf.train && guideK <= 0 && !resuming && !distrusted &&
+            clickMs() < HARD_MS * 0.6) {
+            int lasts = waveLasts(layer, p1, p2, saved, down, horizon);
+            if (lasts > 0 && lasts < horizon) {
+                int want = std::min(horizon, turnMemory.wanted(down, p1->getPositionX(), p1->getPositionY(), lasts));
+                int pick = want >= lasts + st(4)
+                    ? waveLonger(layer, p1, p2, down, saved + 1, std::min(maxDelay, saved + st(8)), horizon, want) : 0;
+                if (pick > 0) {
+                    say("wave: +{}t lasts {}t and you hold longer here, +{}t lasts {}t", saved, lasts, pick, want);
                     saved = pick;
                     planNote = true;
                 }
             }
-            buf.trackClear = false;
         }
         // v4.4 (Plan ahead): the first timing that makes it only just makes it (one tick sooner
         // crashes). If one or two ticks later passes the hazards clearly wider, that one is used,

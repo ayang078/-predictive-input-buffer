@@ -528,6 +528,25 @@
               : down && spider && !robot ? spiderScore(layer, p, p2, dual, 0, horizon, hold, horizon, &e)
               : down && flap && !robot ? ufoScore(layer, p, p2, dual, 0, horizon, hold, horizon, &e)
               : simulateOrbs(layer, p, p2, dual, 0, down, horizon, hold, horizon, &e);
+        // v4.28 robot: also the holds near yours, as a click of yours is judged. With only your usual hold,
+        // earlier moments that a slightly different jump makes were "not fixable" (118 robot deaths on Dec 28).
+        if (down && robot && r < horizon && !buf.simAborted) {
+            int usual = robotUsual(st(20)), tried = 0;
+            int holds[std::size(ROBOT_HOLDS)];
+            std::copy(std::begin(ROBOT_HOLDS), std::end(ROBOT_HOLDS), holds);
+            std::stable_sort(std::begin(holds), std::end(holds), [&](int a, int b) { return std::abs(st(a) - usual) < std::abs(st(b) - usual); });
+            int first = r;
+            for (int h : holds) {
+                int left = st(h) - ago;
+                if (std::abs(st(h) - usual) < st(3) || left < 1 || std::min(left, hold) > first) {
+                    continue;
+                }
+                if (++tried > 2 || r >= horizon || buf.simAborted) {
+                    break;
+                }
+                r = std::max(r, simulateOrbs(layer, p, p2, dual, 0, down, horizon, left, horizon, &e));
+            }
+        }
         buf.replayUsed = nullptr;
         buf.captureKiller = false;
         buf.skipPress = false;
@@ -692,7 +711,9 @@
         auto* to = lateSnaps.back();
         auto* to2 = dual ? lateSnaps2.back() : nullptr;
         auto from2 = [&](int i) { return dual ? lateSnaps2[at(i)] : nullptr; };
-        int found = -1, tried = 0, resume = -1;
+        int found = -1, resume = -1;
+        bool partly = false;
+        int enough = std::max(st(45), (lateGrace.active ? 0 : ask.base - since) + st(30));
         bool look = ask.look && !bad;
         // a crash further on that your next click takes care of isn't this click's
         if (look && !steer && ask.down && ask.from == 0 && !lateGrace.active && ask.base - since >= st(NEXT_CLICK_MIN + 8)) {
@@ -707,17 +728,42 @@
         for (int i = look ? basu::lateNext(steps, count, until, ask.down, ask.from, back) : -1; i >= 0;
              i = basu::lateNext(steps, count, until, ask.down, i + 1, back)) {
             int ago = tickCount - steps[i].tick;
-            bool ok = latePlay(layer, lateSnaps[at(i)], from2(i), steps[i].held, ask.down, ago, own) && lateFits(p, p2, own) &&
-                lateScore(layer, to, to2, ask.down, horizon, ago) >= horizon;
+            int lives = latePlay(layer, lateSnaps[at(i)], from2(i), steps[i].held, ask.down, ago, own) && lateFits(p, p2, own)
+                ? lateScore(layer, to, to2, ask.down, horizon, ago) : 0;
+            // v4.28: a wave turn asked for because it doesn't last: only a moment that does
+            bool ok = lives >= horizon && (ask.goal <= 0 || buf.baseEscape < 0 || buf.baseCrash >= ask.goal - since);
             if (buf.simAborted) {
                 resume = i;
                 break;
             }
-            ++tried;
+            ++ask.tried;
             if (ok) {
                 found = i;
                 break;
             }
+            if (!steer && lives >= enough && lives > ask.best) {
+                ask.best = lives;
+                ask.bestTick = steps[i].tick;
+            }
+        }
+        // v4.28: no earlier moment makes it all the way, but one lives much longer than the click as you made
+        // it (which crashes for sure): that one counts, and you have the time for your next click
+        if (found < 0 && ask.best > 0 && (resume < 0 || since >= need + more)) {
+            buf.simDeadline = std::chrono::steady_clock::now() + std::chrono::microseconds(800);
+            buf.simAborted = false;
+            for (int i = 0; i < count; ++i) {
+                if (steps[i].tick != ask.bestTick) {
+                    continue;
+                }
+                if (basu::lateNext(steps, count, until, ask.down, i, back) == i &&
+                    latePlay(layer, lateSnaps[at(i)], from2(i), steps[i].held, ask.down, tickCount - steps[i].tick, own) &&
+                    lateFits(p, p2, own) && !buf.simAborted) {
+                    found = i;
+                    partly = true;
+                }
+                break;
+            }
+            resume = -1;
         }
         // v4.26: your click waited for a search that found nothing. It goes back to when you made it: in the
         // Dec 26 logs 355 presses went in up to 4 ticks late like that (Climax 41%, BEING HOME 36%: on nearly
@@ -751,8 +797,9 @@
         }
         ask.active = false;
         if (found < 0) {
-            if (look && tried > 0) {
-                say("LATE CLICK: not fixable, {} earlier moment{} tried", tried, tried == 1 ? "" : "s");
+            if (look && ask.tried > 0) {
+                say("LATE CLICK: not fixable, {} earlier moment{} tried{}", ask.tried, ask.tried == 1 ? "" : "s",
+                    ask.goal > 0 ? fmt::format(" (it lasts {}t, you hold longer here)", ask.base) : std::string());
             }
             return;
         }
@@ -781,8 +828,12 @@
         int earlier = ask.tick - steps[found].tick + 1;
         say("LATE CLICK: counted your {} {}t earlier at {:.2f}% (x {:.0f}, {}): as you made it {} (moved you {:.0f} units{}{})",
             ask.down ? "press" : "release", earlier, layer->getCurrentPercent(), p->getPositionX(), modeName(p),
-            dying ? std::string("you had just crashed") : fmt::format("it crashed in {}t", ask.base), dy,
+            dying ? std::string("you had just crashed") : ask.goal > 0
+                ? fmt::format("it only lasted {}t and you hold longer here", ask.base) : fmt::format("it crashed in {}t", ask.base), dy,
             dual ? ", both of you" : "", lateTry.orbs.empty() ? "" : ", with the orb");
+        if (partly) {
+            say("LATE CLICK: no moment made it all the way; from there you live {}t, not {}t", ask.best, dying ? 0 : ask.base);
+        }
         noteMoved(layer->getCurrentPercent(), dy);
         if (fullLog.open) {
             fullLog.checkNo = 0;

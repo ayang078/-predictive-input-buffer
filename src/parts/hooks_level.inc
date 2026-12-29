@@ -237,6 +237,7 @@ class $modify(BufPlayLayer, PlayLayer) {
         // v4.17: forgotten only after trustDeath judged them. They were cleared a few lines before it,
         // so "you died after a held-back click" (v4.13 / v4.14) never fired once in any log.
         lateClickDeath();  // v4.23
+        turnMemory.died(buf.sinceInput);  // v4.28
         glideReset(this);  // v4.26
         lateForget();
         saveWatch.active = false;  // v4.13
@@ -277,6 +278,7 @@ class $modify(BufPlayLayer, PlayLayer) {
         loadMemory(level);
         if (statsKey != memoryKey) {
             statsKey = memoryKey;
+            turnMemory.clear();  // v4.28: kept while you play the same level
             sessionStats = {};
         }
         attemptStats = {};
@@ -288,6 +290,7 @@ class $modify(BufPlayLayer, PlayLayer) {
         loadProfile();
         untrusted.clear();      // v4.3 trust check: per level session
         lateBad.clear();        // v4.22
+        turnMemory.drop();
         lateForget();
         lateWatch.active = false;
         wall.dead = false;
@@ -536,6 +539,7 @@ class $modify(BufPlayLayer, PlayLayer) {
         auto resetStart = WallClock::now();  // v4.22
         glideReset(buf.owner == this ? this : nullptr);  // v4.26
         lateForget();
+        turnMemory.drop();  // v4.28
         lateWatch.active = false;
         forgetRunning();  // v4.22: what was moving in the last attempt (a checkpoint puts back its own)
         moversBuilt = -1;  // v4.8: objects go back to their start, the cached movers are stale
