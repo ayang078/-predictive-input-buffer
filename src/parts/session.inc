@@ -455,4 +455,3 @@
     }
 
     // v4.3 wave spam: the gaps between your last inputs (newest first), in physics ticks
-    int recentGaps[3] = { 1000, 1000, 1000 };

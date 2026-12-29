@@ -780,6 +780,7 @@
         int bestTick = 0;
         int tried = 0;
     } lateAsk;
+    int recentGaps[3] = { 1000, 1000, 1000 };  // ticks between your last inputs, newest first (pushGap)
     basu::TurnMemory turnMemory;  // v4.28: how long you hold each wave turn, by place
     struct {             // you've hit something, and your click may be just coming (see lateHoldDeath)
         bool active = false;

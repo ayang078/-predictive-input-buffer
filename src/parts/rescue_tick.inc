@@ -616,6 +616,9 @@
             if constexpr (requires { q->m_lastPlayerPos.y; }) {
                 q->m_lastPlayerPos.y += dy;
             }
+            else {
+                q->m_shipRotation.y += dy;  // (its name in older bindings)
+            }
         }(p, p->getPositionY() - y);
     }
 
