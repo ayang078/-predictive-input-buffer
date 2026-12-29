@@ -287,10 +287,23 @@
         }
         auto const& b = o->getObjectRect();
         float ox = b.getMidX() - o->getPositionX(), oy = b.getMidY() - o->getPositionY();
-        return fmt::format(" | it: {:.0f}x{:.0f}{}, turned {:.0f}, radius {:.0f}, {} groups{}{}{}", b.size.width, b.size.height,
+        // how it was moving, and where it was at this spot on an earlier attempt
+        std::string now;
+        if (auto w = watched.find(o); w != watched.end() && w->second.movedTick > 0 && tickCount - w->second.movedTick < st(60)) {
+            now = fmt::format(", moved {}t ago by {:.1f},{:.1f}", tickCount - w->second.movedTick, w->second.vx, w->second.vy);
+        }
+        if (auto t = tracks.find(o); t != tracks.end() && !t->second.known.empty()) {
+            auto* layer = GameManager::get()->m_playLayer;
+            basu::TrackPose p;
+            if (layer && layer->m_player1 && basu::ObjectTrack::lookup(t->second.known, layer->m_player1->getPositionX(), p)) {
+                now += fmt::format(", last time {:.0f},{:.0f} from here{}{}", p.x - o->m_positionX, p.y - o->m_positionY, p.off ? " and off" : "",
+                    t->second.usable() ? "" : " (not used: it differs every attempt)");
+            }
+        }
+        return fmt::format(" | it: {:.0f}x{:.0f}{}, turned {:.0f}, radius {:.0f}, {} groups{}{}{}{}", b.size.width, b.size.height,
             std::hypot(ox, oy) > 2.f ? fmt::format(" (hitbox {:.0f},{:.0f} off where it's drawn)", ox, oy) : std::string(), o->getRotation(),
             o->m_objectRadius, o->m_groupCount, o->m_isDisabled ? ", disabled" : "", o->m_isGroupDisabled ? ", group off" : "",
-            o->isVisible() ? "" : ", hidden");
+            o->isVisible() ? "" : ", hidden", now);
     }
 
     std::string killerStory(PlayerObject* player, GameObject* o) {

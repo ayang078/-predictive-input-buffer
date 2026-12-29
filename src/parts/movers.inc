@@ -145,6 +145,14 @@
                 Mover m { object, object->m_positionX, object->m_positionY, w.vx, w.vy };
                 double speed = std::hypot(w.vx, w.vy);
                 double prev = std::hypot(w.pvx, w.pvy);
+                // v4.29: one big jump (an instant move trigger, or back and forth) isn't a speed. Carried on in a line it
+                // sent the object off at 30 units a tick, so the forecast hit it where it wasn't and missed it where it was
+                if (speed > 8.0) {
+                    double way = prev > 1e-6 ? (w.vx * w.pvx + w.vy * w.pvy) / (speed * prev) : 0.0;
+                    if (way < 0.85 || speed / prev < 0.4 || speed / prev > 2.5) {
+                        continue;
+                    }
+                }
                 if (speed > 1e-6 && prev > 1e-6) {
                     double turn = std::remainder(std::atan2(w.vy, w.vx) - std::atan2(w.pvy, w.pvx), 6.283185307179586);
                     double ratio = speed / prev;
