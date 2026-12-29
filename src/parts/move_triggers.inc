@@ -78,6 +78,7 @@
 
     void clearRunningSaves();
     void forgetTracks();
+    int seenState(GameObject* o, double gx);  // v4.29 (tracks.inc)
     void tracksNewAttempt();
     void forgetMoveTriggers() {
         scriptedCache = {};
@@ -903,21 +904,73 @@
 
     // v2.85: a toggle in this prediction: off = the ghost stops colliding with the group, on =
     // switched-off objects in it collide again (see collisionCheckObjects)
-    void simToggle(CCArray* group, bool on) {
-        int seen = 0;
-        for (auto* object : CCArrayExt<GameObject*>(group)) {
-            if (!object || ++seen > 2000) {
+    // v4.29: only what you can touch (the limits used to fill up with decoration), and an object that was seen
+    // around there on an earlier attempt is in the state it was in then, whatever this trigger is thought to do.
+    constexpr size_t SIM_ON_MOST = 1024;
+    std::unordered_map<CCArray*, std::pair<unsigned, std::vector<GameObject*>>> toggleMembers;  // group -> count, those
+    struct ToggleList {
+        CCArray* group;
+        bool on, seen;
+        int cell;
+        std::vector<GameObject*> wake, stop;
+    };
+    std::vector<ToggleList> toggleLists;  // worked out once for a click's forecasts
+    int toggleTick = -1;
+
+    void simWake(GameObject* object) {
+        buf.simDisabled.erase(object);
+        if (object->m_isGroupDisabled && buf.simEnabled.size() < SIM_ON_MOST && buf.simOn.insert(object).second) {
+            buf.simEnabled.push_back(object);
+        }
+    }
+
+    // seen: go by what was seen on earlier attempts (not for an orb: it depends on whether you used it then)
+    void simToggle(CCArray* group, bool on, bool seen = true) {
+        if (!group) {
+            return;
+        }
+        double gx = buf.ghost1 ? buf.ghost1->getPositionX() : 0.0;
+        int cell = static_cast<int>(std::floor(gx / 16.0));
+        if (toggleTick != tickCount) {
+            toggleTick = tickCount;
+            toggleLists.clear();
+        }
+        ToggleList* list = nullptr;
+        for (auto& l : toggleLists) {
+            if (l.group == group && l.on == on && l.seen == seen && l.cell == cell) {
+                list = &l;
                 break;
             }
-            if (!on) {
-                buf.simDisabled.insert(object);
-                continue;
+        }
+        if (!list) {
+            auto& members = toggleMembers[group];
+            if (members.first != group->count() + 1) {
+                members.first = group->count() + 1;
+                members.second.clear();
+                for (auto* object : CCArrayExt<GameObject*>(group)) {
+                    if (object && object->m_objectType != GameObjectType::Decoration) {
+                        members.second.push_back(object);
+                    }
+                }
             }
-            buf.simDisabled.erase(object);
-            if (object->m_isGroupDisabled && buf.simEnabled.size() < 256 &&
-                std::find(buf.simEnabled.begin(), buf.simEnabled.end(), object) == buf.simEnabled.end()) {
-                buf.simEnabled.push_back(object);
+            if (toggleLists.size() >= 64) {
+                toggleLists.clear();
             }
+            list = &toggleLists.emplace_back(ToggleList { group, on, seen, cell, {}, {} });
+            bool near_ = !buf.offscreenFill && members.second.size() > 600;
+            for (auto* object : members.second) {
+                if (near_ && (object->m_positionX < gx - 400.0 || object->m_positionX > gx + 1600.0)) {
+                    continue;
+                }
+                int was = seen ? seenState(object, gx) : -1;
+                (was < 0 ? on : was == 1) ? list->wake.push_back(object) : list->stop.push_back(object);
+            }
+        }
+        for (auto* object : list->stop) {
+            buf.simDisabled.insert(object);
+        }
+        for (auto* object : list->wake) {
+            simWake(object);
         }
     }
 

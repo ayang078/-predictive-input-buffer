@@ -71,6 +71,7 @@
         buf.orbsUsed.clear();
         buf.simDisabled.clear();
         buf.simEnabled.clear();
+        buf.simOn.clear();
     }
 
     void advanceGhost(PlayerObject* ghost, float dt) {
@@ -131,7 +132,7 @@
     // v4.27: handed over with the first list of the check. They used to go in from postCollision, but the game
     // only puts solids and hazards on a list there, and has gone through that list by then: so no moving block or
     // saw that wasn't filed near you at your click could ever touch the hidden player.
-    constexpr int MOVED_MOST = 128;
+    constexpr int MOVED_MOST = 256;
     GameObject* movedCand[MOVED_MOST];
     bool movedSeen[MOVED_MOST];
     int movedN = 0;
@@ -158,17 +159,45 @@
         }
     } movedMarks;
 
+    // v4.29: what a predicted trigger switched on is on for the whole check. It was only on while the game sorted
+    // its list, and the game hits you with spikes, saws and blocks after that, from the list, leaving out whatever
+    // is off: so since v2.85 not one hazard or block that switches on ahead of you could touch the hidden player.
+    // Kyouki 17-20%, 22.8%, 51.8%, 89.6%, 90.9%: "it said you'd be fine", straight through the same saws.
+    std::vector<GameObject*> wokeNow;
+
+    void wakeNear(PlayerObject* ghost) {
+        wokeNow.clear();
+        if (!buf.simulating || buf.simEnabled.empty()) {
+            return;
+        }
+        double gx = ghost->getPositionX(), gy = ghost->getPositionY();
+        for (auto* o : buf.simEnabled) {
+            if (o->m_isGroupDisabled && std::abs(o->m_positionX - gx) <= 200.0 && std::abs(o->m_positionY - gy) <= 200.0 &&
+                !buf.simDisabled.contains(o)) {
+                o->m_isGroupDisabled = false;
+                wokeNow.push_back(o);
+            }
+        }
+    }
+
+    void sleepAgain() {
+        for (auto* o : wokeNow) {
+            o->m_isGroupDisabled = true;
+        }
+        wokeNow.clear();
+    }
+
     void collectMovedNear(PlayerObject* ghost) {
         movedN = 0;
         movedGiven = false;
         ++movedMarks.now;
-        if (!buf.simulating || (movers.empty() && scriptedObjects.empty() && tracked.empty())) {
+        if (!buf.simulating || (movers.empty() && scriptedObjects.empty() && tracked.empty() && wokeNow.empty())) {
             return;
         }
         double gx = ghost->getPositionX(), gy = ghost->getPositionY();
         auto add = [&](GameObject* o) {
             if (movedN >= MOVED_MOST || std::abs(o->m_positionX - gx) > 150.0 || std::abs(o->m_positionY - gy) > 150.0 ||
-                (o->m_isGroupDisabled && std::find(buf.simEnabled.begin(), buf.simEnabled.end(), o) == buf.simEnabled.end())) {
+                o->m_isGroupDisabled) {
                 return;
             }
             if (movedMarks.has(o)) {
@@ -179,6 +208,11 @@
             movedSeen[movedN] = false;
             ++movedN;
         };
+        for (auto* o : wokeNow) {
+            if (hasType(COLLIDING_TYPES | INTERACT_TYPES, o) || letterBlock(o)) {
+                add(o);  // (first: they matter most, and the game's own lists may leave them out)
+            }
+        }
         for (auto const& m : movers) {
             if (m.placed) {
                 add(m.object);
@@ -217,6 +251,12 @@
     }
 
     void checkGhost(PlayLayer* layer, PlayerObject* ghost, float dt) {
+        wakeNear(ghost);  // v4.29
+        struct Sleep {
+            ~Sleep() {
+                sleepAgain();
+            }
+        } sleep;
         collectMovedNear(ghost);
         ghost->m_collisionLogTop->removeAllObjects();
         ghost->m_collisionLogBottom->removeAllObjects();

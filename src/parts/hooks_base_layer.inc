@@ -275,7 +275,7 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
                     }
                     if (buf.simTick <= 1) {
                         auto const& r = object->getObjectRect();
-                        if (r.intersectsRect(buf.realRect1) || r.intersectsRect(buf.realRect2)) {
+                        if ((r.intersectsRect(buf.realRect1) || r.intersectsRect(buf.realRect2)) && !buf.simOn.contains(object)) {
                             buf.harmless.insert(object);
                             continue;
                         }
@@ -315,7 +315,7 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
             }
             // v4.27: only portals that are switched on (the game's lists hold the others too), each once
             if (object->m_isDisabled || (!buf.simDisabled.empty() && buf.simDisabled.contains(object)) ||
-                (object->m_isGroupDisabled && std::find(buf.simEnabled.begin(), buf.simEnabled.end(), object) == buf.simEnabled.end())) {
+                (object->m_isGroupDisabled && !buf.simOn.contains(object))) {
                 continue;
             }
             auto& done = buf.portalsDone[player == buf.ghost2 ? 1 : 0];
@@ -370,30 +370,8 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
                 }
             }
         }
-        // v2.85: objects a predicted toggle switched on: the game leaves switched-off objects
-        // out, so the ones near the ghost are added (switched on just for this check)
-        static std::vector<GameObject*> woke;
-        woke.clear();
-        if (!buf.simEnabled.empty() && player) {
-            auto pos = player->getPosition();
-            for (auto* object : buf.simEnabled) {
-                auto type = static_cast<unsigned>(object->m_objectType);
-                uint64_t bit = type < 64 ? (1ull << type) : 0;
-                if ((!(keep & bit) && !(buf.smart && letterBlock(object))) || buf.simDisabled.contains(object) || std::abs(object->m_positionX - pos.x) > 200.f ||
-                    std::abs(object->m_positionY - pos.y) > 200.f) {
-                    continue;
-                }
-                if (object->m_isGroupDisabled) {
-                    object->m_isGroupDisabled = false;
-                    woke.push_back(object);
-                }
-                relevant.push_back(object);
-            }
-        }
+        // (v4.29: what a predicted toggle switched on comes in with the moved objects, see wakeNear)
         GJBaseGameLayer::collisionCheckObjects(player, &relevant, static_cast<int>(relevant.size()), dt);
-        for (auto* object : woke) {
-            object->m_isGroupDisabled = true;
-        }
     }
 
     void handleButton(bool down, int button, bool isPlayer1) {
@@ -671,7 +649,7 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
             // that group for the rest of this prediction (the real objects aren't touched)
             // v2.85: and one that switches a group on, the ghost starts colliding with it
             if (auto* objects = this->getGroup(group)) {
-                simToggle(objects, activate);
+                simToggle(objects, activate, false);
             }
             return;
         }

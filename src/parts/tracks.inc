@@ -31,6 +31,8 @@
 
     void forgetTracks() {
         tracks.clear();
+        toggleMembers.clear();  // v4.29
+        toggleLists.clear();
         trackBuckets.clear();
         tracked.clear();
         trackedPlaces.clear();
@@ -38,7 +40,7 @@
         trackCount = trackedMost = 0;
         killSpots.clear();   // v4.29 (objects of the last level)
         orbMemory.clear();
-        killSpotHits = 0;
+        killSpotHits = wokeHits = 0;
     }
 
     void tracksNewAttempt() {
@@ -81,6 +83,26 @@
         trackCount = static_cast<int>(tracks.size());
     }
 
+    // v4.29: is it on (1) or off (0) when you get to it, from what was seen on earlier attempts? -1: not known
+    int seenState(GameObject* o, double gx) {
+        auto* layer = GameManager::get()->m_playLayer;
+        if (buf.offscreenFill || buf.simFrom || !layer || !layer->m_player1 || layer->m_player1->m_isGoingLeft || layer->m_isPlatformer) {
+            return -1;
+        }
+        auto it = tracks.find(o);
+        if (it == tracks.end() || !it->second.usable()) {
+            return -1;
+        }
+        basu::TrackPose p;
+        if (it->second.at(layer->m_player1->getPositionX(), p) && p.off != o->m_isGroupDisabled) {
+            return -1;  // not the way it was then
+        }
+        if (it->second.at(std::max(gx + 5.0, o->m_positionX - 60.0), p) || it->second.at(gx + 20.0, p)) {
+            return p.off ? 0 : 1;
+        }
+        return -1;
+    }
+
     // the remembered objects that will be somewhere else while the hidden player goes from `px` on
     void collectTracked(PlayLayer* layer, double px, int ticks) {
         bool use = buf.predictTriggers && !buf.simFrom && !buf.offscreenFill && !tracks.empty() && layer->m_player1 &&
@@ -106,8 +128,13 @@
         trackedTick = tickCount;
         trackedFrom = px - 30.0;  // (a replay starts a few ticks back)
         trackedTo = to += 160.0;  // (later timings look further: one list for the whole click)
-        static std::unordered_set<GameObject*> seen;
+        static std::unordered_set<GameObject*> seen, moved;
         seen.clear();
+        // v4.29: also the ones a trigger is thought to move: where they were seen goes before that, moving or not
+        moved.clear();
+        for (auto const& s : scriptedObjects) {
+            moved.insert(s.object);
+        }
         double real = layer->m_player1->getPositionX();
         for (int b = static_cast<int>(std::floor(trackedFrom / 64.0)); b <= static_cast<int>(std::floor(to / 64.0)); ++b) {
             auto found = trackBuckets.find(b);
@@ -116,13 +143,20 @@
             }
             for (auto const& [o, track] : found->second) {
                 if (!track->usable() ||
-                    !track->changes(trackedFrom, to, static_cast<float>(o->m_positionX), static_cast<float>(o->m_positionY), o->m_isGroupDisabled) ||
+                    (!moved.contains(o) && !track->changes(trackedFrom, to, static_cast<float>(o->m_positionX), static_cast<float>(o->m_positionY), o->m_isGroupDisabled)) ||
                     !seen.insert(o).second) {
                     continue;
                 }
                 // where you are now it has to be where it was the last time
                 basu::TrackPose here, soon;
                 if (track->at(real, here)) {
+                    // v4.29: on or off as well (within 5 units of where it changed either will do)
+                    auto off = [&](double at) {
+                        return track->at(at, soon) && soon.off == o->m_isGroupDisabled;
+                    };
+                    if (here.off != o->m_isGroupDisabled && !off(real + 5.0) && !off(real - 5.0)) {
+                        continue;
+                    }
                     float slack = 4.f;
                     if (track->at(real + 5.0, soon) || track->at(real - 5.0, soon)) {
                         slack += 2.f * (std::abs(soon.x - here.x) + std::abs(soon.y - here.y));
@@ -163,12 +197,8 @@
                 buf.simDisabled.insert(o);
                 continue;
             }
-            if (!buf.simDisabled.empty()) {
-                buf.simDisabled.erase(o);
-            }
-            if (o->m_isGroupDisabled && buf.simEnabled.size() < 256 &&
-                std::find(buf.simEnabled.begin(), buf.simEnabled.end(), o) == buf.simEnabled.end()) {
-                buf.simEnabled.push_back(o);
+            if (o->m_isGroupDisabled || !buf.simDisabled.empty()) {
+                simWake(o);
             }
             if (std::abs(o->m_positionX - p.x) > 0.01 || std::abs(o->m_positionY - p.y) > 0.01) {
                 quickPlace(o, p.x, p.y);
@@ -206,9 +236,10 @@
 
     // full log: what moves the object you died on, and whether the forecast knew
     // v4.29: what killed you is there on the next attempt too, whatever the forecast sees
-    void noteKillSpot(PlayerObject* player, GameObject* o) {
+    // true: it wasn't known yet
+    bool noteKillSpot(PlayerObject* player, GameObject* o) {
         if (!player || !o || !hasType(HAZARD_TYPES, o)) {
-            return;
+            return false;
         }
         auto r = player->getObjectRect();
         auto const& b = o->getObjectRect();
@@ -226,13 +257,15 @@
             k.gap = std::hypot(dx, dy);
         }
         else if (!r.intersectsRect(b)) {
-            return;  // it wasn't this box that you hit
+            return false;  // it wasn't this box that you hit
         }
+        bool fresh = std::none_of(killSpots.begin(), killSpots.end(), [&](basu::KillSpot const& other) { return other.object == o && std::abs(other.x - k.x) < k.reach; });
         std::erase_if(killSpots, [&](basu::KillSpot const& other) { return other.object == o && std::abs(other.x - k.x) < 3.0; });
         if (killSpots.size() >= 48) {
             killSpots.erase(killSpots.begin());
         }
         killSpots.push_back(k);
+        return fresh;
     }
 
     // you're in one and still alive: it isn't there this time
@@ -253,7 +286,9 @@
             return {};
         }
         auto const& b = o->getObjectRect();
-        return fmt::format(" | it: {:.0f}x{:.0f}, turned {:.0f}, radius {:.0f}, {} groups{}{}{}", b.size.width, b.size.height, o->getRotation(),
+        float ox = b.getMidX() - o->getPositionX(), oy = b.getMidY() - o->getPositionY();
+        return fmt::format(" | it: {:.0f}x{:.0f}{}, turned {:.0f}, radius {:.0f}, {} groups{}{}{}", b.size.width, b.size.height,
+            std::hypot(ox, oy) > 2.f ? fmt::format(" (hitbox {:.0f},{:.0f} off where it's drawn)", ox, oy) : std::string(), o->getRotation(),
             o->m_objectRadius, o->m_groupCount, o->m_isDisabled ? ", disabled" : "", o->m_isGroupDisabled ? ", group off" : "",
             o->isVisible() ? "" : ", hidden");
     }
@@ -268,9 +303,13 @@
         basu::TrackPose a, b;
         if (it != tracks.end() && it->second.at(px, a) && it->second.at(px - 60.0, b)) {
             float moved = std::hypot(a.x - b.x, a.y - b.y);
-            if (moved < 0.5f) {
+            if (a.off != b.off) {
+                out = " | it was switched on while you came the last 60";  // v4.29
+            }
+            else if (moved < 0.5f) {
                 return {};  // it stood still
             }
+            else
             out = fmt::format(" | it moved {:.0f} units while you came the last 60 ({})", moved,
                 !it->second.usable() ? "somewhere else every attempt" : it->second.known.empty() ? "first time here" : "remembered");
         }

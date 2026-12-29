@@ -174,6 +174,7 @@ class $modify(BufPlayLayer, PlayLayer) {
         }
         if (buf.simulating && isGhost(player)) {
             buf.ghostDied = true;
+            wokeHits += object && buf.simOn.contains(object) ? 1 : 0;  // v4.29
             // v2.30 diagnostics: remember the first thing that kills the press-now ghost
             if (buf.captureKiller && !buf.killerSeen) {
                 buf.killerSeen = true;
@@ -230,7 +231,7 @@ class $modify(BufPlayLayer, PlayLayer) {
         forgetPress();
         fullDeath(this, player, object);  // v4.7 (before the forecast check's own line)
         memoryDeath();
-        trustDeath();
+        trustDeath(noteKillSpot(player, object));  // v4.29: with what killed you
         if (buf.leftAlone && buf.sinceInput <= st(90)) {
             leftAloneDeath(buf.leftAloneX);  // v4.18
         }
@@ -239,7 +240,6 @@ class $modify(BufPlayLayer, PlayLayer) {
         lateClickDeath();  // v4.23
         turnMemory.died(buf.sinceInput);  // v4.28
         orbMemory.died();                 // v4.29
-        noteKillSpot(player, object);
         glideReset(this);  // v4.26
         lateForget();
         saveWatch.active = false;  // v4.13

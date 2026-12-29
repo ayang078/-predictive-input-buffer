@@ -184,6 +184,10 @@
             troubleSummary();  // v4.26
             fullWrite(fmt::format("player clock: {:.3f} ms a tick | {} objects remembered, up to {} of them placed in one click's forecasts",
                 playClock.step * 1000.0, trackCount, trackedMost));  // v4.27
+            if (killSpotHits + wokeHits > 0) {
+                fullLine(fmt::format("obstacles: {} forecasts stopped by something a trigger ahead switches on, {} by something that killed you there before ({} remembered)",
+                    wokeHits, killSpotHits, killSpots.size()));  // v4.29
+            }
             // v4.9: what caused them, and where
             for (auto const& [cause, count] : fullLog.causes) {
                 std::vector<std::pair<int, int>> where(fullLog.causePct[cause].begin(), fullLog.causePct[cause].end());

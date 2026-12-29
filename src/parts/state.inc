@@ -180,6 +180,7 @@
         bool simSecond = false;       // v2.85: ghost 2 is being simulated (dual from the start, or after a dual portal)
         bool noHitch = true;          // v2.85: a search that ran out of time goes on next tick
         std::vector<GameObject*> simEnabled;  // v2.85: switched-off objects a toggle switched on in this prediction
+        std::unordered_set<GameObject*> simOn;  // v4.29: the same, for looking one up
         bool nextClick = true;        // v2.83: plan two clicks ahead
         bool realInput = false;
         bool appliedInput = false;
@@ -785,6 +786,7 @@
     basu::OrbMemory orbMemory;                  // v4.29: which orbs worked out, and which are decoys
     std::vector<basu::KillSpot> killSpots;      // v4.29: where something killed you
     long killSpotHits = 0;
+    long wokeHits = 0;    // forecasts that hit something a trigger ahead switches on
     GameObject* killSpotObject(basu::KillSpot const& k) {
         return static_cast<GameObject*>(const_cast<void*>(k.object));
     }

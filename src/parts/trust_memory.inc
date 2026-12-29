@@ -361,7 +361,14 @@
             logCheck.wrongAt);
     }
 
-    void trustDeath() {
+    // v4.29 seenNow: what killed you wasn't known, and is from now on (noteKillSpot), and the forecast had your path
+    // right. Nothing is wrong with the forecasts here any more, so the spot isn't switched off for it.
+    void trustDeath(bool seenNow) {
+        if (seenNow && logCheck.offAt < 0) {
+            clearSaveMarks();
+            saveWatch.active = false;
+            trust.active = false;
+        }
         saveMarkDeath();  // v4.14
         saveWatchDeath();
         if (trust.active && trust.index < trust.limit) {
