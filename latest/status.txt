@@ -1,2 +1,2 @@
-outcome=failure
-commit=3d7ea7f9eab7c04a04b91048f70c0845202928e8
+outcome=success
+commit=a3c15015b7efbb4657878d69cb999f7950f275f8
