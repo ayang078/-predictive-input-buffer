@@ -45,6 +45,9 @@ class $modify(BufPlayerObject, PlayerObject) {
                 runTriggerChecks(layer);  // v2.84
             }
             ++logClock;
+            if (!orbMemory.idle() && !lateGrace.active) {
+                orbMemory.step(tickCount, st(ORB_LIVED));  // v4.29
+            }
             if (buf.enabled) {
                 buf.usedThisAttempt = true;
             }
@@ -240,6 +243,7 @@ class $modify(BufPlayerObject, PlayerObject) {
                 buf.orbsUsed.insert(ring);
                 if (buf.orbUsedTick < 0) {
                     buf.orbUsedTick = buf.simTick;
+                    buf.orbUsedRing = ring;
                 }
                 if (buf.recordTouch) {  // v4.24
                     buf.recordTouch->push_back({ buf.simTick, ring->m_objectID, static_cast<int>(ring->m_positionX), static_cast<int>(ring->m_positionY) });
@@ -264,6 +268,7 @@ class $modify(BufPlayerObject, PlayerObject) {
             buf.orbsUsed.insert(ring);
             if (buf.orbUsedTick < 0) {
                 buf.orbUsedTick = buf.simTick;
+                buf.orbUsedRing = ring;
             }
         }
         else if (!buf.simulating) {

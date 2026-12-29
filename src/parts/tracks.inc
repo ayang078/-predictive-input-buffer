@@ -36,6 +36,9 @@
         trackedPlaces.clear();
         trackedTick = -1;
         trackCount = trackedMost = 0;
+        killSpots.clear();   // v4.29 (objects of the last level)
+        orbMemory.clear();
+        killSpotHits = 0;
     }
 
     void tracksNewAttempt() {
@@ -202,6 +205,59 @@
     }
 
     // full log: what moves the object you died on, and whether the forecast knew
+    // v4.29: what killed you is there on the next attempt too, whatever the forecast sees
+    void noteKillSpot(PlayerObject* player, GameObject* o) {
+        if (!player || !o || !hasType(HAZARD_TYPES, o)) {
+            return;
+        }
+        auto r = player->getObjectRect();
+        auto const& b = o->getObjectRect();
+        basu::KillSpot k;
+        k.object = o;
+        k.x = r.getMidX();
+        k.reach = o->m_groupCount > 0 ? 6.f : 30.f;  // (one with groups can be somewhere else a moment later)
+        k.left = b.getMinX(), k.right = b.getMaxX(), k.low = b.getMinY(), k.high = b.getMaxY();
+        float turn = std::fmod(std::abs(o->getRotation()), 90.f);
+        k.round = o->m_objectRadius > 0.f || (turn > 0.5f && turn < 89.5f);
+        if (k.round) {
+            float half = r.size.height / 2.f;
+            k.cx = b.getMidX(), k.cy = b.getMidY();
+            float dx = std::max(0.f, std::abs(static_cast<float>(k.x) - k.cx) - half), dy = std::max(0.f, std::abs(r.getMidY() - k.cy) - half);
+            k.gap = std::hypot(dx, dy);
+        }
+        else if (!r.intersectsRect(b)) {
+            return;  // it wasn't this box that you hit
+        }
+        std::erase_if(killSpots, [&](basu::KillSpot const& other) { return other.object == o && std::abs(other.x - k.x) < 3.0; });
+        if (killSpots.size() >= 48) {
+            killSpots.erase(killSpots.begin());
+        }
+        killSpots.push_back(k);
+    }
+
+    // you're in one and still alive: it isn't there this time
+    void leaveKillSpots(PlayerObject* player) {
+        auto r = player->getObjectRect();
+        std::erase_if(killSpots, [&](basu::KillSpot& k) {
+            if (!k.hits(r.getMidX(), r.getMidY(), r.size.height / 2.f - 1.f)) {
+                k.inside = 0;
+                return false;
+            }
+            return ++k.inside >= 3;
+        });
+    }
+
+    // what it is, for a death the forecast didn't see
+    std::string killerLooks(GameObject* o) {
+        if (!o) {
+            return {};
+        }
+        auto const& b = o->getObjectRect();
+        return fmt::format(" | it: {:.0f}x{:.0f}, turned {:.0f}, radius {:.0f}, {} groups{}{}{}", b.size.width, b.size.height, o->getRotation(),
+            o->m_objectRadius, o->m_groupCount, o->m_isDisabled ? ", disabled" : "", o->m_isGroupDisabled ? ", group off" : "",
+            o->isVisible() ? "" : ", hidden");
+    }
+
     std::string killerStory(PlayerObject* player, GameObject* o) {
         if (!o || !player || o->m_groupCount <= 0) {
             return {};

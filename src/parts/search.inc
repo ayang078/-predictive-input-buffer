@@ -918,10 +918,23 @@
     bool needOrb = false;      // pressing now uses an orb, so a later press has to use one too
     int idleFor = -1;          // how long not pressing lives (-1 = not looked at)
 
+    bool idleWhole = false;    // v4.29: not pressing lived as long as it was looked at
+    bool needOrbGood = false;  // v4.29: that orb has worked out for you before
+    bool needOrbDecoy = false; // v4.29: it's one to go past (orbMemory)
+    int idleActAt = -1;        // v4.29: not pressing: when you first touch an orb, so a press does something again
+
     // v4.25: your click was in an orb, and by then you're out of it: that press does nothing and you just fall
     // past. Living through that isn't the click you made.
-    bool lostOrb(int k) {
-        return needOrb && !buf.simAborted && (buf.orbUsedTick < 0 || buf.orbUsedTick > k + st(2));
+    // v4.29: unless that orb is a decoy, or the press does do something (it lives past where not pressing dies):
+    // the orb crashed you, so it wasn't the orb you were after
+    bool lostOrb(int k, int ret) {
+        if (!needOrb || buf.simAborted || (buf.orbUsedTick >= 0 && buf.orbUsedTick <= k + st(2))) {
+            return false;
+        }
+        if (needOrbGood) {
+            return true;
+        }
+        return !needOrbDecoy && (idleFor < 0 || idleWhole || k + ret <= idleFor + st(8));
     }
 
     // v4.25: how long you'd live without pressing at all (up to len). A press can only wait until then, and
@@ -935,6 +948,8 @@
         int safeAt = buf.safeAtByDelay[0], safeWhy = buf.safeWhyByDelay[0];  // (those are about pressing now)
         SimEnd e;
         int ret = simulate(layer, p1, p2, dual, 0, true, len, -1, len, &e);
+        idleWhole = ret >= len;
+        idleActAt = buf.firstOrbTick;
         buf.safeAtByDelay[0] = safeAt;
         buf.safeWhyByDelay[0] = safeWhy;
         buf.skipPress = false;
@@ -990,8 +1005,15 @@
         for (int k = searchFrom; k <= maxDelay; ++k) {
             SimEnd end;
             int ret = score(k, target, &end);
-            if (lostOrb(k)) {
-                return 0;
+            if (lostOrb(k, ret)) {
+                if (needOrbGood) {
+                    return 0;
+                }
+                if (clickOverTime()) {
+                    budgetCutK = k;
+                    return 0;
+                }
+                continue;  // v4.29: out of the orb; a later press can be the one
             }
             if (ret > dbgBestRet) {
                 dbgBestRet = ret;
@@ -1015,6 +1037,15 @@
                     crashFixed = false;
                     streak = 0;
                     k = std::max(k, base - st(2));
+                    continue;
+                }
+                // v4.29: the press does nothing yet (you crash at the same moment without it): on from where you
+                // reach an orb. Kyouki 76%: "same crash" at +1..+3, while a press 9 ticks later used the orb there
+                if (pressSearch && !pressOwn && !jumped && idleActAt > k + 1 && idleActAt <= maxDelay) {
+                    jumped = true;
+                    crashFixed = false;
+                    streak = 0;
+                    k = idleActAt - 1;
                     continue;
                 }
                 return 0;
@@ -1191,8 +1222,15 @@
             SimEnd end;
             // Wave needs the full run to compare gains; elsewhere reaching `target` is enough.
             int ret = simulateOrbs(layer, p1, p2, dual, k, down, horizon, releaseAfter, anyWave ? horizon : target, &end);
-            if (lostOrb(k)) {
-                break;
+            if (lostOrb(k, ret)) {
+                if (needOrbGood) {
+                    break;
+                }
+                if (overBudget()) {
+                    budgetCutK = anyWave ? 0 : k;
+                    break;
+                }
+                continue;  // v4.29
             }
             if (ret > dbgBestRet) {
                 dbgBestRet = ret;
@@ -1248,6 +1286,13 @@
                     crashFixed = false;
                     sameStreak = 0;
                     k = std::max(k, base - st(2));
+                    continue;
+                }
+                if (down && pressSearch && !pressOwn && !probed && idleActAt > k + 1 && idleActAt <= maxDelay) {  // v4.29
+                    probed = true;
+                    crashFixed = false;
+                    sameStreak = 0;
+                    k = idleActAt - 1;
                     continue;
                 }
                 break;

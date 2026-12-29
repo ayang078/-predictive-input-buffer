@@ -36,6 +36,8 @@
         searchAborted = false;  // v4.24
         sameTries = SAME_CRASH_TRIES;
         pressSearch = pressOwn = needOrb = false;  // v4.25
+        needOrbGood = needOrbDecoy = idleWhole = false;  // v4.29
+        idleActAt = -1;
         idleFor = -1;
         struct SearchFromReset {
             ~SearchFromReset() {
@@ -555,6 +557,22 @@
         bool baseOrb = baseKnown ? resumeEntry.needOrb
                                  : down && buf.orbUsedTick >= 0 && buf.orbUsedTick <= st(2) &&
                 (buf.autoOrbTick < 0 || buf.autoOrbTick > buf.orbUsedTick);  // v4.25
+        // v4.29: the orb you're in: has it worked out before, or is it one to go past?
+        bool inOrb = false, inGood = false, inDecoy = false;
+        if (down) {
+            for (auto* p : { p1, dual ? p2 : nullptr }) {
+                if (!p || !p->m_touchingRings) {
+                    continue;
+                }
+                for (auto* ring : CCArrayExt<GameObject*>(p->m_touchingRings)) {
+                    if (ring && !realUsedOrb(p == p1 ? buf.ghost1 : buf.ghost2, ring)) {
+                        inOrb = true;
+                        inGood = inGood || orbMemory.good(ring);
+                        inDecoy = inDecoy || orbMemory.decoy(ring);
+                    }
+                }
+            }
+        }
         bool baseBadLanding = resuming ? resumeEntry.badLanding : base < horizon && buf.settleLand >= 0;
         bool baseCut = buf.simAborted;  // v4.13: out of time before its end (not a crash at that tick)
         bool baseDashCrash = buf.dashCrashSeen;
@@ -645,7 +663,10 @@
         // moving one), and no timing could dodge a crash that early anyway. The object is left
         // out for the forecast's first 6 ticks and pressing now is judged again, so the rest of
         // the path still gets checked and saved instead of the click passing through unhelped.
-        if (buf.planNow && !anyWave && !shipInput && !dual && !resuming && base <= st(1) && buf.killerSeen && buf.killerObj &&
+        // v4.29: not when the click itself moved you into it (a spider's flip: excused 8 times on Dec 28 / 29, and
+        // you died of it within 14 ticks all 8 times)
+        auto jump = (buf.killerGhost2 && p2 ? p2 : p1)->getObjectRect().getMidY() - buf.ghostDeathRect.getMidY();
+        if (buf.planNow && !anyWave && !shipInput && !dual && !resuming && base <= st(1) && std::abs(jump) < 12.f && buf.killerSeen && buf.killerObj &&
             buf.killerType >= 0 && end != SimEnd::StopSearch && !buf.simAborted && clickMs() < HARD_MS * 0.5) {
             auto* first = buf.killerObj;
             int firstId = buf.killerId;
@@ -1066,6 +1087,8 @@
         if (freePress && !baseCut && !buf.simAborted) {
             pressSearch = true;
             needOrb = baseOrb;
+            needOrbGood = needOrb && inGood;    // v4.29
+            needOrbDecoy = needOrb && inDecoy && !inGood;
             if (resuming && resumeEntry.idle > 0) {
                 idleFor = resumeEntry.idle - 1;
             }
@@ -1080,12 +1103,31 @@
         // v2.13 memory: the delay that worked here on earlier runs is tried first, so the
         // same gap gets the same save every time.
         // The same judgement this mode's search uses, for a single delay.
+        // v4.29 ship: waiting may not turn your press into an orb click you didn't make. Kyouki 86-87%, a row of pink
+        // orbs to fly past: "SAVED press +2..+4t" straight into one, dead every time. An orb that has worked out
+        // before is fine; a new one only if it lives the whole look-ahead without needing another click right after.
+        auto shipAt = [&](int k, int target, SimEnd* e) {
+            int r = shipScore(layer, p1, p2, dual, k, down, horizon, target, e);
+            if (down && r >= target && !inOrb && buf.orbUsedTick >= 0 && buf.orbUsedTick <= k + st(1) && buf.orbUsedRing &&
+                !orbMemory.good(buf.orbUsedRing)) {
+                if (orbMemory.decoy(buf.orbUsedRing)) {
+                    return 0;
+                }
+                SimEnd plain;
+                bool click = buf.orbClick;
+                buf.orbClick = false;
+                int alone = simulate(layer, p1, p2, dual, k, down, horizon, -1, horizon, &plain);
+                buf.orbClick = click;
+                return alone >= horizon ? r : 0;
+            }
+            return r;
+        };
         auto scoreAt = [&](int k, int target, SimEnd* e) {
             return cubeStyleWave ? waveScore(layer, p1, p2, dual, k, down, horizon, target, e)
                  : robotPress    ? robotScore(layer, p1, p2, dual, k, horizon, target, e)
                  : spiderPress   ? spiderScore(layer, p1, p2, dual, k, horizon, releaseAfter, target, e)
                  : ufoPress      ? ufoScore(layer, p1, p2, dual, k, horizon, releaseAfter, target, e)
-                 : shipInput     ? shipScore(layer, p1, p2, dual, k, down, horizon, target, e)
+                 : shipInput     ? shipAt(k, target, e)
                                  : simulateOrbs(layer, p1, p2, dual, k, down, horizon, releaseAfter, target, e);
         };
 
@@ -1121,13 +1163,36 @@
                         return spiderScore(layer, p1, p2, dual, k, horizon, releaseAfter, target, e);
                     }, true)
                   : shipInput     ? searchSmallest(horizon, maxDelay, base, &landed, [&](int k, int target, SimEnd* e) {
-                        return shipScore(layer, p1, p2, dual, k, down, horizon, target, e);
+                        return shipAt(k, target, e);
                     }, searchBudget(), false, true)
                   : ufoPress      ? searchTwoPass(horizon, maxDelay, base, &landed, [&](int k, int target, SimEnd* e) {
                         return ufoScore(layer, p1, p2, dual, k, horizon, releaseAfter, target, e);
                     }, true)
                                   : searchDelay(layer, p1, p2, dual, down, anyWave, horizon, maxDelay, releaseAfter, base, &landed,
                                         groundPress);
+        }
+        // v4.29 ship: your press is in an orb that crashes you, and up to 4 ticks later you're still in it. Wait
+        // until you've left it (16 ticks at most), if pressing there lives the whole look-ahead
+        if (saved <= 0 && shipInput && down && inOrb && !inGood && !dual && !baseCut && !buf.simAborted && maxDelay > 0 &&
+            clickMs() < HARD_MS * 0.6) {
+            int lives = idleLives(layer, p1, p2, dual, st(18));
+            int out = buf.lastOrbTick + 2;
+            int last = std::min(st(16), lives - 2);
+            for (int k = std::max(maxDelay + 1, out); lives > 0 && k <= std::min(last, out + st(4)) && !clickOverTime(); ++k) {
+                SimEnd e;
+                int r = shipScore(layer, p1, p2, dual, k, down, horizon, horizon, &e);
+                if (buf.simAborted) {
+                    break;
+                }
+                if (r >= horizon && (buf.orbUsedTick < 0 || buf.orbUsedTick > k + st(2))) {
+                    saved = k;
+                    landed = r;
+                    maxDelay = std::max(maxDelay, k);
+                    say("orb: it crashes you here ({}t), your press waits until you're past it", base);
+                    break;
+                }
+            }
+            buf.simAborted = false;
         }
         // v4.26: no spider timing makes it all the way: one that crashes clearly later (30 ticks, counted from now)
         // still gets past what kills you now

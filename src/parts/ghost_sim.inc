@@ -231,6 +231,17 @@
             injectMoved(layer, ghost, dt);  // v4.6: GD didn't call postCollision in this check
         }
         movedN = 0;
+        // v4.29: where something really killed you, the forecast crashes too
+        if (buf.simulating && !buf.ghostDied && !killSpots.empty()) {
+            auto r = ghost->getObjectRect();
+            for (auto const& k : killSpots) {
+                if (k.hits(r.getMidX(), r.getMidY(), r.size.height / 2.f) && !buf.simDisabled.contains(killSpotObject(k))) {
+                    layer->destroyPlayer(ghost, killSpotObject(k));  // (only noted: it's a hidden player)
+                    ++killSpotHits;
+                    break;
+                }
+            }
+        }
         if (buf.simulating && buf.gBounds && !buf.ghostDied && ghost->m_isDart) {
             // test 53: the wave dies on the corridor's floor / ceiling (your "object 0" deaths)
             auto r = ghost->getObjectRect();
@@ -406,6 +417,7 @@
         int goalTapEnd = -1;
         buf.laterOrbTouched = false;
         buf.orbUsedTick = -1;
+        buf.orbUsedRing = nullptr;
         buf.autoOrbTick = -1;     // v4.20
         buf.ghostDashStart = -1;  // v4.17
         bool dashingNow = false;
@@ -690,6 +702,15 @@
 
             // v2.36: after a mid-tick (CBF) click the game finishes the tick and then runs its
             // normal collision check with the full step, so the ghost does the same.
+            // v4.29: every tick, before its collision check, the game drops the orbs you didn't touch in the last
+            // one. Nothing did that for the hidden player: an orb it had touched once counted as touched for the
+            // rest of the forecast, so a press tested after you had left an orb still used it. Every orb you're
+            // meant to go past looked impossible to wait out (Kyouki 72.5%: all of +1..+16 "crash in 3t" on a dash
+            // orb, 17 deaths, while a press at the right spot 3 ticks later made it in 8 attempts).
+            buf.ghost1->resetTouchedRings(false);
+            if (second) {
+                buf.ghost2->resetTouchedRings(false);
+            }
             auto t2 = timeIt ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point {};
             checkGhost(layer, buf.ghost1, dt);
             if (!buf.ghostDied && second) {

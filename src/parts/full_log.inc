@@ -122,6 +122,7 @@
 
     std::string routePreviewSummary();  // v4.15 (route_preview.inc)
     std::string killerStory(PlayerObject* player, GameObject* o);  // v4.27 (tracks.inc)
+    std::string killerLooks(GameObject* o);                         // v4.29
 
     // v4.26: the spots that gave you trouble, so nobody has to remember a percentage: the ones you marked
     // first, then where you died most
@@ -541,7 +542,7 @@
         std::string by = object ? fmt::format("obj {} (type {}) at dx {:.1f} dy {:.1f}", object->m_objectID, static_cast<int>(object->m_objectType),
                                       object->getPositionX() - player->getPositionX(), object->getPositionY() - player->getPositionY())
                                 : std::string("no object (crushed / out of bounds)");
-        std::string story = killerStory(player, object);  // v4.27
+        std::string story = killerStory(player, object) + killerLooks(object);  // v4.27, v4.29
         int gap = fullLog.lastInputClock >= 0 ? std::max(0, logClock - lateLag - fullLog.lastInputClock) : -1;
         std::string last = gap >= 0 ? fmt::format("last input {}t before: {}", gap, fullLog.lastInput) : std::string("no input yet");
         // v4.10: the cause is judged from the last input that changed anything (input #N); an

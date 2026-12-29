@@ -574,6 +574,14 @@
             !std::all_of(lateTry.orbs.begin(), lateTry.orbs.end(), latePlainOrb)) {
             return false;
         }
+        // v4.29 ship / wave: an earlier press may not take an orb yours didn't, unless that orb has worked out before.
+        // In every mode: never one that's known to be a decoy.
+        bool steer = lateSteer(p, p2);
+        for (auto* r : lateTry.orbs) {
+            if (std::find(own.begin(), own.end(), r) == own.end() && (orbMemory.decoy(r) || (steer && !orbMemory.good(r)))) {
+                return false;
+            }
+        }
         // the orbs your click used are used again
         for (auto* r : own) {
             if (std::find(lateTry.orbs.begin(), lateTry.orbs.end(), r) == lateTry.orbs.end()) {

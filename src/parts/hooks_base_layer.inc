@@ -202,6 +202,9 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
                 !player->m_isGoingLeft && !m_isPlatformer && buf.owner && static_cast<GJBaseGameLayer*>(buf.owner) == this) {
                 recordTracks(player, *objects, objectCount);
             }
+            if (!killSpots.empty() && player && (player == m_player1 || player == m_player2) && !player->m_isDead) {
+                leaveKillSpots(player);  // v4.29
+            }
             GJBaseGameLayer::collisionCheckObjects(player, objects, objectCount, dt);
             return;
         }
@@ -581,6 +584,9 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
             }
         }
         GJBaseGameLayer::playerTouchedRing(player, ring);
+        if (!buf.simulating && ring && player && (player == m_player1 || player == m_player2) && !player->m_isDead) {
+            orbMemory.touched(ring, tickCount);  // v4.29
+        }
 
         // v2.2 calculation mode: assume you click every orb you touch, on time. Without
         // this the ghost (which only has the one click being tested) misses the next orb in a
@@ -602,6 +608,9 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
             }
         }
         bool autoOrb = buf.orbClick || (buf.orbAfterFirst && buf.orbUsedTick >= 0 && !buf.orbsUsed.contains(ring));
+        if (buf.simulating && autoOrb && orbMemory.decoy(ring)) {
+            autoOrb = false;  // v4.29: one you go past
+        }
         if (buf.simulating && ((buf.goalClickAt >= 0 && ring == buf.branchRing) || (buf.goalClickAt < 0 && ring == buf.goalRing))) {
             autoOrb = false;  // v4.5: that orb is clicked when the run says (or not at all)
         }
@@ -628,8 +637,16 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
     // Gravity portals / blue pads / blue orbs: flip only the ghost, no layer effects.
     void flipGravity(PlayerObject* player, bool flip, bool noEffects) {
         if (buf.simulating) {
-            if (buf.smart && isGhost(player)) {
+            if (buf.smart && isGhost(player) && player->m_isUpsideDown != flip) {
                 player->flipGravity(flip, true);
+                // v4.29: in a dual the other one turns over with it, as in the game's own version of this. A pad,
+                // orb or portal one of you took left the other the wrong way up in every forecast (Kyouki 56.1%
+                // and 72.7%: wrong in all 21 checks).
+                if (buf.simSecond && buf.ghost1 && buf.ghost2 && !m_gameState.m_unlinkDualGravity &&
+                    !(m_levelSettings && m_levelSettings->m_twoPlayerMode) && sameMode(buf.ghost1, buf.ghost2)) {
+                    auto* other = player == buf.ghost1 ? buf.ghost2 : buf.ghost1;
+                    other->flipGravity(!flip, true);
+                }
             }
             return;
         }

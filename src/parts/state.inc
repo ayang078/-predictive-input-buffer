@@ -402,6 +402,7 @@
         bool orbAfterFirst = false;  // v2.78: orb alignment: once your click used an orb, click the later ones too
         bool laterOrbTouched = false;  // v2.78: the run reached another orb after the one your click used
         int orbUsedTick = -1;        // v2.6: first tick the current run actually used an orb
+        GameObject* orbUsedRing = nullptr;  // v4.29: that orb
         int laterOrbTick = -1;       // v4.4: first tick the run touched an orb after the one it used
         bool trackClear = false;     // v4.4: measure how close the run passes hazards
         float minClear = 1e9f;       // v4.4: the closest the last run got to a hazard (units, 0 = touching)
@@ -780,6 +781,13 @@
         int bestTick = 0;
         int tried = 0;
     } lateAsk;
+    constexpr int ORB_LIVED = 72;  // ticks after an orb you have to live for it to have worked out
+    basu::OrbMemory orbMemory;                  // v4.29: which orbs worked out, and which are decoys
+    std::vector<basu::KillSpot> killSpots;      // v4.29: where something killed you
+    long killSpotHits = 0;
+    GameObject* killSpotObject(basu::KillSpot const& k) {
+        return static_cast<GameObject*>(const_cast<void*>(k.object));
+    }
     int recentGaps[3] = { 1000, 1000, 1000 };  // ticks between your last inputs, newest first (pushGap)
     basu::TurnMemory turnMemory;  // v4.28: how long you hold each wave turn, by place
     struct {             // you've hit something, and your click may be just coming (see lateHoldDeath)

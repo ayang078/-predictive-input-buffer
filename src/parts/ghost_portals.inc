@@ -87,6 +87,7 @@
             return;
         }
         buf.realOrbs[who].insert(ring);
+        orbMemory.used(ring, tickCount);  // v4.29
         buf.realUsedAt[who].try_emplace(ring, tickCount);  // v4.25
         // full log only: where your orbs are and which kind (object id), for reading orb parts later
         if (fullLog.open) {
@@ -171,6 +172,12 @@
         has = true;
     }
 
+    // (as the game compares them: the wave isn't looked at)
+    bool sameMode(PlayerObject* a, PlayerObject* b) {
+        return a->m_isShip == b->m_isShip && a->m_isBall == b->m_isBall && a->m_isBird == b->m_isBird && a->m_isSpider == b->m_isSpider &&
+            a->m_isRobot == b->m_isRobot && a->m_isSwing == b->m_isSwing;
+    }
+
     bool ghostTakePortal(PlayerObject* g, GameObject* portal) {
         GameObjectType type = portal->m_objectType;
         switch (type) {
@@ -213,6 +220,14 @@
             case GameObjectType::SwingPortal: g->toggleSwingMode(true, true); break;
             default: break;  // cube: every mode off
         }
+        // v4.29: in a dual, two players in the same mode are upside down from each other
+        if (auto* pl = GameManager::get()->m_playLayer; pl && buf.simSecond && buf.ghost2 && isGhost(g) && !(pl->m_level && pl->m_level->m_twoPlayerMode)) {
+            auto* other = g == buf.ghost1 ? buf.ghost2 : buf.ghost1;
+            if (sameMode(g, other) && !(type == GameObjectType::CubePortal && (pl->m_gameState.m_unlinkDualGravity || other->m_isDart)) &&
+                type != GameObjectType::WavePortal && g->m_isUpsideDown == other->m_isUpsideDown) {
+                g->flipGravity(!other->m_isUpsideDown, true);
+            }
+        }
         if (!buf.ghostSwitched) {
             buf.switchTick = buf.simTick;  // v3.7.6: Wide judges a portal reached alive
         }
@@ -242,13 +257,12 @@
                 g->flipGravity(want, true);
             }
         }
+        // v4.29: this pair leaves your x alone (its exit is drawn 10 units further left, and that was added too)
+        // and puts you at the exit's height, whatever height you went in at. In 21 failed forecast checks on Dec
+        // 28 / 29, in 6 levels, the forecast came out 10 units (7 for a small portal) behind, up to 48 off in height.
         double dx = 0.0, dy = t->m_teleportYOffset;
         if (t->m_orangePortal && t->m_orangePortal != t) {
-            dx = t->m_orangePortal->m_positionX - t->m_positionX;
-            dy = t->m_orangePortal->m_positionY - t->m_positionY;
-        }
-        if (t->m_ignoreX) {
-            dx = 0.0;
+            dy = t->m_orangePortal->m_positionY - (t->m_saveOffset ? t->m_positionY : static_cast<double>(g->getPositionY()));
         }
         if (t->m_ignoreY) {
             dy = 0.0;

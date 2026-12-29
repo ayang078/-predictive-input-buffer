@@ -334,6 +334,11 @@
                     ghost->m_touchingRings->addObject(ring);
                 }
             }
+            // v4.29: and which of them you touched in the last check (the next tick keeps only those)
+            ghost->m_touchedRings.clear();
+            for (int id : real->m_touchedRings) {
+                ghost->m_touchedRings.insert(id);
+            }
         }
         ghost->setScale(real->getScale());
         ghost->setContentSize(real->getContentSize());

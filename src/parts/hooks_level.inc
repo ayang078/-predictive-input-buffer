@@ -238,6 +238,8 @@ class $modify(BufPlayLayer, PlayLayer) {
         // so "you died after a held-back click" (v4.13 / v4.14) never fired once in any log.
         lateClickDeath();  // v4.23
         turnMemory.died(buf.sinceInput);  // v4.28
+        orbMemory.died();                 // v4.29
+        noteKillSpot(player, object);
         glideReset(this);  // v4.26
         lateForget();
         saveWatch.active = false;  // v4.13
@@ -540,6 +542,7 @@ class $modify(BufPlayLayer, PlayLayer) {
         glideReset(buf.owner == this ? this : nullptr);  // v4.26
         lateForget();
         turnMemory.drop();  // v4.28
+        orbMemory.drop();   // v4.29
         lateWatch.active = false;
         forgetRunning();  // v4.22: what was moving in the last attempt (a checkpoint puts back its own)
         moversBuilt = -1;  // v4.8: objects go back to their start, the cached movers are stale

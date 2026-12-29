@@ -34,6 +34,8 @@ int st(int n) { return n; }
 constexpr int SAME_CRASH_TRIES = 4;
 int searchFrom = 1, budgetCutK = 0, sameTries = 4, dbgBestK = 0, dbgBestRet = -1, subK = -1, subLo = 0, subHi = 0, subCarry = -1;
 bool quickScore = false, pressSearch = false, pressOwn = false, needOrb = false;
+bool idleWhole = false, needOrbGood = false, needOrbDecoy = false;
+int idleActAt = -1;
 int idleFor = -1;
 bool searchAborted = false, resumeNow = false, crashFixed = false, pressCausedCrash = false, marginUsed = false;
 enum class SimEnd { Ok, StopSearch };
@@ -114,9 +116,41 @@ int main() {
     needOrb = true;
     orbUntil = 4;
     lives = [](int k) { return k < 4 ? 6 - k : 129; };
+    idleWhole = true;  // not pressing lives too
     assert(search(129, 48, 6) == 0 && small(48) == 0 && !searchAborted && budgetCutK == 0);
+    // v4.29: an orb you're meant to go past (Kyouki 72.5%, 86.6%): it crashes you, and the press after it counts
+    needOrbDecoy = true;
+    assert(search(129, 48, 6) == 4 && small(48) == 4);
+    needOrbDecoy = idleWhole = false;
+    // not known yet: only if that press does something (not pressing dies at 18)
+    idleFor = 18;
+    assert(search(129, 17, 6) == 4 && small(17) == 4);
+    lives = [](int k) { return k < 4 ? 6 - k : k < 9 ? 18 - k : 129; };  // pressed in the air: nothing until +9
+    assert(search(129, 17, 6) == 9 && small(17) == 9);
+    needOrbGood = true;  // the orb is the right one: only a press in it will do
+    assert(search(129, 17, 6) == 0 && small(17) == 0);
+    needOrbGood = false;
+    lives = [](int k) { return k < 4 ? 6 - k : 129; };
     needOrb = false;
     assert(search(129, 48, 6) == 4);  // (without the rule it was)
+    // v4.29: the press does nothing yet: the same crash with it and without it, until you reach an orb at +9
+    // (Kyouki 76%)
+    pressOwn = false;
+    idleFor = 29;
+    idleActAt = 9;
+    sameTries = 2;
+    lives = [](int k) { return k >= 9 && k < 14 ? 129 : 29 - k; };
+    auto smallest = [&] {
+        int landed = 0;
+        searchAborted = buf.simAborted = crashFixed = false;
+        return searchSmallest(129, 28, 29, &landed, [](int k, int target, SimEnd* e) {
+            return simulateOrbs(nullptr, nullptr, nullptr, false, k, true, 129, 9, target, e);
+        }, 1000.0, true, true);
+    };
+    assert(search(129, 28, 29) == 9 && smallest() == 9);
+    idleActAt = -1;
+    assert(search(129, 28, 29) == 0 && smallest() == 0 && crashFixed);
+    sameTries = 4;
     pressSearch = pressOwn = false;
     idleFor = -1;
 
