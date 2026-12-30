@@ -1,3 +1,14 @@
+# v4.30.0
+
+From your Dec 29 and 30 logs (10 logs, 881 deaths):
+
+- **The wave trail stays put.** A late click used to move a corner you had already drawn and swing the line after it, and a turn right after that put its corner next to your icon instead of at it. Now nothing that's drawn changes: the line goes on from your icon, a little steeper for a moment, until it's where you are.
+- **Late clicks reach further back:** 5 frames (was 3), and 4 frames in wave and ship (was 2). They can move you up to 2 blocks (1.6 in wave).
+- **A crash waits 2 frames for your click** (was 1).
+- **Early clicks can wait longer** when nothing sooner works and you aren't tapping: 6 frames in wave (was 4), 2 in ship (was 1).
+- **Late clicks in a row.** After one was counted, the ones right after it had nearly nothing to go back to. Now they do. Mostly for fast wave parts.
+- **Spinning saws are in the right place.** The forecast swung some of them around a far away point, so it flew through the real ones (Kyouki 19%, 89.6%, 90.9%).
+
 # v4.29.0
 
 From your Dec 28 and 29 logs (15 logs, 1,711 deaths). Most of this was the forecast not seeing what's there:

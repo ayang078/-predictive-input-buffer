@@ -1,3 +1,14 @@
+# What to check in play for v4.30.0
+
+| Try | Expected | Log line |
+|---|---|---|
+| Wave, click late on purpose | No bend in what's drawn, no flash; the line gets a bit steeper, then goes on | `LATE CLICK: counted ... wave` |
+| Fast wave part, late several times | The second and third late click are fixed too | several `LATE CLICK: counted` in a row |
+| Any mode, 4-5 frames late | Still counts | `counted your press 13-20t earlier` |
+| Click just after hitting something | Still counts, up to 2 frames after | `as you made it you had just crashed` |
+| Kyouki 19%, 89.6%, 90.9% (saws) | Seen the first time | no `FORECAST WRONG` there |
+| Ship | Feels as before; at most 2 frames of wait where 1 didn't help | `SAVED ... +5..8t` |
+
 # What to check in play for v4.29.0
 
 | Try | Expected | Log line |

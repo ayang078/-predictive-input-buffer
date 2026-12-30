@@ -1,11 +1,21 @@
-# Handoff brief: Click Before Frames (BASU), v4.29.0
+# Handoff brief: Click Before Frames (BASU), v4.30.0
 
 This is for another model (or person) picking up the mod. Read it first, then
 `PROJECT_OVERVIEW.md` (how the mod works), then `RECENT_CHANGES.md` (every change since
 4.9.1 and the evidence behind it). Sections 0-6 were written on Dec 17-18 2026 for v4.15 and are kept
 for their findings; section "NOW" is the current state and wins where they differ.
 
-## NOW (Dec 29 2026, v4.29.0)
+## NOW (Dec 30 2026, v4.30.0)
+
+**State:** v4.30.0, not played yet. The player on v4.29.0: "the mod feels super good already", but the wave trail bends or
+flashes somewhere else, "some of the wave releases don't feel that good yet", and he wants longer windows: "the most and
+best assistance possible". See RECENT_CHANGES.md, v4.30.0.
+**Check first in the next logs:** `LATE CLICK: counted ... Nt earlier` with N over 8 / 12: how many of those lived on; new
+`FORECAST WRONG` at Kyouki 19%, 89.6%, 90.9% (rotation centers); `check:` lines now say what you really used and `(P2)`.
+**Biggest gap left:** dual. Late clicks are off there since the v4.26.0 crash (cause not proven).
+**Still open, needs his yes:** the wave's corner rule for the ship.
+
+## Before that (Dec 29 2026, v4.29.0)
 
 **State:** v4.29.0, not played yet. The player on v4.28.0: "the mod feels really good where it is but i think it can be
 better"; many clicks at the end of Kyouki aren't buffered, late clicks take orbs in the ship that are meant to be skipped.

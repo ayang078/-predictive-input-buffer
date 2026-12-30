@@ -1,4 +1,4 @@
-# Recent changes (v4.9.1 → v4.29.0) and a brief for diagnosing them
+# Recent changes (v4.9.1 → v4.30.0) and a brief for diagnosing them
 
 Read `PROJECT_OVERVIEW.md` first for how the mod works. This file covers what changed since
 v4.9.1, what each change was based on, and what to suspect. v4.13 answers the player's "v4.12 sucks"
@@ -114,6 +114,35 @@ TOO LATE 53 (43 wave), UNASSISTED 34 (16 ship), OUT OF TIME 10.
    the budget queues the click for 1 tick and `resumeClick` continues from the cut delay. The
    resumed search now gets its own 4 ms `simDeadline` (it had none).
 7. Full log: spam-judged wave inputs set `lastBase` (they showed "not judged" → UNASSISTED).
+
+## v4.30.0 (Dec 29 / 30: 10 logs on v4.29.0, 881 deaths, 7,422 inputs)
+
+### Findings
+- **Correction to v4.29.0:** the six Kyouki hazards are not switched on by a trigger. The new death lines say they stand still,
+  are always on, and spin. The switched-on fix was a real bug but stopped only 3 forecasts in these logs; the remembered
+  obstacles (`KillSpot`) stopped 242.
+- **Rotation centers.** Where the forecast had the saw at 36837,1006 after 1, 3 and 4 ticks: 14, 43 and 56 units too high, along its own
+  axis: it was swung around something far away. `fillMove` took the first object of the center group. The game uses
+  `tryGetMainObject`: the group's parent, or its only object, else no center (everything turns in place).
+- **The wave trail.** `glideCorner` moved a drawn corner back and the last line swung to the icon while it glided (a bend). A turn
+  during the glide put its corner at the hitbox, up to 30 units from the icon and the trail's end (a flash). 191 late wave
+  clicks in these logs.
+- **Late clicks hit the limit.** 299 "not fixable" had tried all 8 moments (wave, ship), 52 all 12.
+- **Clicks after the crash:** 58, 37, 33, 30 came 1, 2, 3, 4 ticks after it, then the wait was over.
+- **Wave releases** are what he dies after most (204 deaths, 121 after presses). Held ones die 2-11%; late ones 22% (presses 12%), mostly
+  because the next turn was needed within 12-17 ticks; ones nothing could be done about 51%.
+- 80 wave and 149 ship clicks had a crash well past the longest wait and no timing within it.
+
+### What to suspect
+- Moved too far, or onto another way: `LATE_MAX_SHIFT`, `LATE_MAX_SHIFT_WAVE`, `LATE_MAX_CLICK` (late_click.hpp).
+- A death feels late: `LATE_GRACE`.
+- Something wrong right after two late clicks: `lateKeepSink` (the noted ticks are the replay's, not the real ones).
+- Icon a little off from the hitbox for up to 0.3 s after a late wave click: that's the glide (`glideWaveSpeed`).
+- Rotating blocks predicted worse on some level: `tryGetMainObject`.
+
+### Not fixed
+- Dual (Kyouki 45%, 58%, 72.5-76%): Late clicks are off there. The gravity pad at 72.7% still flips the wrong one in the forecast.
+- Nearly half the deaths (421 of 881) are "next input late" or no click at all: nothing is ever clicked for him.
 
 ## v4.29.0 (Dec 28 / 29: 15 logs, 1,711 deaths, 12,990 inputs; 9 logs on v4.28.0, 6 on v4.27.0)
 
