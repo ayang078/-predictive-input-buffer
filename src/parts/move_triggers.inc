@@ -170,7 +170,8 @@
             return false;
         }
         if (rotate) {
-            return t->m_rotationTargetID <= 0 && (t->m_rotationDegrees != 0.f || t->m_times360 != 0);
+            return t->m_rotationTargetID <= 0 && !t->m_useMoveTarget && !t->m_isDirectionFollowSnap360 &&  // (aim / follow)
+                (t->m_rotationDegrees != 0.f || t->m_times360 != 0);
         }
         if (t->m_lockToPlayerX || t->m_lockToPlayerY || t->m_lockToCameraX || t->m_lockToCameraY) {
             return false;
@@ -273,14 +274,8 @@
                 // v3.0 test 31: target mode: the group goes to where the target group is (its group
                 // parent, or its first object), measured from the center group (or the group itself)
                 auto spot = [&](int group) -> GameObject* {
-                    if (group <= 0) {
-                        return nullptr;
-                    }
-                    if (auto* parent = groupParentOf(layer, group)) {
-                        return parent;
-                    }
-                    auto* objects = layer->getGroup(group);
-                    return objects && objects->count() > 0 ? static_cast<GameObject*>(objects->objectAtIndex(0)) : nullptr;
+                    // v4.30: (several objects and no parent: the game picks one at random)
+                    return group > 0 ? layer->tryGetMainObject(group) : nullptr;
                 };
                 auto* target = spot(t->m_targetModCenterID);
                 auto* from = spot(t->m_centerGroupID > 0 ? t->m_centerGroupID : t->m_targetGroupID);
@@ -303,13 +298,11 @@
         // turn in place (ORBIT's saws orbit their group parent: they were predicted spinning in place)
         GameObject* pivot = nullptr;
         if (t->m_centerGroupID > 0) {
-            pivot = groupParentOf(layer, t->m_centerGroupID);
-            if (!pivot) {
-                auto* center = layer->getGroup(t->m_centerGroupID);
-                if (center && center->count() > 0) {
-                    pivot = static_cast<GameObject*>(center->objectAtIndex(0));
-                }
-            }
+            // v4.30: the game's own rule: the group's parent, or its only object. With several objects and no
+            // parent there's no center and everything turns in place. The first object was taken then: the
+            // forecast swung Kyouki's spinning saws around something far away (14 units a tick at 89.6%, 32 at
+            // 19%), so it hit them where they weren't and flew through them where they were.
+            pivot = layer->tryGetMainObject(t->m_centerGroupID);
         }
         else {
             pivot = groupParentOf(layer, t->m_targetGroupID);

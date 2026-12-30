@@ -2,9 +2,9 @@
 // Included by main.cpp at this exact spot; the parts are one file split for reading, so the
 // order they're included in matters (a function has to be declared before it's used).
     // v4.23 Late clicks: where you were at the start of each of the last ticks (hidden players)
-    std::array<PlayerObject*, 17> lateSnaps {};   // the last one holds the state being tried
-    std::array<PlayerObject*, 17> lateSnaps2 {};  // v4.26: player 2 at the same ticks (dual)
-    std::array<basu::LateStep, 16> lateSteps {};
+    std::array<PlayerObject*, 37> lateSnaps {};   // the last one holds the state being tried
+    std::array<PlayerObject*, 37> lateSnaps2 {};  // v4.26: player 2 at the same ticks (dual)
+    std::array<basu::LateStep, 36> lateSteps {};  // v4.30: 16 before
     int lateHead = 0, lateCount = 0;
 
     void lateForget() {

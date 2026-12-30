@@ -10,7 +10,7 @@
 	"id": "basu.input-buffer",
 	"name": "Click Before Frames",
 	"developer": "BASU",
-	"description": "BASU 4.29.0: the 4.0.3 Legacy buffer with Plan ahead (moving objects, tight gaps, wave spam), 10f / 12f stages, Late clicks (a click up to 3 frames late still counts), an optional macro guide and a full log of every level you play.",
+	"description": "BASU 4.29.0: the 4.0.3 Legacy buffer with Plan ahead (moving objects, tight gaps, wave spam), 10f / 12f stages, Late clicks (a click up to 5 frames late still counts), an optional macro guide and a full log of every level you play.",
 	"settings": {
 		"delay-ticks": {
 			"type": "int",
@@ -44,13 +44,13 @@
 			"type": "bool",
 			"name": "Late clicks",
 			"default": false,
-			"description": "For clicks that come a little too late. Nothing is ever clicked for you. When a click of yours crashes and waiting wouldn't save it, the mod checks whether the same click up to 8 ticks (2 frames) earlier would have made it, and if so you go on from there, as if you had clicked that much earlier. You can see it as a small jump of your icon, at most a block and a half. A crash waits up to 4 ticks (17 ms) for a click that's just coming. If your click wouldn't have helped, or never comes, you die as always. Ship clicks are only covered with Ship assistance on. Key 9 or the menu switches it during play."
+			"description": "For clicks that come a little too late. Nothing is ever clicked for you. When a click of yours crashes and waiting wouldn't save it, the mod checks whether the same click up to 20 ticks (5 frames; wave and ship 16) earlier would have made it, and if so you go on from there, as if you had clicked that much earlier. Your icon glides there, at most two blocks. A crash waits up to 8 ticks (33 ms) for a click that's just coming. If your click wouldn't have helped, or never comes, you die as always. Ship clicks are only covered with Ship assistance on. Key 9 or the menu switches it during play."
 		},
 		"ship-assist": {
 			"type": "bool",
 			"name": "Ship assistance",
 			"default": false,
-			"description": "Off by default (since 4.14: the ship felt worse with it). On = ship presses and releases are judged like the other modes and held back at most 4 ticks (1 frame at 60 fps), only when your input as you made it crashes even if you steer again in time and a slightly later one is safe. Off = ship inputs go straight to the game, as in 4.0.3."
+			"description": "Off by default (since 4.14: the ship felt worse with it). On = ship presses and releases are judged like the other modes and held back at most 4 ticks (1 frame at 60 fps; 8 when you aren't tapping and nothing sooner helps), only when your input as you made it crashes even if you steer again in time and a slightly later one is safe. Off = ship inputs go straight to the game, as in 4.0.3."
 		},
 		"plan-ahead": {
 			"type": "bool",

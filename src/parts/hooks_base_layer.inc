@@ -182,7 +182,8 @@ class $modify(BufBaseGameLayer, GJBaseGameLayer) {
                 buf.recordUsed->push_back(object);
             }
             if (buf.recordTouch) {
-                buf.recordTouch->push_back({ buf.simTick, object->m_objectID, static_cast<int>(object->m_positionX), static_cast<int>(object->m_positionY) });
+                buf.recordTouch->push_back({ buf.simTick, player == buf.ghost2 ? -object->m_objectID : object->m_objectID,  // (- : player 2)
+                    static_cast<int>(object->m_positionX), static_cast<int>(object->m_positionY) });
             }
             snapshotObject(object);
             return true;

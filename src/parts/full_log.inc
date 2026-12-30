@@ -316,7 +316,19 @@
                 int shown = 0;
                 for (auto const& t : logCheck.touch) {
                     if (t[0] <= logCheck.offAt && shown++ < 5) {
-                        where += fmt::format("{} t{} obj {} at {},{}", shown == 1 ? " | the forecast used:" : ",", t[0], t[1], t[2], t[3]);
+                        where += fmt::format("{} t{} obj {}{} at {},{}", shown == 1 ? " | the forecast used:" : ",", t[0], std::abs(t[1]),
+                            t[1] < 0 ? " (P2)" : "", t[2], t[3]);
+                    }
+                }
+                // v4.30: and what you really used (Kyouki 72.7%, dual: one gravity pad, and the two disagree)
+                shown = 0;
+                for (int who = 0; who < 2; ++who) {
+                    for (auto const& [o, tick] : buf.realUsedAt[who]) {
+                        int ago = tickCount - tick;
+                        if (o && ago >= 0 && ago <= st(60) && shown++ < 5) {
+                            where += fmt::format("{} obj {}{} at {:.0f},{:.0f} {}t ago", shown == 1 ? " | you used:" : ",", o->m_objectID,
+                                who ? " (P2)" : "", o->m_positionX, o->m_positionY, ago);
+                        }
                     }
                 }
             }

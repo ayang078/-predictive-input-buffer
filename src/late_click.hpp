@@ -16,10 +16,14 @@ struct LateStep {
     bool dash = false;
 };
 
-constexpr int LATE_MAX_TICKS = 8;       // wave and ship: 2 frames at 60 fps
-constexpr int LATE_MAX_CLICK = 12;      // v4.25, every other mode: 3 frames
-constexpr float LATE_MAX_SHIFT = 45.f;  // 1.5 blocks
-constexpr float LATE_MAX_SHIFT_WAVE = 30.f;  // v4.26: a wave that moves further is too plain to see
+// v4.30: 16 / 20 ticks and 48 / 60 units, from 8 / 12 and 30 / 45. On Dec 30, 299 late wave and ship clicks tried all
+// 8 moments and 52 others all 12. With the trail and icon closing the gap smoothly the bigger moves can be used.
+constexpr int LATE_MAX_TICKS = 16;      // wave and ship: 4 frames at 60 fps
+constexpr int LATE_MAX_CLICK = 20;      // every other mode: 5 frames
+constexpr float LATE_MAX_SHIFT = 60.f;  // 2 blocks
+constexpr float LATE_MAX_SHIFT_WAVE = 48.f;
+constexpr int LATE_NEAR_TICKS = 8;      // a wave turn that makes it but doesn't last
+constexpr float LATE_NEAR_SHIFT = 30.f;
 
 // steps[0] is the newest. The next earlier moment from index `from` on, or -1. It stops at anything that
 // makes the past a different situation: an input of yours, a portal, an orb, a dash, a respawn.

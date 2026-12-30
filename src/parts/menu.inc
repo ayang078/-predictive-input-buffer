@@ -353,7 +353,7 @@ class BufferMenu : public geode::Popup {
             }
             card({ setting("Plan ahead", "judges a click with your next one in mind", "plan-ahead"),
                    setting("Ship assist", "early ship clicks wait up to 1 frame", "ship-assist"),
-                   setting("Late clicks", "a click up to 3 frames late still counts", "rescue-inputs"),
+                   setting("Late clicks", "a click up to 5 frames late still counts", "rescue-inputs"),
                    setting("Macro guide", "lines your clicks up with a macro", "macro-guide") },
                 top - 29.f, RowH);
             button("Tools", Pad, Pad, half, [this] { render(Page::Tools); });

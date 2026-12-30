@@ -691,7 +691,7 @@ class $modify(BufHardStreak, HardStreak) {
         if (buf.simulating) {
             return;
         }
-        HardStreak::addPoint(point);
+        HardStreak::addPoint(point + glideOffset(this));  // v4.30: where the icon is drawn
     }
 
     // v4.26: while you glide to where a late click put you, the trail ends at the icon you see

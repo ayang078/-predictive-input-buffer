@@ -13,6 +13,7 @@
         float age = 0.f;
         float seconds = GLIDE_SECONDS;
         bool on = false;
+        bool wave = false;    // v4.30: closes at a steady speed, so the trail stays made of straight lines
         CCPoint now {};       // this frame's offset
         CCPoint put {};       // what's been added to the icon's node
         CCPoint last {};      // the node's position as it was left
@@ -38,6 +39,21 @@
         }
     }
 
+    // v4.30: a corner in the wave's trail, exactly where the trail ends on screen right now (addPoint adds what's
+    // left of a glide, as the end of the trail has it)
+    void glideMark(PlayerObject* p) {
+        auto* trail = p && p->m_isDart ? p->m_waveTrail : nullptr;
+        if (trail && trail->m_drawStreak && trail->m_pointArray && trail->m_pointArray->count() > 0) {
+            trail->addPoint(trail->m_currentPoint);
+        }
+    }
+
+    // v4.30: what a wave closes the gap with, on top of its own speed. Under half of it, so the line only gets a
+    // bit steeper or flatter for a moment and never turns back.
+    float glideWaveSpeed(PlayerObject* p) {
+        return std::clamp(static_cast<float>(std::abs(p->m_yVelocity)) * 60.f * 0.45f, 110.f, 280.f);
+    }
+
     // you were drawn at `seen` and are somewhere else now
     void glideStart(PlayLayer* layer, int who, CCPoint seen) {
         auto* p = glidePlayer(layer, who);
@@ -51,7 +67,9 @@
         }
         g.from = g.now = off;
         g.age = 0.f;
-        g.seconds = p->m_isShip ? GLIDE_SECONDS_SHIP : GLIDE_SECONDS;
+        g.wave = p->m_isDart;
+        g.seconds = p->m_isShip ? GLIDE_SECONDS_SHIP
+            : g.wave ? std::clamp(std::hypot(off.x, off.y) / glideWaveSpeed(p), 0.03f, 0.3f) : GLIDE_SECONDS;
         g.on = true;
     }
 
@@ -74,10 +92,14 @@
             g.age += std::clamp(dt, 0.f, 0.05f);
             float left = 1.f - std::min(g.age / g.seconds, 1.f);
             if (left <= 0.f) {
+                bool wave = g.wave;
                 glideClear(g, p);
+                if (wave) {
+                    glideMark(p);  // v4.30: from here on the trail is where you are
+                }
                 continue;
             }
-            float part = left * left * (3.f - 2.f * left);  // slow start, slow end
+            float part = g.wave ? left : left * left * (3.f - 2.f * left);  // slow start, slow end
             g.now = CCPoint { g.from.x * part, g.from.y * part };
             // the icon's node sits inside the player's, which is turned and scaled
             float turn = p->getRotation() * 0.017453293f;
@@ -122,25 +144,8 @@
         return {};
     }
 
-    // a wave turn that counts from earlier: its corner in the trail goes back to where the turn is now.
-    // That point is on the line you had already drawn, so the trail looks like you turned there.
-    void glideCorner(PlayerObject* p, CCPoint corner) {
-        auto* trail = p && p->m_isDart ? p->m_waveTrail : nullptr;
-        auto* points = trail ? trail->m_pointArray : nullptr;
-        if (!points || points->count() == 0) {
-            return;
-        }
-        bool moved = false;
-        while (points->count() > 1) {
-            auto* node = static_cast<PointNode*>(points->lastObject());
-            bool after = p->m_isGoingLeft ? node->m_point.x < corner.x - 0.01f : node->m_point.x > corner.x + 0.01f;
-            if (!after) {
-                break;
-            }
-            points->removeLastObject();
-            moved = true;
-        }
-        if (moved) {
-            trail->addPoint(corner);
-        }
-    }
+    // v4.30: v4.26 moved the corner you had already drawn back to where the turn counted from, and swung the line
+    // from there to the icon while it glided: the trail bent. A turn during the glide put its corner at your hitbox,
+    // up to 30 units from the icon and the end of the trail: it flashed off to the side and back (191 late wave clicks
+    // in the Dec 30 logs). Now nothing that's drawn is touched: the line goes on from the icon (glideMark in
+    // lateApply), a little steeper or flatter, until it's where you are, and new corners go where the icon is drawn.

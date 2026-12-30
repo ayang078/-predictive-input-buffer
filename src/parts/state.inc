@@ -781,6 +781,7 @@
         int best = 0;        // v4.28: the longest any earlier moment lived so far, if none makes it all the way
         int bestTick = 0;
         int tried = 0;
+        int firstTick = 0;   // v4.30 wave: the first earlier moment that made it, but didn't last
     } lateAsk;
     constexpr int ORB_LIVED = 72;  // ticks after an orb you have to live for it to have worked out
     basu::OrbMemory orbMemory;                  // v4.29: which orbs worked out, and which are decoys

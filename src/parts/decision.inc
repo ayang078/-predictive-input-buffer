@@ -330,6 +330,17 @@
             }
         }
         int maxDelay = st(anyWave ? buf.ticksWave : (anyShip ? std::clamp(buf.shipMaxDelay, 0, 16) : buf.ticksAll));
+        // v4.30: when you aren't tapping, a wave click may wait half as long again and a ship click a frame more, for
+        // the ones nothing sooner fixes (the search takes the smallest wait that makes it). On Dec 30, 80 wave clicks
+        // and 149 ship clicks had their crash well past the longest wait and found nothing in it.
+        if (recentGaps[0] > st(20) && maxDelay > 0) {
+            if (anyWave) {
+                maxDelay = std::min(maxDelay + maxDelay / 2, std::max(maxDelay, st(24)));
+            }
+            else if (anyShip) {
+                maxDelay = std::max(maxDelay, std::min(maxDelay + st(4), st(8)));
+            }
+        }
         if (buf.lowLatency) {
             maxDelay = std::min(maxDelay, st(4));  // at most 1 frame (60 fps) of delay
         }

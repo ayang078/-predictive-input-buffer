@@ -92,7 +92,7 @@ struct Result {
     double moved = 0;
 };
 
-constexpr int GRACE = 4;  // LATE_GRACE
+constexpr int GRACE = 8;  // LATE_GRACE
 
 Result run(Level const& l, std::vector<int> const& clicks, bool on) {
     Result res;
