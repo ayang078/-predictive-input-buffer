@@ -468,6 +468,14 @@
     // really played, so the next click can count from earlier too. (They were forgotten, and in a fast wave part a
     // late click is often followed by another.) `lateKeepFrom`: the step the click counts from, 0 = the newest one
     int lateKeepFrom = 0;
+    std::vector<CCPoint> latePath;  // v4.31 wave: where you'd have been at each of those ticks
+
+    void latePathSink(int tick, PlayerObject* ghost, bool held) {
+        if (tick > 0 && tick <= lateTry.want) {
+            latePath.push_back(ghost->getPosition());
+        }
+        lateSink(tick, ghost, held);
+    }
 
     void lateKeepSink(int tick, PlayerObject* ghost, bool held) {
         if (tick < lateTry.want && tick <= lateKeepFrom) {
@@ -488,7 +496,7 @@
     // v4.25: `own` are the orbs your click used. They're unused again while it plays, like everything else
     // you've used since then.
     bool latePlay(PlayLayer* layer, PlayerObject* from, PlayerObject* from2, bool held, bool down, int ticks,
-        std::vector<RingObject*> const& own, bool keep = false) {
+        std::vector<RingObject*> const& own, void (*each)(int, PlayerObject*, bool) = nullptr) {
         lateTryClear(ticks);
         std::vector<std::array<bool, 4>> flags;
         for (auto* r : own) {
@@ -503,8 +511,8 @@
         buf.checkManualWaveBounds = from->m_isDart && !from2;
         buf.frozen = true;
         buf.orbClick = false;
-        buf.cpEvery = keep ? 1 : ticks;
-        buf.cpSink = keep ? lateKeepSink : lateSink;
+        buf.cpEvery = each ? 1 : ticks;
+        buf.cpSink = each ? each : lateSink;
         SimEnd e;
         simulateOnce(layer, from, from2, from2 != nullptr, 0, down, ticks, -1, ticks, &e);
         buf.cpSink = nullptr;
@@ -584,8 +592,7 @@
     // the state in the last snapshot is one you can go on from
     bool lateFits(PlayerObject* p, PlayerObject* p2, std::vector<RingObject*> const& own) {
         auto near1 = [](PlayerObject* to, PlayerObject* real) {
-            // (v4.30: a turn that would have made it, just not for long, isn't moved as far)
-            float most = !real->m_isDart ? basu::LATE_MAX_SHIFT : lateAsk.goal > 0 ? basu::LATE_NEAR_SHIFT : basu::LATE_MAX_SHIFT_WAVE;
+            float most = real->m_isDart ? basu::LATE_MAX_SHIFT_WAVE : basu::LATE_MAX_SHIFT;
             return lateKind(to) / 2 == lateKind(real) / 2 && to->m_playerSpeed == real->m_playerSpeed && !to->m_isDashing &&
                 std::abs(to->getPositionX() - real->getPositionX()) < 3.f &&
                 std::abs(to->getPositionY() - real->getPositionY()) <= most;
@@ -652,11 +659,15 @@
 
     void lateApply(PlayLayer* layer, PlayerObject* p, PlayerObject* p2) {
         CCPoint seen = p->getPosition(), seen2 = p2 ? p2->getPosition() : CCPoint {};
-        glideMark(p);  // v4.30: what's drawn stays, the line goes on from here
+        CCPoint tip = p->m_isDart && p->m_waveTrail ? p->m_waveTrail->m_currentPoint : seen;
         lateMove(layer, p, lateSnaps.back());
-        glideStart(layer, 0, seen);
+        if (p->m_isDart && !p2 && latePath.size() > 1) {
+            glideWave(layer, 0, seen, tip, latePath);  // v4.31
+        }
+        else {
+            glideStart(layer, 0, seen);
+        }
         if (p2) {
-            glideMark(p2);
             lateMove(layer, p2, lateSnaps2.back());
             glideStart(layer, 1, seen2);
             return;  // (nothing new was used: lateFits)
@@ -679,7 +690,8 @@
         }
     }
 
-    constexpr int LATE_MORE = 5;  // v4.30: 3 before; there are twice as many moments to try
+    constexpr int LATE_MORE = 5;       // v4.30: 3 before; there are twice as many moments to try
+    constexpr int LATE_MORE_WAVE = 3;  // v4.31: as many as before again
 
     void lateFix(PlayLayer* layer, PlayerObject* p, PlayerObject* p2) {
         auto& ask = lateAsk;
@@ -688,7 +700,7 @@
         if (since < need) {
             return;
         }
-        int more = lateGrace.active ? 3 : LATE_MORE;
+        int more = p->m_isDart ? (lateGrace.active ? 1 : LATE_MORE_WAVE) : lateGrace.active ? 3 : LATE_MORE;
         int slice = sliceOf(p);
         bool bad = false;
         for (int s = slice - 1; s <= slice + 1; ++s) {
@@ -767,13 +779,10 @@
         }
         ask.look = look;
         int until = lateGrace.active ? std::min(ask.tick, lateGrace.tick) : ask.tick;  // from before you hit something
-        int back = st(!steer ? basu::LATE_MAX_CLICK : ask.goal > 0 ? basu::LATE_NEAR_TICKS : basu::LATE_MAX_TICKS);
+        bool anyWave = p->m_isDart || (p2 && p2->m_isDart);
+        int back = st(!steer ? basu::LATE_MAX_CLICK : anyWave ? basu::LATE_MAX_WAVE : basu::LATE_MAX_SHIP);
         for (int i = look ? basu::lateNext(steps, count, until, ask.down, ask.from, back) : -1; i >= 0;
              i = basu::lateNext(steps, count, until, ask.down, i + 1, back)) {
-            // v4.30: one that works but doesn't last was found: only a little further back for a better one
-            if (ask.firstTick > 0 && steps[i].tick < ask.firstTick - st(6)) {
-                break;
-            }
             int ago = tickCount - steps[i].tick;
             int lives = latePlay(layer, lateSnaps[at(i)], from2(i), steps[i].held, ask.down, ago, own) && lateFits(p, p2, own)
                 ? lateScore(layer, to, to2, ask.down, horizon, ago) : 0;
@@ -787,7 +796,6 @@
                     : std::min(st(basu::SHORT_TURN), std::max(st(8), recentGaps[0] + st(4))));
                 if (lasts < full) {
                     ok = false;
-                    ask.firstTick = ask.firstTick > 0 ? ask.firstTick : steps[i].tick;
                     if (lasts >= ask.goal - since && lasts >= ask.best + (ask.best > 0 ? st(6) : 1)) {
                         ask.best = lasts;
                         ask.bestTick = steps[i].tick;
@@ -875,12 +883,31 @@
         }
         // v4.30: the ticks since then are noted the way they'd have gone (a plain click only: no orb, pad or portal
         // on the way). Otherwise they aren't yours any more and are forgotten, as before.
+        // v4.31 a wave: only the way from the turn to where you are, for its trail.
         bool kept = false;
-        if (!dual && found > 0 && lateTry.all.empty()) {
+        latePath.clear();
+        if (wave) {
+            auto before = lateTry;
+            latePath.push_back(lateSnaps[at(found)]->getPosition());
+            buf.simDeadlineOn = false;
+            bool same = latePlay(layer, lateSnaps[at(found)], nullptr, steps[found].held, ask.down, tickCount - steps[found].tick, own,
+                latePathSink);
+            buf.simDeadlineOn = deadlineOn;
+            buf.simAborted = false;
+            buf.clickExpired = false;
+            sweepGhostLayer();
+            if (!same) {
+                latePath.clear();
+                if (!lateTry.got) {
+                    lateTry = before;
+                }
+            }
+        }
+        else if (!dual && found > 0 && lateTry.all.empty()) {
             auto before = lateTry;
             lateKeepFrom = found;
             buf.simDeadlineOn = false;
-            kept = latePlay(layer, lateSnaps[at(found)], nullptr, steps[found].held, ask.down, tickCount - steps[found].tick, own, true) &&
+            kept = latePlay(layer, lateSnaps[at(found)], nullptr, steps[found].held, ask.down, tickCount - steps[found].tick, own, lateKeepSink) &&
                 lateTry.all.empty();
             buf.simDeadlineOn = deadlineOn;
             buf.simAborted = false;
@@ -933,9 +960,9 @@
     // Of your 169 late clicks in those logs, 110 came before the crash and 28 more at it or within 4 ticks
     // (17 ms) after it. So a death waits that long for your click. If none comes, or it wouldn't have
     // helped, you die as always.
-    // v4.30: 8. Clicks 1, 2, 3 and 4 ticks after the crash were nearly as common (58, 37, 33, 30 on Dec 30), so many
-    // more came just too late to count.
-    constexpr int LATE_GRACE = 8;
+    // v4.30 made it 8. v4.31: 4 again. Every death waited twice as long, with you flying on through what killed you,
+    // and of the late wave clicks that came 3 to 8 ticks after the crash 10 of 15 died anyway (1 or 2 ticks: 7 of 31).
+    constexpr int LATE_GRACE = 4;
 
     bool lateHoldDeath(PlayLayer* layer, PlayerObject* p, GameObject* object) {
         if (lateGrace.active) {

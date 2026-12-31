@@ -6,11 +6,11 @@
 		"mac": "2.2091",
 		"ios": "2.2091"
 	},
-	"version": "v4.30.0",
+	"version": "v4.31.0",
 	"id": "basu.input-buffer",
 	"name": "Click Before Frames",
 	"developer": "BASU",
-	"description": "BASU 4.30.0: the 4.0.3 Legacy buffer with Plan ahead (moving objects, tight gaps, wave spam), 10f / 12f stages, Late clicks (a click up to 5 frames late still counts), an optional macro guide and a full log of every level you play.",
+	"description": "BASU 4.31.0: the 4.0.3 Legacy buffer with Plan ahead (moving objects, tight gaps, wave spam), 10f / 12f stages, Late clicks (a click up to 5 frames late still counts), an optional macro guide and a full log of every level you play.",
 	"settings": {
 		"delay-ticks": {
 			"type": "int",
@@ -44,7 +44,7 @@
 			"type": "bool",
 			"name": "Late clicks",
 			"default": false,
-			"description": "For clicks that come a little too late. Nothing is ever clicked for you. When a click of yours crashes and waiting wouldn't save it, the mod checks whether the same click up to 20 ticks (5 frames; wave and ship 16) earlier would have made it, and if so you go on from there, as if you had clicked that much earlier. Your icon glides there, at most two blocks. A crash waits up to 8 ticks (33 ms) for a click that's just coming. If your click wouldn't have helped, or never comes, you die as always. Ship clicks are only covered with Ship assistance on. Key 9 or the menu switches it during play."
+			"description": "For clicks that come a little too late. Nothing is ever clicked for you. When a click of yours crashes and waiting wouldn't save it, the mod checks whether the same click up to 20 ticks (5 frames; ship 16, wave 8) earlier would have made it, and if so you go on from there, as if you had clicked that much earlier. Your icon glides there, at most one and a half blocks. A crash waits up to 4 ticks (17 ms) for a click that's just coming. If your click wouldn't have helped, or never comes, you die as always. Ship clicks are only covered with Ship assistance on. Key 9 or the menu switches it during play."
 		},
 		"ship-assist": {
 			"type": "bool",

@@ -1,11 +1,21 @@
-# Handoff brief: Click Before Frames (BASU), v4.30.0
+# Handoff brief: Click Before Frames (BASU), v4.31.0
 
 This is for another model (or person) picking up the mod. Read it first, then
 `PROJECT_OVERVIEW.md` (how the mod works), then `RECENT_CHANGES.md` (every change since
 4.9.1 and the evidence behind it). Sections 0-6 were written on Dec 17-18 2026 for v4.15 and are kept
 for their findings; section "NOW" is the current state and wins where they differ.
 
-## NOW (Dec 30 2026, v4.30.0)
+## NOW (Dec 31 2026, v4.31.0)
+
+**State:** v4.31.0, not played yet. The player on v4.30.0: "feels like so much marginally worse", "the buffer feels relatively
+similar but the wave trail genuinely got worse and i feel like predictions got worse". Both came from v4.30.0's wave changes; they
+are undone, and the trail is drawn a third way that a test checks. See RECENT_CHANGES.md, v4.31.0.
+**Check first in the next logs:** late wave clicks: at most 8t and 30 units. What he says about the trail: no log shows it.
+**Lesson:** he feels wave changes at once. Longer windows there cost more (visible moves, late deaths) than they save.
+**Biggest gap left:** dual. Late clicks are off there since the v4.26.0 crash (cause not proven).
+**Still open, needs his yes:** the wave's corner rule for the ship.
+
+## Before that (Dec 30 2026, v4.30.0)
 
 **State:** v4.30.0, not played yet. The player on v4.29.0: "the mod feels super good already", but the wave trail bends or
 flashes somewhere else, "some of the wave releases don't feel that good yet", and he wants longer windows: "the most and

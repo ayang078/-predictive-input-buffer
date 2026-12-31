@@ -1,3 +1,13 @@
+# v4.31.0
+
+v4.30.0 made the wave worse. From your Dec 30 and 31 logs (4 logs, 459 deaths):
+
+- **The wave trail is drawn a new way.** When a late click counts, the corner slides back along the line you already drew and the rest moves with it. Every line stays at the wave's normal angle the whole time, and the trail always ends at your icon.
+- **Wave late clicks are back to how they were in v4.29.0:** 2 frames and 1 block at most. The bigger moves mostly died anyway.
+- **Wave clicks wait 4 frames at most again** (it was 6).
+- **A crash waits 1 frame for your click again** (it was 2, so every death came late).
+- Kept from v4.30.0: longer late clicks outside the wave, and spinning saws in the right place.
+
 # v4.30.0
 
 From your Dec 29 and 30 logs (10 logs, 881 deaths):

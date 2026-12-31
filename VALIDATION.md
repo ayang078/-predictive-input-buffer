@@ -1,3 +1,13 @@
+# What to check in play for v4.31.0
+
+| Try | Expected | Log line |
+|---|---|---|
+| Wave, click late on purpose | The corner slides back a little (0.1 s); every line stays at the wave's angle | `LATE CLICK: counted ... wave` |
+| Fast wave part, turning again right after a late click | The same, no flash | several `LATE CLICK: counted` |
+| Wave, mini and at 4x speed | The same | |
+| Dying in wave | At once, or 1 frame later | |
+| Everything else | As v4.30.0 | |
+
 # What to check in play for v4.30.0
 
 | Try | Expected | Log line |

@@ -1,4 +1,4 @@
-# Recent changes (v4.9.1 → v4.30.0) and a brief for diagnosing them
+# Recent changes (v4.9.1 → v4.31.0) and a brief for diagnosing them
 
 Read `PROJECT_OVERVIEW.md` first for how the mod works. This file covers what changed since
 v4.9.1, what each change was based on, and what to suspect. v4.13 answers the player's "v4.12 sucks"
@@ -114,6 +114,29 @@ TOO LATE 53 (43 wave), UNASSISTED 34 (16 ship), OUT OF TIME 10.
    the budget queues the click for 1 tick and `resumeClick` continues from the cut delay. The
    resumed search now gets its own 4 ms `simDeadline` (it had none).
 7. Full log: spam-judged wave inputs set `lastBase` (they showed "not judged" → UNASSISTED).
+
+## v4.31.0 (Dec 30 / 31: 4 logs on v4.30.0, 459 deaths, 3,789 inputs; compared with 881 deaths on v4.29.0)
+
+### Findings
+- **The forecast is as good as before.** Checks more than 8 units off: 22 of 3,842 (v4.29.0), 11 of 1,973 (v4.30.0). `FORECAST WRONG`: 9.5% of
+  deaths, then 8.3%. Kyouki alone 9.0%, then 8.6%; by its spinning saws 8 of 469, then 1 of 152 (`tryGetMainObject` stays).
+- **What the wave was allowed to do got worse.** Late wave clicks that moved him over 30 units: 12 of 16 died within 60 ticks. 9-12 ticks
+  back: 4 of 5. Held 17-24 ticks: 2 of 2. Counted 3-8 ticks after the crash: 10 of 15 (0-2 ticks: 8 of 38). `OUT OF TIME` went from 2.5% to 3.5%
+  of deaths: the wave search had 24 timings to go through, not 16.
+- **Every death came up to 8 ticks later** (`LATE_GRACE`), with him flying on through what killed him.
+- **The trail.** v4.30.0 left the corner and drew the line on from the icon at another angle for up to 0.3 s, over bigger moves than before
+  and at 720 fps. In `tests/trail_glide_test.cpp` both older ways draw lines up to 63 degrees off; v4.29.0's also jumps when a click is counted.
+
+### What to suspect
+- The trail: `glideWave` (which corners it takes out), `latePath` (corners from floors and ceilings), `HardStreak::updateStroke` in
+  hooks_level.inc (points are moved for the drawing and put back).
+- The icon is off the hitbox for 0.11 s after a late click, as since v4.26.
+
+### Not fixed
+- Dual, as before.
+- Not a bug, it seems: 13 `UNASSISTED` ship deaths at Bloodlust 59-64%. For a run of attempts no ship click was judged while other modes
+  were, then they were again: that's what Ship assistance off looks like. The log doesn't write down when it's switched.
+- 44% of deaths are "next input late", 25% "too late": nothing is ever clicked for him.
 
 ## v4.30.0 (Dec 29 / 30: 10 logs on v4.29.0, 881 deaths, 7,422 inputs)
 

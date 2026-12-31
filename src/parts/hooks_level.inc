@@ -691,20 +691,38 @@ class $modify(BufHardStreak, HardStreak) {
         if (buf.simulating) {
             return;
         }
-        HardStreak::addPoint(point + glideOffset(this));  // v4.30: where the icon is drawn
+        HardStreak::addPoint(point);
     }
 
-    // v4.26: while you glide to where a late click put you, the trail ends at the icon you see
+    // v4.31: while a late click's move glides, the trail is drawn as if the click counted from a little less
+    // early each frame (trail_glide.hpp). Only for the drawing: its points are put back after it.
     void updateStroke(float dt) {
-        CCPoint off = glideOffset(this);
-        if (off.x == 0.f && off.y == 0.f) {
+        auto* g = buf.simulating ? nullptr : glideOf(this);
+        if (!g) {
             HardStreak::updateStroke(dt);
             return;
         }
-        CCPoint real = m_currentPoint;
-        m_currentPoint = real + off;
+        CCPoint tip = m_currentPoint;
+        if (g->trail.empty() || !m_pointArray) {
+            m_currentPoint = tip + g->now;  // (no corner known: only its end goes with the icon)
+            HardStreak::updateStroke(dt);
+            m_currentPoint = tip;
+            return;
+        }
+        int count = static_cast<int>(m_pointArray->count());
+        auto** nodes = reinterpret_cast<PointNode**>(m_pointArray->data->arr);
+        static std::vector<std::pair<int, CCPoint>> was;
+        was.clear();
+        auto end = basu::trailShift(g->trail, nodes, count, [&](int i, basu::TrailVec by) {
+            was.push_back({ i, nodes[i]->m_point });
+            nodes[i]->m_point = nodes[i]->m_point + CCPoint { by.x, by.y };
+        });
+        m_currentPoint = tip + CCPoint { end.x, end.y };
         HardStreak::updateStroke(dt);
-        m_currentPoint = real;
+        m_currentPoint = tip;
+        for (auto const& [i, point] : was) {
+            nodes[i]->m_point = point;
+        }
     }
 };
 

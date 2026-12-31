@@ -106,7 +106,7 @@ Result run(Level const& l, std::vector<int> const& clicks, bool on) {
     int releaseAt = -1;
     int hit = -1;         // the tick you hit something: waits GRACE ticks for a click
     int need = l.mode == Cube ? 60 : 50;
-    int back = l.mode == Cube ? basu::LATE_MAX_CLICK : basu::LATE_MAX_TICKS;
+    int back = l.mode == Cube ? basu::LATE_MAX_CLICK : l.mode == Wave ? basu::LATE_MAX_WAVE : basu::LATE_MAX_SHIP;
     for (int t = 0; t < l.length; ++t) {
         past.push_back(p);
         if (l.mode == Cube && t == releaseAt) {

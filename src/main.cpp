@@ -64,6 +64,7 @@
 #include <vector>
 #include "edge_order.hpp"
 #include "late_click.hpp"  // v4.23
+#include "trail_glide.hpp"  // v4.31
 #include "object_track.hpp"  // v4.27
 #include "turn_memory.hpp"  // v4.28
 #include "orb_memory.hpp"  // v4.29

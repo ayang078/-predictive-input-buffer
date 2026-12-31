@@ -13,7 +13,8 @@
         float age = 0.f;
         float seconds = GLIDE_SECONDS;
         bool on = false;
-        bool wave = false;    // v4.30: closes at a steady speed, so the trail stays made of straight lines
+        std::vector<basu::TrailGlide> trail;       // v4.31 wave: the turns being moved (`now` is their sum)
+        std::vector<geode::Ref<PointNode>> corners;  // (theirs, so an address can't be used again)
         CCPoint now {};       // this frame's offset
         CCPoint put {};       // what's been added to the icon's node
         CCPoint last {};      // the node's position as it was left
@@ -39,21 +40,6 @@
         }
     }
 
-    // v4.30: a corner in the wave's trail, exactly where the trail ends on screen right now (addPoint adds what's
-    // left of a glide, as the end of the trail has it)
-    void glideMark(PlayerObject* p) {
-        auto* trail = p && p->m_isDart ? p->m_waveTrail : nullptr;
-        if (trail && trail->m_drawStreak && trail->m_pointArray && trail->m_pointArray->count() > 0) {
-            trail->addPoint(trail->m_currentPoint);
-        }
-    }
-
-    // v4.30: what a wave closes the gap with, on top of its own speed. Under half of it, so the line only gets a
-    // bit steeper or flatter for a moment and never turns back.
-    float glideWaveSpeed(PlayerObject* p) {
-        return std::clamp(static_cast<float>(std::abs(p->m_yVelocity)) * 60.f * 0.45f, 110.f, 280.f);
-    }
-
     // you were drawn at `seen` and are somewhere else now
     void glideStart(PlayLayer* layer, int who, CCPoint seen) {
         auto* p = glidePlayer(layer, who);
@@ -61,16 +47,91 @@
             return;
         }
         auto& g = glides[who];
+        g.trail.clear();
+        g.corners.clear();
         CCPoint off = seen - p->getPosition() + g.now;  // (with what's left of the last one)
         if (std::abs(off.x) + std::abs(off.y) < (p->m_isShip ? 0.2f : 0.75f)) {
             return;
         }
         g.from = g.now = off;
         g.age = 0.f;
-        g.wave = p->m_isDart;
-        g.seconds = p->m_isShip ? GLIDE_SECONDS_SHIP
-            : g.wave ? std::clamp(std::hypot(off.x, off.y) / glideWaveSpeed(p), 0.03f, 0.3f) : GLIDE_SECONDS;
+        g.seconds = p->m_isShip ? GLIDE_SECONDS_SHIP : GLIDE_SECONDS;
         g.on = true;
+    }
+
+    // v4.31 a wave: its turn counts from `path[0]` now, and `path` is the way from there to where you are. What
+    // the trail is made of is changed to that at once, and what's drawn goes there over GLIDE_SECONDS, the corner
+    // sliding back along the line you had drawn (src/trail_glide.hpp). `seen`, `tip`: you and the end of the trail
+    // before the move.
+    void glideWave(PlayLayer* layer, int who, CCPoint seen, CCPoint tip, std::vector<CCPoint> const& path) {
+        auto* p = glidePlayer(layer, who);
+        auto* trail = p ? p->m_waveTrail : nullptr;
+        auto* points = trail ? trail->m_pointArray : nullptr;
+        if (!points || !trail->m_drawStreak || points->count() == 0 || path.empty()) {
+            glideStart(layer, who, seen);
+            return;
+        }
+        CCPoint at = p->getPosition();
+        // (the trail's points could sit a fixed way off the player's: then these do too)
+        CCPoint shift = tip - seen;
+        if (std::abs(shift.x) + std::abs(shift.y) < 8.f) {
+            shift = {};
+        }
+        CCPoint corner = path.front() + shift;
+        CCPoint drawn = corner;
+        bool moved = false;
+        while (points->count() > 1) {
+            auto* node = static_cast<PointNode*>(points->lastObject());
+            bool after = p->m_isGoingLeft ? node->m_point.x < corner.x - 0.01f : node->m_point.x > corner.x + 0.01f;
+            if (!after) {
+                break;
+            }
+            drawn = node->m_point;  // (the first one after it: where you turned)
+            auto& g = glides[who];
+            for (size_t i = 0; i < g.trail.size(); ++i) {
+                if (g.trail[i].id == node) {
+                    g.trail.erase(g.trail.begin() + i);
+                    g.corners.erase(g.corners.begin() + i);
+                    break;
+                }
+            }
+            points->removeLastObject();
+            moved = true;
+        }
+        if (!moved) {
+            glideStart(layer, who, seen);
+            return;
+        }
+        trail->addPoint(corner);
+        auto* node = static_cast<PointNode*>(points->lastObject());
+        // a floor or ceiling on the way: the line has a corner there too
+        for (size_t i = 1; i + 1 < path.size(); ++i) {
+            CCPoint in = path[i] - path[i - 1], out = path[i + 1] - path[i];
+            if (std::abs(in.x * out.y - in.y * out.x) > 0.05f * std::hypot(in.x, in.y) * std::hypot(out.x, out.y)) {
+                trail->addPoint(path[i] + shift);
+            }
+        }
+        trail->m_currentPoint = at + shift;
+        auto& g = glides[who];
+        if (g.trail.size() >= basu::TRAIL_GLIDES) {
+            g.trail.erase(g.trail.begin());
+            g.corners.erase(g.corners.begin());
+        }
+        g.corners.emplace_back(node);
+        g.trail.push_back({ node, { drawn.x - corner.x, drawn.y - corner.y }, { seen.x - at.x, seen.y - at.y }, 0.f, 1.f });
+        g.from = {};
+        g.now = {};
+        for (auto const& t : g.trail) {
+            g.now = g.now + CCPoint { t.tail.x * t.left, t.tail.y * t.left };
+        }
+        g.on = true;
+    }
+
+    // draws the trail again, with the glide where it is now (the game drew it before this frame's part of it)
+    void glideRedraw(PlayerObject* p) {
+        if (p && p->m_isDart && p->m_waveTrail && p->m_waveTrail->m_drawStreak && p->m_waveTrail->m_pointArray) {
+            p->m_waveTrail->updateStroke(0.f);
+        }
     }
 
     // once a frame, after the game's own step
@@ -85,22 +146,44 @@
                 continue;
             }
             auto* p = glidePlayer(layer, who);
+            bool wave = !g.trail.empty();
             if (!p || !p->m_mainLayer || p->m_isDead) {
                 glideClear(g, p);
-                continue;
-            }
-            g.age += std::clamp(dt, 0.f, 0.05f);
-            float left = 1.f - std::min(g.age / g.seconds, 1.f);
-            if (left <= 0.f) {
-                bool wave = g.wave;
-                glideClear(g, p);
                 if (wave) {
-                    glideMark(p);  // v4.30: from here on the trail is where you are
+                    glideRedraw(p);
                 }
                 continue;
             }
-            float part = g.wave ? left : left * left * (3.f - 2.f * left);  // slow start, slow end
-            g.now = CCPoint { g.from.x * part, g.from.y * part };
+            float step = std::clamp(dt, 0.f, 0.05f);
+            if (wave) {
+                g.now = {};
+                for (size_t i = 0; i < g.trail.size();) {
+                    auto& t = g.trail[i];
+                    t.age += step;
+                    t.left = basu::glideLeft(t.age, GLIDE_SECONDS);
+                    if (t.left <= 0.f) {
+                        g.trail.erase(g.trail.begin() + i);
+                        g.corners.erase(g.corners.begin() + i);
+                        continue;
+                    }
+                    g.now = g.now + CCPoint { t.tail.x * t.left, t.tail.y * t.left };
+                    ++i;
+                }
+                if (g.trail.empty()) {
+                    glideClear(g, p);
+                    glideRedraw(p);
+                    continue;
+                }
+            }
+            else {
+                g.age += step;
+                float part = basu::glideLeft(g.age, g.seconds);
+                if (part <= 0.f) {
+                    glideClear(g, p);
+                    continue;
+                }
+                g.now = CCPoint { g.from.x * part, g.from.y * part };
+            }
             // the icon's node sits inside the player's, which is turned and scaled
             float turn = p->getRotation() * 0.017453293f;
             float sx = p->getScaleX(), sy = p->getScaleY();
@@ -123,29 +206,31 @@
             if (p->m_regularTrail) {
                 p->m_regularTrail->setPosition(p->getPosition() + g.now);
             }
+            if (wave) {
+                glideRedraw(p);
+            }
         }
     }
 
-    // the wave's trail ends where the icon is drawn
-    CCPoint glideOffset(HardStreak* streak) {
+    // the glide of the player this trail belongs to, or null (nearly always: nothing of the level is read then)
+    Glide* glideOf(HardStreak* streak) {
         if (!glides[0].on && !glides[1].on) {
-            return {};  // (nearly always: nothing of the level is read then)
+            return nullptr;
         }
         auto* layer = GameManager::get()->m_playLayer;
         if (!layer || !streak) {
-            return {};
+            return nullptr;
         }
         for (int who = 0; who < 2; ++who) {
             auto* p = glidePlayer(layer, who);
             if (glides[who].on && p && p->m_waveTrail == streak) {
-                return glides[who].now;
+                return &glides[who];
             }
         }
-        return {};
+        return nullptr;
     }
 
-    // v4.30: v4.26 moved the corner you had already drawn back to where the turn counted from, and swung the line
-    // from there to the icon while it glided: the trail bent. A turn during the glide put its corner at your hitbox,
-    // up to 30 units from the icon and the end of the trail: it flashed off to the side and back (191 late wave clicks
-    // in the Dec 30 logs). Now nothing that's drawn is touched: the line goes on from the icon (glideMark in
-    // lateApply), a little steeper or flatter, until it's where you are, and new corners go where the icon is drawn.
+    // How it was before: v4.26 moved the corner to where the turn counts from at once, while the end of the trail
+    // was still at the icon, and swung the line between them. v4.30 left the corner and drew the line on from the icon
+    // at another angle for up to 0.3 s. Either way there was a line at an angle no wave flies at
+    // (tests/trail_glide_test.cpp: 63 degrees off for both; now 0).
