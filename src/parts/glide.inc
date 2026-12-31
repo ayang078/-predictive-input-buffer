@@ -75,7 +75,7 @@
         // (the trail's points could sit a fixed way off the player's: then these do too)
         CCPoint shift = tip - seen;
         if (std::abs(shift.x) + std::abs(shift.y) < 8.f) {
-            shift = {};
+            shift = CCPoint {};
         }
         CCPoint corner = path.front() + shift;
         CCPoint drawn = corner;
@@ -119,8 +119,8 @@
         }
         g.corners.emplace_back(node);
         g.trail.push_back({ node, { drawn.x - corner.x, drawn.y - corner.y }, { seen.x - at.x, seen.y - at.y }, 0.f, 1.f });
-        g.from = {};
-        g.now = {};
+        g.from = CCPoint {};
+        g.now = CCPoint {};
         for (auto const& t : g.trail) {
             g.now = g.now + CCPoint { t.tail.x * t.left, t.tail.y * t.left };
         }
@@ -156,7 +156,7 @@
             }
             float step = std::clamp(dt, 0.f, 0.05f);
             if (wave) {
-                g.now = {};
+                g.now = CCPoint {};
                 for (size_t i = 0; i < g.trail.size();) {
                     auto& t = g.trail[i];
                     t.age += step;
